@@ -45,3 +45,15 @@ class AuthorizeFatal(Exception):
     def __init__(self, description: str) -> None:
         super().__init__(description)
         self.description = description
+
+
+class ToolRefused(Exception):
+    """A tool call Sapling will not do: answered as a tool error (the call
+    reached a signed-in student; this is not an HTTP refusal). `code` is an
+    enum (it rides ``mcp.tool_called``'s ``error_code``); `message` is what
+    Claude is told, never data from another student."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message

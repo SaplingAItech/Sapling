@@ -1779,7 +1779,7 @@ def chunks_for_document(document_id: str) -> list[dict]:
 #: decide, and a block stored at upload would not survive a later loosening of
 #: the screen's rules (services/share_screen.py: a stored reason always wins).
 SOURCE_DOCUMENT_COLUMNS = (
-    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status"
+    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status,source"
 )
 
 

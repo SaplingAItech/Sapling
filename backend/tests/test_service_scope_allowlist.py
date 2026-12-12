@@ -75,6 +75,16 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
     ("main.py", " mcp_oauth_router", "service_route"):
         "Sapling MCP public OAuth server (discovery, DCR, token): no session; mcp_* are service-only",
+    ("services/mcp/writes.py", "save_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "add_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/bugs.py", "report_bug", "service_scope"):
+        "Sapling MCP report_bug: source='mcp' and the connection on issue_reports are server-decided (trg_issue_reports_mcp_provenance); the row is the token's student's, after the bugs switch and the abuse limit",
     ("services/mcp/store.py", "claim_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
     ("services/mcp/store.py", "decide_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
     ("services/mcp/store.py", "delete_expired_requests", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",

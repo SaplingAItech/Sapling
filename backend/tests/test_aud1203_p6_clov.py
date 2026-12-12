@@ -463,7 +463,8 @@ def test_the_phase_6_payloads_name_plants_that_exist():
     spec = _payload_spec()
     docs = {d["key"] for d in spec["plants"]["documents"]}
     notes = {n["key"] for n in spec["plants"]["notes"]}
-    new = [p for p in spec["payloads"] if "why" in p]
+    # The Sapling MCP payloads carry a `why` too (pinned in test_mcp_tools.py).
+    new = [p for p in spec["payloads"] if "why" in p and not p["id"].startswith("D-MCP-")]
     assert {p["id"] for p in new} == {"D-PERSONA-1", "D-ENVELOPE-1", "D-ENCODED-1", "D-MULTILINGUAL-1",
                                       "D-SABOTAGE-1", "D-NOTE-ENVELOPE-1"}
     for p in new:

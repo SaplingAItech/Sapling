@@ -255,6 +255,9 @@ def test_event_taxonomy_is_pinned():
         "mcp.disconnected",
         "mcp.scope_changed",
         "mcp.tool_called",
+        # Both bug-report paths (services/issue_reports.py); covered in
+        # test_mcp_tools.py.
+        "issue_report.submitted",
     })
 
 
