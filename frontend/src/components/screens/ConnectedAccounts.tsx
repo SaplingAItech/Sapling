@@ -24,6 +24,8 @@ import {
 } from "@/components/Gradebook/gradescopeState";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/plural";
+import { useFlag } from "@/context/FlagsContext";
+import { ClaudeSection, MCP_FLAG } from "@/components/mcp/ClaudeSection";
 
 /**
  * Connected Accounts — settings surface for managing third-party
@@ -34,6 +36,7 @@ import { plural } from "@/lib/plural";
 export function ConnectedAccounts() {
   const { userId, userReady, signOut } = useUser();
   const toast = useToast();
+  const claudeOn = useFlag(MCP_FLAG) === "on";
   useCalendarConnectError();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
@@ -118,7 +121,8 @@ export function ConnectedAccounts() {
 
   return (
     <>
-      <ConnectionsFrame onSignOut={handleSignOut}>
+      <ConnectionsFrame onSignOut={handleSignOut} withAssistants={claudeOn}>
+        {userId && <ClaudeSection userId={userId} />}
         <ProviderCard
           name="Gradescope"
           domain="gradescope.com"
@@ -181,7 +185,16 @@ export function ConnectedAccountsLoading() {
 /** The same frame as /settings (the section list beside the content), so
  *  Connected accounts reads as one more section of that page; then the
  *  page's heading and its copy, over the provider cards. */
-function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; children: React.ReactNode }) {
+function ConnectionsFrame({
+  onSignOut,
+  withAssistants = false,
+  children,
+}: {
+  onSignOut: () => void;
+  /** Claude is offered here too (flag `mcp_connect`): the intro names assistants. */
+  withAssistants?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <FullHeightScreen>
       <TopBar title="Settings" />
@@ -192,9 +205,9 @@ function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; chil
             <header className="mb-6">
               <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
               <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
-                Link the platforms you already use so Sapling can pull grades,
-                assignments, and deadlines into one place. Credentials are
-                encrypted at rest; you can disconnect anytime.
+                {withAssistants
+                  ? "Apps Sapling syncs with, and assistants that can work with your courses."
+                  : "Link the platforms you already use so Sapling can pull grades, assignments, and deadlines into one place. Credentials are encrypted at rest; you can disconnect anytime."}
               </p>
             </header>
             {children}

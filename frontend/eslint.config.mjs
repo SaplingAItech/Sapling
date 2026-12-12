@@ -224,6 +224,8 @@ const eslintConfig = [
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
       "src/components/safety/CrisisSupportCard.tsx",
+      // Connecting Claude (Trov #168, #169): Settings, consent, Notes review. New files, no backlog.
+      "src/components/mcp/*.tsx",
       // The quiz the Tutor embeds (#537). Its screens carry every
       // answer/submit/exit control the Playwright journeys drive; the three
       // `ui/` primitives are listed because those controls render INSIDE
