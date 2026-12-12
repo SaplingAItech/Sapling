@@ -365,26 +365,28 @@ function ConnectionRow({ connection: c, chosen, undoHintId, onConnect, onRemove 
   onRemove: (key: ConnKey) => void;
 }) {
   return (
-    <div className={cn(PANEL, "flex items-center gap-3 rounded-md px-3.5 py-3")}>
+    // On a phone the button drops under the text when the two cannot share a
+    // line ("Will connect after setup" next to the name leaves no room).
+    <div className={cn(PANEL, "flex items-center gap-3 rounded-md px-3.5 py-3 max-[720px]:flex-wrap")}>
       <div
         className="flex size-9 flex-none items-center justify-center rounded-sm border border-border bg-white p-1.5"
         aria-hidden="true"
       >
         <img src={`/art/onboarding/icons/${c.icon}`} alt="" className="block size-full rounded-xs object-contain" />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-[720px]:min-w-40">
         <span className="text-base font-semibold leading-tight text-text">{c.name}</span>
         {/* One line beside the button on a wide screen; on a phone the line is too short to cut. */}
         <span className="truncate text-sm leading-snug text-text-dim max-[720px]:whitespace-normal">{c.desc}</span>
       </div>
       {!c.consent ? (
         // Nothing is recorded for these yet, so nothing to press.
-        <Chip data-testid={`onboarding-connect-${c.key}`} className="flex-none whitespace-nowrap">Coming soon</Chip>
+        <Chip data-testid={`onboarding-connect-${c.key}`} className="flex-none whitespace-nowrap max-[720px]:ml-auto">Coming soon</Chip>
       ) : chosen ? (
         <Button
           size="sm"
           data-testid={`onboarding-connect-${c.key}`}
-          className="flex-none whitespace-nowrap border-accent-border bg-accent-soft text-sap-600"
+          className="flex-none whitespace-nowrap border-accent-border bg-accent-soft text-sap-600 max-[720px]:ml-auto"
           aria-pressed="true"
           aria-label={`Will connect after setup: ${c.name}`}
           aria-describedby={undoHintId}
@@ -398,7 +400,7 @@ function ConnectionRow({ connection: c, chosen, undoHintId, onConnect, onRemove 
           size="sm"
           variant="primary"
           data-testid={`onboarding-connect-${c.key}`}
-          className="flex-none whitespace-nowrap"
+          className="flex-none whitespace-nowrap max-[720px]:ml-auto"
           aria-label={`Connect ${c.name}`}
           onClick={() => onConnect(c.key)}
         >

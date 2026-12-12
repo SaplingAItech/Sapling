@@ -9,8 +9,10 @@ import { useSyncExternalStore } from "react";
  * (Safari then shows the field in its floating bar instead). An overlay that
  * sizes itself to `height` and moves to `top` stays inside what is visible.
  *
- * `keyboard` is true when the visible height is well short of the window's
- * (more than KEYBOARD_MIN px), which a pinch zoom or a toolbar does not do.
+ * `keyboard` is true when the visible height, zoom undone, is well short of
+ * the window's (more than KEYBOARD_MIN px): a toolbar takes less, and a pinch
+ * zoom shrinks `height` only by its `scale`, which is multiplied back out.
+ * `height` and `top` stay the real visible geometry, zoom or not.
  * With no `visualViewport` (older browsers, jsdom) nothing is reported.
  */
 export interface KeyboardViewport {
@@ -30,7 +32,7 @@ let last: KeyboardViewport = NONE;
 
 function read(): KeyboardViewport {
   const vv = window.visualViewport;
-  const keyboard = !!vv && window.innerHeight - vv.height > KEYBOARD_MIN;
+  const keyboard = !!vv && window.innerHeight - vv.height * (vv.scale || 1) > KEYBOARD_MIN;
   const next = keyboard && vv ? { keyboard, height: vv.height, top: vv.offsetTop } : NONE;
   if (next.keyboard !== last.keyboard || next.height !== last.height || next.top !== last.top) last = next;
   return last;

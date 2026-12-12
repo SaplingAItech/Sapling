@@ -114,4 +114,25 @@ describe('BetaModal', () => {
       delete Element.prototype.scrollIntoView;
     }
   });
+
+  it('does not take a pinch zoom for a keyboard', () => {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    try {
+      renderModal();
+      const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
+      const graphs = screen.getAllByTestId('waitlist-art').length;
+      act(() => {
+        vv.scale = 2;
+        vv.height = window.innerHeight / 2;
+        vv.offsetTop = 100;
+        vv.dispatchEvent(new Event('resize'));
+      });
+      expect(backdrop.style.height).toBe('');
+      expect(screen.getAllByTestId('waitlist-art').length).toBe(graphs);
+    } finally {
+      // @ts-expect-error -- removing the stand-in
+      delete window.visualViewport;
+    }
+  });
 });
