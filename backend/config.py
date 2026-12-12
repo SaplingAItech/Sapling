@@ -13,7 +13,6 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:5000/api/calendar/callback")
 GOOGLE_AUTH_REDIRECT_URI = os.getenv("GOOGLE_AUTH_REDIRECT_URI", "http://localhost:5000/api/auth/google/callback")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -27,6 +26,14 @@ LOGFIRE_TOKEN = os.getenv("LOGFIRE_TOKEN", "")
 
 PORT = int(os.getenv("PORT", "5000"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+# The Calendar consent callback. Derived, not configured: the frontend reaches
+# GET /api/calendar/auth-url through its own /api rewrite (API_URL is ''), so
+# the flow's host-only state cookie is set on the FRONTEND host, and Google must
+# call back to that same host or the cookie is missing (calendar_error=
+# invalid_state). A separate env var for it drifted: prod set the sign-in one
+# but not this one and sent Google the localhost default (redirect_uri_mismatch).
+# Register `<FRONTEND_URL>/api/calendar/callback` on the OAuth client.
+GOOGLE_CALENDAR_REDIRECT_URI = FRONTEND_URL.strip().rstrip("/") + "/api/calendar/callback"
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 _sc_env = os.getenv("SECURE_COOKIES")
 SECURE_COOKIES: bool = _sc_env.lower() == "true" if _sc_env is not None else FRONTEND_URL.startswith("https://")
