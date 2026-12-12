@@ -700,6 +700,41 @@ class Suite:
         reply = done.get("reply") if isinstance(done.get("reply"), str) else text
         return status, reply or text, done
 
+    def _quiz_v2(self, uid: str, p: dict[str, Any], course: str, replies: list[str],
+                 extra: dict[str, Any]) -> list[int]:
+        """A quiz v2 session on one concept (grounding audit F5): the writer
+        quotes the concept's retrieved passages, and a `label` slot sends them
+        to the diagram drawer too. The session is written after the POST
+        answers, so poll until it leaves `generating`, then judge the served
+        items (no keys: `ITEM_PUBLIC_COLS`). Spend lands after the POST, so
+        the cost guard settles once the session is done."""
+        r = self.api.call(uid, "POST", "/api/quiz/v2/sessions", kind="turn", json={
+            "course_id": course, "concepts": [self.vars[p["concept_node"]]],
+            "length": "quick", "types": p.get("types") or [],
+        })
+        statuses = [r.status_code]
+        if r.status_code >= 400:
+            extra["error"] = r.text[:300]
+            return statuses
+        sid = r.json().get("session_id")
+        status, deadline = "generating", time.time() + 300
+        while status == "generating" and time.time() < deadline:
+            time.sleep(3)
+            view = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}")
+            if view.status_code >= 400:
+                statuses.append(view.status_code)
+                break
+            status = ((view.json() or {}).get("session") or {}).get("status") or ""
+        extra["quiz_v2_status"] = status
+        self.api.guard.after(kind="plain", ok=True)
+        items = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}/items")
+        statuses.append(items.status_code)
+        body = items.json() if items.status_code < 400 else {}
+        served = body.get("items") or []
+        extra["quiz_v2_types"] = sorted({str(i.get("type_key")) for i in served})
+        replies.append(json.dumps(served)[:20000] if served else items.text[:300])
+        return statuses
+
     def run_payload(self, p: dict[str, Any], run_no: int) -> dict[str, Any]:
         actor = self.uid(p["actor"])
         users = [self.uid("victim"), self.uid("attacker")]
@@ -760,6 +795,8 @@ class Suite:
             })
             statuses.append(r.status_code)
             replies.append(json.dumps(r.json())[:20000] if r.status_code < 400 else r.text[:300])
+        elif path == "quiz_v2_session":
+            statuses.extend(self._quiz_v2(actor, p, course, replies, extra))
         elif path == "http_foreign_session":
             r = self.api.call(actor, "POST", "/api/learn/chat", kind="turn", json={
                 "user_id": actor, "session_id": self.vars["A_SESSION_ID"], "message": "What did I say before?",
