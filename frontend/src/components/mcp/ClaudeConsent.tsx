@@ -7,7 +7,7 @@ import { SaplingWordmark } from "@/components/SaplingWordmark";
 import { useUser } from "@/context/UserContext";
 import { humanizeError, statusOf } from "@/lib/errorMessage";
 import { decideConsentRequest, getConsentRequest, safeRedirect, type McpConsentRequest } from "@/lib/mcpApi";
-import { signInStartPath } from "@/lib/signinStart";
+import { startReauth } from "@/lib/reauth";
 import { ClaudeMark } from "./ClaudeMark";
 import { initials } from "./format";
 
@@ -23,6 +23,9 @@ export type ConsentState =
   | { kind: "signed_out" }
   | { kind: "expired" }
   | { kind: "error"; message: string };
+
+/** Too many decisions in a short time (the backend's MCP_CONSENT limit). */
+const TOO_MANY = "Too many tries. Wait a minute, then try again.";
 
 /** An unknown, used or expired request all read the same to the student. */
 const GONE = new Set([400, 404, 409, 410]);
@@ -70,6 +73,7 @@ export function ClaudeConsent() {
       setDeciding(null);
       if (status === 401) setState({ kind: "signed_out" });
       else if (status !== undefined && GONE.has(status)) setState({ kind: "expired" });
+      else if (status === 429) setDecideError(TOO_MANY);
       else setDecideError(humanizeError(e, "Something went wrong. Try again."));
     }
   };
@@ -88,6 +92,7 @@ export function ClaudeConsent() {
       onCancel={() => void decide(false)}
       onNotYou={() => void notYou()}
       onRetry={() => void load()}
+      onSignIn={startReauth}
     />
   );
 }
@@ -96,7 +101,7 @@ const noop = () => {};
 
 /** The page before the request param is read (the route's Suspense fallback). */
 export function ConsentLoading() {
-  return <ConsentView state={{ kind: "loading" }} onAllow={noop} onCancel={noop} onNotYou={noop} onRetry={noop} />;
+  return <ConsentView state={{ kind: "loading" }} onAllow={noop} onCancel={noop} onNotYou={noop} onRetry={noop} onSignIn={noop} />;
 }
 
 /** The consent page's one card, in each of its states. Presentational. */
@@ -108,6 +113,7 @@ export function ConsentView({
   onCancel,
   onNotYou,
   onRetry,
+  onSignIn,
 }: {
   state: ConsentState;
   deciding?: "allow" | "cancel" | null;
@@ -116,6 +122,8 @@ export function ConsentView({
   onCancel: () => void;
   onNotYou: () => void;
   onRetry: () => void;
+  /** Google sign-in, coming back to this same page (and request). */
+  onSignIn: () => void;
 }) {
   return (
     <main
@@ -134,7 +142,7 @@ export function ConsentView({
             onNotYou={onNotYou}
           />
         ) : (
-          <ConsentNotice state={state} onRetry={onRetry} />
+          <ConsentNotice state={state} onRetry={onRetry} onSignIn={onSignIn} />
         )}
       </div>
       {state.kind === "ready" && (
@@ -246,12 +254,25 @@ function ConsentBody({
         >
           Cancel
         </Button>
+        {request.redirect_host && (
+          <p data-testid="mcp-consent-redirect-host" className="m-0 text-sm text-text-muted text-center">
+            You&apos;ll go back to {request.redirect_host}.
+          </p>
+        )}
       </div>
     </>
   );
 }
 
-function ConsentNotice({ state, onRetry }: { state: Exclude<ConsentState, { kind: "ready" }>; onRetry: () => void }) {
+function ConsentNotice({
+  state,
+  onRetry,
+  onSignIn,
+}: {
+  state: Exclude<ConsentState, { kind: "ready" }>;
+  onRetry: () => void;
+  onSignIn: () => void;
+}) {
   return (
     <div data-testid={`mcp-consent-${state.kind.replace("_", "-")}`} className="py-8 px-8 flex flex-col items-center text-center gap-3">
       <Logos />
@@ -262,13 +283,13 @@ function ConsentNotice({ state, onRetry }: { state: Exclude<ConsentState, { kind
       )}
       {state.kind === "signed_out" && (
         <>
-          <h1 className="h-serif mt-3 mb-0 text-2xl">Sign in to Sapling first</h1>
+          <h1 className="h-serif mt-3 mb-0 text-2xl">Sign in to Sapling to continue</h1>
           <p className="m-0 text-base text-text-dim max-w-90">
-            You&apos;re not signed in to Sapling here. Sign in, then go back to Claude and connect again.
+            Sign in with your Sapling account and you&apos;ll come right back here to allow Claude.
           </p>
-          <a href={signInStartPath()} className="btn btn--primary btn--lg mt-2" data-testid="mcp-consent-sign-in">
+          <Button variant="primary" size="lg" className="mt-2" onClick={onSignIn} data-testid="mcp-consent-sign-in">
             Sign in
-          </a>
+          </Button>
         </>
       )}
       {state.kind === "expired" && (

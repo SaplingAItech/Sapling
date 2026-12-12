@@ -2,9 +2,7 @@
 import React from "react";
 import { CircleCheck } from "lucide-react";
 import { Button, Chip, Switch } from "@/components/ui";
-import { cn } from "@/lib/cn";
-import { CollapseButton } from "./ClaudeConnectCard";
-import { ClaudeMark } from "./ClaudeMark";
+import { ConnectionCard } from "@/components/connections/ConnectionCard";
 import type { McpActivity, McpConnection, McpScopeKey, McpWeekCounts } from "@/lib/mcpApi";
 import { ACTIVITY_CHIP, ACTIVITY_LABEL, activityText, ago, connectionSummary, weekSummary } from "./format";
 
@@ -86,31 +84,21 @@ export function ClaudeConnectedCard({
 }) {
   const courseCount = connection.course_ids === null ? null : connection.course_ids.length;
   return (
-    <section
-      aria-labelledby="mcp-claude-heading"
-      data-testid="mcp-connected"
-      className="bg-bg-panel border border-border rounded-md shadow-sm"
-    >
-      <div className={cn("py-6 px-7 flex gap-4 items-center flex-wrap", open && "border-b border-border")}>
-        <ClaudeMark size="lg" />
-        <div className="flex-1 min-w-60">
-          <div className="flex items-center gap-2.5">
-            <h3 id="mcp-claude-heading" className="h-serif m-0 text-2xl">
-              Claude
-            </h3>
-            <Chip variant="accent">Connected</Chip>
-          </div>
-          <p data-testid="mcp-summary" className="mt-0.5 mb-0 text-sm text-text-muted">
-            {connectionSummary(connection.created_at, connection.last_used_at, courseCount, nowMs)}
-          </p>
-        </div>
-        <CollapseButton open={open} onToggle={onToggleOpen} />
+    <ConnectionCard
+      idBase="mcp"
+      testid="mcp-connected"
+      name="Claude"
+      status={{ label: "Connected", tone: "ok" }}
+      meta={<span data-testid="mcp-summary">{connectionSummary(connection.created_at, connection.last_used_at, courseCount, nowMs)}</span>}
+      actions={
         <Button variant="danger" size="sm" onClick={onDisconnect} data-testid="mcp-disconnect">
           Disconnect
         </Button>
-      </div>
-
-      <div id="mcp-claude-body" data-testid="mcp-card-body" hidden={!open} className="pt-2 px-7 pb-3">
+      }
+      open={open}
+      onToggleOpen={onToggleOpen}
+    >
+      <div className="pt-2 px-8 pb-3">
         <SettingRow title="See your courses and progress" body="Needed for everything below">
           <span className="text-sm text-text-muted">Always on</span>
         </SettingRow>
@@ -130,7 +118,7 @@ export function ClaudeConnectedCard({
           </Button>
         </SettingRow>
       </div>
-    </section>
+    </ConnectionCard>
   );
 }
 

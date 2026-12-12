@@ -22,13 +22,6 @@ import { ClaudeConnectCard } from "@/components/ui";
 | `open`? | `boolean` | `true` | The card's body is shown (Collapse / Expand in its header). |
 | `showSteps`? | `boolean` | `false` | The steps to add Sapling in Claude are open. |
 
-### CollapseButton
-
-| Prop | Type | Default | Notes |
-| --- | --- | --- | --- |
-| `onToggle` | `() => void` |  |  |
-| `open` | `boolean` |  |  |
-
 ## States
 
 - Not Connected

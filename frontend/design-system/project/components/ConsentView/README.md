@@ -16,6 +16,7 @@ import { ConsentView } from "@/components/ui";
 | `onCancel` | `() => void` |  |  |
 | `onNotYou` | `() => void` |  |  |
 | `onRetry` | `() => void` |  |  |
+| `onSignIn` | `() => void` |  | Google sign-in, coming back to this same page (and request). |
 | `state` | `ConsentState` |  |  |
 | `decideError`? | `string \| null` | `null` |  |
 | `deciding`? | `"allow" \| "cancel" \| null` | `null` |  |

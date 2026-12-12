@@ -1,9 +1,18 @@
 import { fetchJSON } from '@/lib/api/client';
 
 // Connecting Claude to Sapling (Trov #168, #169): every call the frontend makes
-// for it, in one module. The shapes follow the shared phase 1 contract (the
-// backend's /api/mcp/* routes, flag `mcp_connect`); those routes 404 while the
-// flag is off.
+// for it, in one module. The shapes are backend routes/mcp.py over
+// services/mcp (PR #1057); every route 404s while flag `mcp_connect` is off.
+//
+// Statuses the screens tell apart:
+//   GET/PATCH/DELETE /connection  404 = flag off for this student; PATCH also
+//                                 404 = not connected, 422 = a course they are
+//                                 not enrolled in or an unknown switch
+//   GET /oauth/request/{id}       401 = signed out (sign in, come back),
+//                                 404 = unknown, used, expired or someone else's
+//   POST .../decision             the same, plus 429 past the MCP_CONSENT limit
+// One live connection per student: a new consent replaces the old one and
+// keeps its switches and courses.
 
 /** The four write abilities. Reading courses and progress is implicit. */
 export type McpScopeKey = 'notes' | 'files' | 'deadlines' | 'bugs';
@@ -53,9 +62,14 @@ export interface McpConnectionPatch {
 export interface McpConsentRequest {
   client_name: string;
   user_display_name: string;
+  /** Where the browser goes after the decision (`claude.ai`, `127.0.0.1`):
+   *  the MCP authorization spec asks the consent screen to show it. */
+  redirect_host: string;
 }
 
-/** Provenance a note row carries once the backend adds it (absent before). */
+/** Provenance a note or document row carries (absent from an older backend).
+ *  On `assignments` the same field is named `origin`, because
+ *  `assignments.source` already means manual / syllabus / gradescope. */
 export type NoteSource = 'app' | 'mcp';
 export type NoteReviewState = 'pending' | 'kept' | null;
 

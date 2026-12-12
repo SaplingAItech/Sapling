@@ -13,6 +13,7 @@ import {
   type McpScopeKey,
 } from "@/lib/mcpApi";
 import { now } from "@/lib/testMode";
+import { useCardOpen } from "@/components/connections/ConnectionCard";
 import { ClaudeConnectCard, type CopyState } from "./ClaudeConnectCard";
 import { ClaudeActivity, ClaudeConnectedBanner, ClaudeConnectedCard } from "./ClaudeConnectedCard";
 import { CoursePickerDialog, DisconnectDialog, type PickerCourse } from "./ClaudeDialogs";
@@ -22,38 +23,6 @@ export const MCP_FLAG = "mcp_connect";
 /** A connection this new gets the "Claude is connected" banner, once. */
 const FRESH_MS = 24 * 60 * 60 * 1000;
 const BANNER_SEEN_PREFIX = "sapling.mcp.connectedSeen:";
-const OPEN_PREFIX = "sapling.mcp.cardOpen:";
-
-/**
- * Whether the Claude card is expanded, remembered per student and per state
- * (so collapsing the pitch does not hide the switches once connected).
- * Expanded until the student collapses it.
- */
-function useCardOpen(userId: string, connected: boolean): [boolean, (open: boolean) => void] {
-  const key = `${OPEN_PREFIX}${userId}:${connected ? "connected" : "not_connected"}`;
-  const read = React.useCallback(() => {
-    try {
-      return window.localStorage.getItem(key) !== "0";
-    } catch {
-      return true;
-    }
-  }, [key]);
-  const [state, setState] = React.useState<{ key: string; open: boolean }>(() => ({ key, open: read() }));
-  const open = state.key === key ? state.open : read();
-  const set = React.useCallback(
-    (next: boolean) => {
-      try {
-        window.localStorage.setItem(key, next ? "1" : "0");
-      } catch {
-        // Storage blocked: the choice holds for this visit only.
-      }
-      setState({ key, open: next });
-    },
-    [key],
-  );
-  return [open, set];
-}
-
 type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
@@ -120,7 +89,7 @@ function ClaudeSectionBody({ userId }: { userId: string }) {
 
   const connected = load.kind === "ready" && load.data.connected && load.data.connection !== null;
   const connection = load.kind === "ready" ? load.data.connection : null;
-  const [open, setOpen] = useCardOpen(userId, connected);
+  const [open, setOpen] = useCardOpen(userId, connected ? "claude:connected" : "claude:not_connected");
 
   // Connecting happens in Claude, in another tab: coming back re-reads, so the
   // page turns to Connected without a reload.
@@ -178,6 +147,21 @@ function ClaudeSectionBody({ userId }: { userId: string }) {
     setFocusConnect(false);
   }, [focusConnect, load]);
 
+  // PATCH answers 404 once Claude is no longer connected (disconnected
+  // elsewhere, or replaced), and 422 for a course or switch it refuses.
+  const writeFailed = (e: unknown, what: string) => {
+    const status = statusOf(e);
+    if (status === 404) {
+      toast.error("Claude isn't connected anymore. Connect it again to change this.");
+      setPickerOpen(false);
+      void refresh();
+    } else if (status === 422) {
+      toast.error(`${what}: ${humanizeError(e, "Sapling didn't accept it.")}`);
+    } else {
+      toast.error(`${what}: ${humanizeError(e, "Try again.")}`);
+    }
+  };
+
   const onToggle = async (key: McpScopeKey, next: boolean) => {
     if (load.kind !== "ready" || !load.data.connection) return;
     const before = load.data.connection.scopes[key];
@@ -199,7 +183,7 @@ function ClaudeSectionBody({ userId }: { userId: string }) {
           ? { ...cur, data: { ...cur.data, connection: { ...cur.data.connection, scopes: { ...cur.data.connection.scopes, [key]: before } } } }
           : cur,
       );
-      toast.error(`Couldn't save that change: ${humanizeError(e, "Try again.")}`);
+      writeFailed(e, "Couldn't save that change");
     }
   };
 
@@ -210,7 +194,7 @@ function ClaudeSectionBody({ userId }: { userId: string }) {
       applyServer(await updateMcpConnection({ course_ids: courseIds }));
       setPickerOpen(false);
     } catch (e) {
-      toast.error(`Couldn't save your courses: ${humanizeError(e, "Try again.")}`);
+      writeFailed(e, "Couldn't save your courses");
     } finally {
       setSavingCourses(false);
     }

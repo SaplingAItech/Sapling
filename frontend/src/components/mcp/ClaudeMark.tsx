@@ -2,22 +2,21 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 
-/** Tile size, and the icon at about 58% of it. */
+/** Tile size, and the icon at about 58% of it: `sm` on the Notes bar, `xl` on the consent page. */
 const SIZE = {
   sm: { box: "w-8 h-8 rounded-xs", icon: 19 },
-  md: { box: "w-9 h-9 rounded-sm", icon: 21 },
-  lg: { box: "w-12 h-12 rounded-sm", icon: 28 },
   xl: { box: "w-13 h-13 rounded-sm", icon: 30 },
 } as const;
 
 /**
- * The mark Sapling shows for the Claude connection (Settings, the consent
- * page, the Notes review bar): a generic AI assistant icon, drawn for Sapling.
+ * The mark Sapling shows for Claude on the consent page and the Notes review
+ * bar (the Settings card has none, owner decision): a generic AI assistant
+ * icon, drawn for Sapling.
  * Never Anthropic's logo or starburst: its trademark guidelines need
  * permission first (owner decision, Dec 2026). Drawn only here, so an
  * approved asset can replace it in one place.
  */
-export function ClaudeMark({ size = "md", className }: { size?: keyof typeof SIZE; className?: string }) {
+export function ClaudeMark({ size = "sm", className }: { size?: keyof typeof SIZE; className?: string }) {
   const s = SIZE[size];
   return (
     <span
