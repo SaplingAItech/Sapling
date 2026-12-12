@@ -425,7 +425,7 @@ export function ConnectScreen({ conn, hidden, onConnect, onRemove }: {
       />
       <span id={undoHintId} className="sr-only">Press again to cancel.</span>
       <div className="flex min-h-0 w-full flex-auto items-center justify-center pt-[clamp(4px,1.5vh,16px)]">
-        <div className="grid w-full max-w-190 grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-2.5">
+        <div className="grid w-full max-w-190 grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-2.5">
           {CONNECTIONS.filter(c => !hidden.has(c.key)).map(c => (
             <ConnectionRow
               key={c.key}

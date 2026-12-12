@@ -1,9 +1,9 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { COMPACT_MAX } from "./uiScale";
+import { COMPACT_WIDTH } from "./uiScale";
 
-const QUERY = `(max-width: ${COMPACT_MAX}px)`;
+const QUERY = `(width < ${COMPACT_WIDTH}px)`;
 
 function subscribe(changed: () => void) {
   const mq = window.matchMedia?.(QUERY);
@@ -14,7 +14,7 @@ function subscribe(changed: () => void) {
 const read = () => window.matchMedia?.(QUERY).matches ?? false;
 const serverRead = () => false;
 
-/** Onboarding's phone layout is on (uiScale.ts COMPACT_MAX): for what CSS
+/** Onboarding's phone layout is on (uiScale.ts COMPACT_WIDTH): for what CSS
  * alone cannot change, such as which action comes first. */
 export function useCompact(): boolean {
   return useSyncExternalStore(subscribe, read, serverRead);

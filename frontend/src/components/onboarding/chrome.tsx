@@ -36,9 +36,9 @@ const THUMB = "h-12 justify-center px-5 text-base";
 /** The phone's action bar: Back beside a wide Next, in the thumb's reach at
  * the foot of the screen, and Skip (Connect only) as a line over them. In
  * this order in the markup too, so focus moves as the eye does. */
-function ThumbActions({ label, canNext, canBack, onNext, onBack, onSkip }: ActionProps) {
+function ThumbActions({ label, canNext, canBack, onNext, onBack, onSkip, focus }: ActionProps & { focus: FocusHandlers }) {
   return (
-    <div className="ob-actions flex flex-col gap-1 pt-3">
+    <div className="ob-actions flex flex-col gap-1 pt-3" {...focus}>
       {onSkip && (
         <Button data-testid="onboarding-skip" variant="link" className="h-11 self-center text-base [text-shadow:var(--ob-halo)]" onClick={onSkip}>
           Skip for now
@@ -64,6 +64,45 @@ function ThumbActions({ label, canNext, canBack, onNext, onBack, onSkip }: Actio
   );
 }
 
+interface FocusHandlers {
+  onFocus: (e: React.FocusEvent<HTMLElement>) => void;
+  onBlur: (e: React.FocusEvent<HTMLElement>) => void;
+}
+
+/**
+ * Crossing the phone breakpoint swaps one action row for the other, and the
+ * focused button goes with the old one. This remembers which action had focus
+ * (by its testid) and gives it to the same action in the new row, but only
+ * when focus fell to the page: a field being typed in keeps it.
+ */
+function useActionFocus(compact: boolean): FocusHandlers {
+  const last = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const id = last.current;
+    if (!id) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    document.querySelector<HTMLElement>(`.ob-actions [data-testid="${id}"]`)?.focus();
+  }, [compact]);
+  return {
+    onFocus: e => {
+      last.current = e.target.dataset.testid ?? null;
+    },
+    onBlur: e => {
+      if (e.relatedTarget) {
+        last.current = null;
+        return;
+      }
+      // Focus left for the page: forget the action, unless it left because
+      // its row was taken away (then it is gone from the document).
+      const target = e.target;
+      queueMicrotask(() => {
+        if (target.isConnected) last.current = null;
+      });
+    },
+  };
+}
+
 interface ActionProps {
   label: string;
   canNext: boolean;
@@ -78,10 +117,11 @@ interface ActionProps {
  * a real button at every width: the Esc hint beside the progress strip is a
  * desktop extra and is hidden on phones, which get the thumb row instead. */
 export function Actions({ compact = false, ...props }: ActionProps & { compact?: boolean }) {
-  if (compact) return <ThumbActions {...props} />;
+  const focus = useActionFocus(compact);
+  if (compact) return <ThumbActions {...props} focus={focus} />;
   const { label, canNext, canBack, onNext, onBack, onSkip } = props;
   return (
-    <div className="ob-actions flex flex-col items-center gap-2.5 pt-4.5">
+    <div className="ob-actions flex flex-col items-center gap-2.5 pt-4.5" {...focus}>
       <Button
         data-testid="onboarding-continue"
         variant="primary"

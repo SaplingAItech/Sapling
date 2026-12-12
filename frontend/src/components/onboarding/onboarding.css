@@ -118,11 +118,11 @@
 }
 
 /* ── Small screens ────────────────────────────────────────────── */
-/* The phone layout (uiScale.ts COMPACT_MAX; --uiz is 1 here). The header is
+/* The phone layout (uiScale.ts COMPACT_WIDTH; --uiz is 1 here). The header is
  * two lines: the mark and Sign out, then the progress strip across the
  * width, which has no room beside them. The action row is the thumb row
  * (chrome.tsx ThumbActions), clear of the home indicator. */
-@media (max-width: 720px) {
+@media (width < 720px) {
   /* Key hints are hidden here: Back is in the action row at every width. */
   .ob-keys { display: none; }
   .ob-logo { top: calc(16px + env(safe-area-inset-top)); left: 16px; }
@@ -145,7 +145,7 @@
 }
 /* A short phone (an SE, or a tall one with the keyboard's room taken):
  * the strip's caption goes, its pills keep the place. */
-@media (max-width: 720px) and (max-height: 680px) {
+@media (width < 720px) and (max-height: 680px) {
   .ob-progress p[aria-hidden] { display: none; }
   .ob-content { --ob-head: 80px; }
 }
@@ -159,6 +159,6 @@
 /* Outside the layer on purpose: it must beat the fields' `text-base` (14px)
  * utility. iOS zooms the page into any field under 16px (--fs-lg) when it takes focus,
  * and onboarding is a fixed stage that should never be zoomed. */
-@media (max-width: 720px) {
+@media (width < 720px) {
   .ob-root :is(input, textarea) { font-size: var(--fs-lg); }
 }
