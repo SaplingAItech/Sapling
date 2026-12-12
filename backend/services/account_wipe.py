@@ -219,6 +219,15 @@ KEPT_PER_USER: dict[str, str] = {
         "given, so it is kept, and never bundled into another environment's account"
     ),
     "gradescope_credentials": "credentials, managed by the student",
+    "mcp_connections": (
+        "the student's grants to Claude (Sapling MCP): credentials like oauth_tokens, "
+        "managed by the student in Settings; their mcp_tokens go with them by cascade. "
+        "Never bundled: a grant and its tokens belong to the environment that issued them"
+    ),
+    "mcp_auth_codes": (
+        "MCP OAuth authorization requests, minutes-long sign-in state like "
+        "admin_passkey_challenges; never bundled"
+    ),
     "user_cosmetics": "purchased/unlocked cosmetics belong to the account",
     "friendships": "social graph, shared with another student",
     "room_members": "social: study-room membership",

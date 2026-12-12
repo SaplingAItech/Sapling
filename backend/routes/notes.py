@@ -14,7 +14,7 @@ import logging
 from collections.abc import Iterable
 
 from fastapi import APIRouter, HTTPException, Request
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
@@ -149,6 +149,7 @@ class UpdateNoteBody(BaseModel):
     body: str | None = Field(default=None, max_length=NOTE_BODY_MAX)
     tags: list[NoteTag] | None = Field(default=None, max_length=NOTE_TAGS_MAX)
     course_id: Id | None = None
+    review_state: Literal["kept"] | None = None  # Keep on a note Claude made
 
 
 @router.get("/user/{user_id}")
@@ -265,13 +266,7 @@ async def read(note_id: str, request: Request, user_id: str):
 @router.patch("/{note_id}")
 async def patch(note_id: str, body: UpdateNoteBody, request: Request):
     await guard_off_loop(require_self, body.user_id, request)
-    patch_dict: dict = {}
-    if body.title is not None:
-        patch_dict["title"] = body.title
-    if body.body is not None:
-        patch_dict["body"] = body.body
-    if body.tags is not None:
-        patch_dict["tags"] = body.tags
+    patch_dict: dict = body.model_dump(include={"title", "body", "tags", "review_state"}, exclude_none=True)
     if body.course_id is not None:
         # RE-HOME path: moving a note onto another abstract course passes the
         # same #115 gate as create (404 unless enrolled) and files it under

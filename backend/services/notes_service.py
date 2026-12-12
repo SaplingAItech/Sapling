@@ -32,7 +32,10 @@ from services.encryption import (
 
 _SELECT_COLS = (
     "id,user_id,offering_id,title,body,tags,"
-    "last_summary,last_summary_at,created_at,updated_at"
+    "last_summary,last_summary_at,created_at,updated_at,"
+    # Sapling MCP provenance (20261212223706): 'app' | 'mcp', and an MCP
+    # note's review state ('pending' | 'kept'), for the "From Claude" UI.
+    "source,review_state"
 )
 
 
@@ -146,12 +149,16 @@ async def update_note(
         update["tags"] = list(patch["tags"] or [])
     if "offering_id" in patch:
         update["offering_id"] = patch["offering_id"]
+    filters = {"id": f"eq.{note_id}", "user_id": f"eq.{user_id}"}
+    if "review_state" in patch:
+        # Keep (the Notes page's review bar): only a note Claude made has a
+        # review state, so the write is scoped to one (a CHECK and, under a
+        # student's token, trg_notes_mcp_provenance hold the same rule).
+        update["review_state"] = patch["review_state"]
+        filters["source"] = "eq.mcp"
 
     def _do() -> list[dict]:
-        return table("notes").update(
-            update,
-            filters={"id": f"eq.{note_id}", "user_id": f"eq.{user_id}"},
-        ) or []
+        return table("notes").update(update, filters=filters) or []
 
     rows = await asyncio.to_thread(_do)
     if not rows:

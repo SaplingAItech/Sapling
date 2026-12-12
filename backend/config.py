@@ -27,6 +27,14 @@ LOGFIRE_TOKEN = os.getenv("LOGFIRE_TOKEN", "")
 
 PORT = int(os.getenv("PORT", "5000"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+# The API's public origin (https://api.saplinglearn.com): the MCP OAuth issuer
+# and the base of the MCP server URL people add in Claude (<origin>/mcp). Unset,
+# it is GOOGLE_AUTH_REDIRECT_URI's origin, which is always the API host.
+# services/mcp/urls.py reads it.
+MCP_PUBLIC_ORIGIN = (
+    os.getenv("MCP_PUBLIC_ORIGIN")
+    or "{0.scheme}://{0.netloc}".format(_urlparse(GOOGLE_AUTH_REDIRECT_URI))
+).strip().rstrip("/")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 _sc_env = os.getenv("SECURE_COOKIES")
 SECURE_COOKIES: bool = _sc_env.lower() == "true" if _sc_env is not None else FRONTEND_URL.startswith("https://")
