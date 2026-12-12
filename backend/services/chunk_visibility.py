@@ -159,8 +159,13 @@ def decide_visibility(
     shareability: str | None,
     confidence: float | None,
     screen: ShareScreen | None,
+    private_course: bool = False,
 ) -> str:
     """Whether a new upload may join the shared course pool.
+
+    ``private_course``: the document is filed under a course a student typed
+    themselves (services/custom_courses.py). Such a course has no class and
+    no pool, so its chunks are PRIVATE whatever the three gates below say.
 
     Three independent gates, and ALL must pass (#630 on top of #629):
 
@@ -187,6 +192,8 @@ def decide_visibility(
     corpus reach and is repaired by a re-index; a wrongly-shared one has
     already been served to the class and cannot be recalled.
     """
+    if private_course:
+        return PRIVATE
     if screen is None:
         logger.warning(
             "[RAG] upload by %s reached decide_visibility unscreened — "
@@ -323,8 +330,26 @@ def _batched_rows(name: str, columns: str, key: str, ids: list[str], order: str)
         )
 
 
-def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
-    """`withdraw_document_chunks` without the error boundary."""
+@runs_as_service  # #115: rewrites shared course_chunks + both ledgers
+def withdraw_moved_document_chunks(doc_id: str, user_id: str) -> dict:
+    """Take a LIVE document's contributions out of the course partition it is
+    leaving (a move to another course, services/documents/library.py),
+    exactly as its deletion would: its chunks nobody else holds go, the
+    uploader's contributor row goes unless another of their live documents
+    still produces the text, and a shared row that survives is re-judged.
+    Unlike a deletion the document stays live, so its own source-ledger rows
+    on the surviving chunks (and `doc_id` on a pre-ledger row) are removed
+    too — else it would keep counting as a live holder of them forever.
+
+    RAISES on failure (no error boundary): the caller withdraws before the
+    move is written and refuses the move when this fails, so a retry does it
+    again (it is idempotent)."""
+    return _withdraw_document_chunks(doc_id, user_id, moved=True)
+
+
+def _withdraw_document_chunks(doc_id: str, user_id: str, *, moved: bool = False) -> dict:
+    """`withdraw_document_chunks` without the error boundary; ``moved``: the
+    document stays live (`withdraw_moved_document_chunks`)."""
     # Where to look: the source ledger, plus `doc_id` on the chunk row itself —
     # the only attribution for rows written before the ledger existed, and the
     # fallback when a ledger write was lost. Catalog rows are never a
@@ -408,20 +433,10 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
         table("course_chunks").delete(filters={"id": _in_list(drop_chunk[i : i + _ID_BATCH])})
     counts["chunks_deleted"] = len(drop_chunk)
 
-    if rejudge:
-        flags = _share_flags({u for users in rejudge.values() for u in users})
-        to_private = [
-            cid for cid, users in rejudge.items()
-            if (present[cid].get("visibility") or SHARED) == SHARED
-            and not any(flags.get(u, True) for u in users)
-        ]
-        for i in range(0, len(to_private), _ID_BATCH):
-            table("course_chunks").update(
-                {"visibility": PRIVATE},
-                filters={"id": _in_list(to_private[i : i + _ID_BATCH])},
-                prefer_return_minimal=True,
-            )
-        counts["to_private"] = len(to_private)
+    counts["to_private"] = _rejudge(rejudge, present)
+
+    if moved:
+        _detach_document(doc_id, [c for c in ids if c not in set(drop_chunk)])
 
     logger.info(
         "[RAG] withdrew deleted doc %s: %s chunk(s) deleted, %s contributor "
@@ -430,6 +445,41 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
         counts["to_private"], counts["considered"],
     )
     return counts
+
+
+def _rejudge(rejudge: dict[str, set[str]], present: dict[str, dict]) -> int:
+    """Flip to private each surviving shared chunk whose remaining
+    contributors (``rejudge``: {chunk id: users}) have all opted out; how
+    many flipped."""
+    if not rejudge:
+        return 0
+    flags = _share_flags({u for users in rejudge.values() for u in users})
+    to_private = [
+        cid for cid, users in rejudge.items()
+        if (present[cid].get("visibility") or SHARED) == SHARED
+        and not any(flags.get(u, True) for u in users)
+    ]
+    for i in range(0, len(to_private), _ID_BATCH):
+        table("course_chunks").update(
+            {"visibility": PRIVATE},
+            filters={"id": _in_list(to_private[i : i + _ID_BATCH])},
+            prefer_return_minimal=True,
+        )
+    return len(to_private)
+
+
+def _detach_document(doc_id: str, chunk_ids: list[str]) -> None:
+    """A moved document stops being a source of the chunks it left that
+    survive (another student's): its ledger rows go, and `doc_id` on a row
+    that still names it (the pre-ledger attribution) is cleared."""
+    for i in range(0, len(chunk_ids), _ID_BATCH):
+        batch = _in_list(chunk_ids[i : i + _ID_BATCH])
+        table("course_chunk_sources").delete(filters={"chunk_id": batch, "doc_id": f"eq.{doc_id}"})
+        table("course_chunks").update(
+            {"doc_id": None},
+            filters={"id": batch, "doc_id": f"eq.{doc_id}"},
+            prefer_return_minimal=True,
+        )
 
 
 def _in_list(values: list[str]) -> str:

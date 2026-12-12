@@ -130,7 +130,7 @@ export function CourseCard({ course, variant, courseColor, semester }: CourseCar
         <div
           className={cn("mono", "relative z-1 font-semibold text-accent-fg opacity-92", isHero ? "text-sm" : "text-[10.5px]")}
         >
-          {course.course_code}
+          {course.course_code || course.course_name}
         </div>
         <span
           title={

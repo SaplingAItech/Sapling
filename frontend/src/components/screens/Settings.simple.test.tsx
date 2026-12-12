@@ -52,6 +52,8 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { ApiError } from "@/lib/apiError";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 import { fetchSettings, fetchPublicProfile, updateSettings, updateProfile, deleteAccount, fetchCosmetics, fetchCosmeticsCatalog } from "@/lib/api";
 
 const settings = (overrides: Partial<UserSettings> = {}) =>
@@ -71,6 +73,7 @@ async function open(tab?: string) {
 }
 
 beforeEach(() => {
+  resetOwnSchoolNameCache();
   window.localStorage.clear();
   window.history.replaceState(null, "", "/settings");
   __resetAnalyticsForTests();
@@ -191,6 +194,27 @@ describe("Settings: Preferences is one row per choice", () => {
   it("ends with the Quiz defaults block", async () => {
     await open("preferences");
     expect(await screen.findByTestId("quiz-v2-prefs")).toBeInTheDocument();
+  });
+});
+
+describe("Settings: profile visibility at a school Sapling doesn't list", () => {
+  it("offers no 'School' choice, and says why", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active", school: "Tufts", school_name: "Tufts" } as UserProfile);
+    await open("preferences");
+    await screen.findByTestId("settings-visibility-private");
+    await waitFor(() => expect(screen.queryByTestId("settings-visibility-school")).toBeNull());
+    expect(screen.getByText(/Sapling doesn't list your school yet/)).toBeInTheDocument();
+  });
+
+  it("a listed school keeps it, and a 422 no_listed_school reads as words", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active", school: "Boston University", school_name: null } as UserProfile);
+    vi.mocked(updateSettings).mockRejectedValueOnce(new ApiError("nope", 422, { code: "no_listed_school" }));
+    await open("preferences");
+    fireEvent.click(await screen.findByTestId("settings-visibility-school"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      "Only people at your school can't be chosen: Sapling doesn't list your school yet.",
+    ));
+    expect(screen.queryByText(/doesn't list your school yet\./)).toBeNull();
   });
 });
 

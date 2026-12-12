@@ -32,6 +32,10 @@ import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
 
 vi.mock("@/lib/api", () => ({
   addCourse: vi.fn(),
+  addCustomCourse: vi.fn(),
+  updateCustomCourse: vi.fn(),
+  // The student's own profile: no typed school (a BU student) unless a test says so.
+  fetchPublicProfile: vi.fn(async () => ({ school_name: null })),
   deleteCourse: vi.fn(),
   updateCourseColor: vi.fn(),
   // Default: the term list is unreachable, so the modal behaves as it did
@@ -44,7 +48,12 @@ vi.mock("@/lib/api", () => ({
 
 import { ManageCoursesModal } from "./ManageCoursesModal";
 import { ToastProvider } from "./ToastProvider";
-import { addCourse, deleteCourse, getSemesters, onboardingCoursesSearch } from "@/lib/api";
+import { ApiError } from "@/lib/apiError";
+import {
+  addCourse, addCustomCourse, deleteCourse, fetchPublicProfile, getSemesters, onboardingCoursesSearch,
+  updateCustomCourse,
+} from "@/lib/api";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 
 const mockedAddCourse = vi.mocked(addCourse);
 
@@ -80,16 +89,18 @@ function renderModal(courses: EnrolledCourse[] = []) {
 
 const tab = (name: string) => screen.getByRole("button", { name });
 
-/** The search results load behind a 200ms debounce; wait the Add button out. */
+/** The search results load behind a 200ms debounce; wait the Add button out
+ *  (a result's "Add", not the own-course form's "Add course"). */
 async function findAddButton() {
   return await screen.findByRole(
     "button",
-    { name: /add/i },
+    { name: /^\s*add\s*$/i },
     { timeout: 2000 },
   );
 }
 
 beforeEach(() => {
+  resetOwnSchoolNameCache();
   window.localStorage.clear();
   resetSemestersCache();
 });
@@ -97,6 +108,135 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("ManageCoursesModal: add your own course", () => {
+  it("has no disabled 'Personal learning' placeholder any more", () => {
+    renderModal();
+    expect(screen.queryByText(/personal learning/i)).toBeNull();
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+  });
+
+  it("sends the typed code and name, says it was added, and clears the form", async () => {
+    vi.mocked(addCustomCourse).mockResolvedValue({ course_id: "c-own", already_existed: false });
+    renderModal();
+    const add = screen.getByTestId("manage-courses-custom-add");
+    expect(add).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Code (optional)"), { target: { value: " CHEM 101 " } });
+    fireEvent.change(screen.getByLabelText("Course name"), { target: { value: "General Chemistry" } });
+    expect(add).not.toBeDisabled();
+    fireEvent.click(add);
+    await waitFor(() => expect(screen.getByText("Added CHEM 101")).toBeInTheDocument());
+    expect(addCustomCourse).toHaveBeenCalledWith("u1", expect.objectContaining({
+      course_code: "CHEM 101", course_name: "General Chemistry", color: expect.any(String),
+    }));
+    expect(screen.getByTestId("manage-courses-custom-name")).toHaveValue("");
+    expect(screen.getByTestId("manage-courses-custom-code")).toHaveFocus();
+  });
+
+  it("a course with no code is named by its name", async () => {
+    vi.mocked(addCustomCourse).mockResolvedValue({ course_id: "c-own", already_existed: true });
+    renderModal();
+    fireEvent.change(screen.getByTestId("manage-courses-custom-name"), { target: { value: "Writing Seminar" } });
+    fireEvent.keyDown(screen.getByTestId("manage-courses-custom-name"), { key: "Enter" });
+    await waitFor(() => expect(screen.getByText("Writing Seminar is already in your courses")).toBeInTheDocument());
+    expect(vi.mocked(addCustomCourse).mock.calls[0][1].course_code).toBe("");
+  });
+
+  it("a student who typed their own school gets no catalog search, only the form", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "University of Michigan" } as never);
+    renderModal();
+    // Unknown at first: the catalog, as for a BU student.
+    expect(screen.getByTestId("manage-courses-search")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("manage-courses-search")).toBeNull());
+    expect(fetchPublicProfile).toHaveBeenCalledWith("u1");
+    expect(screen.getByTestId("manage-courses-custom-name")).toBeInTheDocument();
+    expect(screen.getByTestId("manage-courses-custom-note").textContent).not.toMatch(/search/i);
+    // No catalog request goes out for this student.
+    vi.mocked(onboardingCoursesSearch).mockClear();
+    await new Promise(r => setTimeout(r, 300));
+    expect(onboardingCoursesSearch).not.toHaveBeenCalled();
+  });
+
+  it("no typed school and no catalog course (courses later, or only own ones) keeps the catalog", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: null } as never);
+    renderModal([{ ...enrolled("", "Fall 2025"), course_name: "Writing Seminar", custom: true }]);
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(screen.getByTestId("manage-courses-search")).toBeInTheDocument();
+    cleanup();
+    renderModal([]);
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(screen.getByTestId("manage-courses-search")).toBeInTheDocument();
+  });
+
+  it("a typed school with a catalog course enrolled keeps the catalog", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "Boston University" } as never);
+    renderModal([enrolled("CS-112", "Fall 2025")]);
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(screen.getByTestId("manage-courses-search")).toBeInTheDocument();
+  });
+
+  it("sends the credits typed with an own course, and refuses ones that aren't whole numbers up to 12", async () => {
+    vi.mocked(addCustomCourse).mockResolvedValue({ course_id: "c-own", already_existed: false });
+    renderModal();
+    fireEvent.change(screen.getByTestId("manage-courses-custom-name"), { target: { value: "Ethics" } });
+    fireEvent.change(screen.getByTestId("manage-courses-custom-credits"), { target: { value: "13" } });
+    fireEvent.click(screen.getByTestId("manage-courses-custom-add"));
+    expect(screen.getByTestId("manage-courses-custom-status").textContent).toMatch(/whole number from 1 to 12/);
+    fireEvent.change(screen.getByTestId("manage-courses-custom-credits"), { target: { value: "3.5" } });
+    fireEvent.click(screen.getByTestId("manage-courses-custom-add"));
+    expect(addCustomCourse).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("manage-courses-custom-credits"), { target: { value: "3" } });
+    fireEvent.click(screen.getByTestId("manage-courses-custom-add"));
+    await waitFor(() => expect(addCustomCourse).toHaveBeenCalledWith("u1", expect.objectContaining({ course_name: "Ethics", credits: 3 })));
+    // The add form has no description: that is the editor's.
+    expect(screen.queryByTestId("manage-courses-custom-description")).toBeNull();
+  });
+
+  it("edits an own course in place: only what changed, a clash said in the form, focus back on Edit", async () => {
+    const own = { ...enrolled("PHIL 1", "Fall 2025"), course_id: "c-own", course_name: "Ethics", custom: true, credits: 4 };
+    const changed = vi.fn();
+    render(
+      <ToastProvider>
+        <ManageCoursesModal open userId="u1" courses={[own, enrolled("CS-112", "Fall 2025")]} onClose={() => {}} onChanged={changed} />
+      </ToastProvider>,
+    );
+    // Only the student's own course has an Edit.
+    expect(screen.queryByTestId("manage-courses-edit-c-CS-112")).toBeNull();
+    const edit = screen.getByTestId("manage-courses-edit-c-own");
+    fireEvent.click(edit);
+    expect(edit).toHaveAttribute("aria-expanded", "true");
+    const code = screen.getByTestId("manage-courses-edit-code");
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(code).toHaveValue("PHIL 1");
+    expect(screen.getByTestId("manage-courses-edit-credits")).toHaveValue(4);
+    fireEvent.change(screen.getByTestId("manage-courses-edit-name"), { target: { value: "Applied Ethics" } });
+    vi.mocked(updateCustomCourse).mockRejectedValueOnce(
+      new ApiError("conflict", 409, { code: "course_exists" }),
+    );
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    await waitFor(() => expect(screen.getByTestId("manage-courses-edit-status").textContent)
+      .toBe("You already have a course with that code and name."));
+    expect(updateCustomCourse).toHaveBeenCalledWith("u1", "c-own", { course_name: "Applied Ethics" });
+    vi.mocked(updateCustomCourse).mockResolvedValueOnce(
+      { course_id: "c-own", course_code: "PHIL 1", course_name: "Applied Ethics 2", credits: null, custom: true },
+    );
+    fireEvent.change(screen.getByTestId("manage-courses-edit-name"), { target: { value: "Applied Ethics 2" } });
+    fireEvent.change(screen.getByTestId("manage-courses-edit-credits"), { target: { value: "" } });
+    fireEvent.change(screen.getByTestId("manage-courses-edit-description"), { target: { value: " Weekly essays " } });
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    await waitFor(() => expect(screen.queryByTestId("manage-courses-edit-code")).toBeNull());
+    expect(updateCustomCourse).toHaveBeenLastCalledWith("u1", "c-own", { course_name: "Applied Ethics 2", credits: null, description: "Weekly essays" });
+    expect(changed).toHaveBeenCalled();
+    await waitFor(() => expect(edit).toHaveFocus());
+  });
+
+  it("marks a course the student made as private", () => {
+    renderModal([{ ...enrolled("", "Fall 2025"), course_name: "Writing Seminar", custom: true }]);
+    expect(screen.getByText(/Private to you/)).toBeInTheDocument();
+  });
 });
 
 describe("ManageCoursesModal handleAdd", () => {

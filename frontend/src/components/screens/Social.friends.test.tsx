@@ -48,6 +48,7 @@ vi.mock("@/lib/api", () => ({
   declineFriendRequest: vi.fn(),
   cancelFriendRequest: vi.fn(),
   removeFriend: vi.fn(),
+  fetchPublicProfile: vi.fn(async () => ({ school: "Boston University", school_name: null })),
 }));
 
 import { FriendsPanel } from "./Social";
@@ -58,7 +59,9 @@ import {
   declineFriendRequest,
   cancelFriendRequest,
   removeFriend,
+  fetchPublicProfile,
 } from "@/lib/api";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 
 const mockedFetchFriends = vi.mocked(fetchFriends);
 const mockedFetchFriendRequests = vi.mocked(fetchFriendRequests);
@@ -70,6 +73,7 @@ const mockedCancel = vi.mocked(cancelFriendRequest);
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  resetOwnSchoolNameCache();
 });
 
 function emptyRequests() {
@@ -77,6 +81,26 @@ function emptyRequests() {
 }
 
 describe("FriendsPanel", () => {
+  it("with no friends at a school Sapling doesn't list, says who shows up and that rooms still work", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school: "Tufts", school_name: "Tufts" } as never);
+    mockedFetchFriends.mockResolvedValue({ friends: [] });
+    mockedFetchFriendRequests.mockResolvedValue(emptyRequests());
+    render(<FriendsPanel />);
+    const note = await screen.findByTestId("social-friends-unlisted-school");
+    expect(note.textContent).toMatch(/once your school is on Sapling/);
+    expect(note.textContent).toMatch(/study rooms and invite links still work/);
+  });
+
+  it("a listed school gets no such note", async () => {
+    mockedFetchFriends.mockResolvedValue({ friends: [] });
+    mockedFetchFriendRequests.mockResolvedValue(emptyRequests());
+    render(<FriendsPanel />);
+    await screen.findByText("No friends yet.");
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.queryByTestId("social-friends-unlisted-school")).toBeNull();
+  });
+
   it("hides incoming/outgoing sections when empty and shows the friends list", async () => {
     mockedFetchFriends.mockResolvedValue({
       friends: [{ user_id: "f1", name: "Ada", level: 3, total_xp: 450 }],

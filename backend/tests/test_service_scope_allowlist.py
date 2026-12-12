@@ -219,6 +219,24 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
+    ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
+        "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
+    ("services/documents/library.py", "_write_move", "runs_as_service"):
+        "a course move writes the drafting mark and index_* (backend columns) with the student's validated filing",
+    ("services/custom_courses.py", "_write_owned", "service_scope"):
+        "a typed course's code/name/credits: courses is SELECT-only for a student's token; owner-scoped",
+    ("services/custom_courses.py", "update_owned_course", "service_scope"):
+        "reads the course past RLS to answer 404 for anything but the caller's own typed course",
+    ("services/custom_courses.py", "offering_courses", "service_scope"):
+        "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
+    ("services/custom_courses.py", "owned_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to hide them from staff and backfills",
+    ("services/custom_courses.py", "create_owned_course", "service_scope"):
+        "a student's typed course: courses is SELECT-only for a student's token",
+    ("services/custom_courses.py", "foreign_owned", "service_scope"):
+        "reads past RLS whether a course id is ANOTHER student's typed course (refuse, never return it)",
     ("services/account_credentials.py", "_retry_delete", "runs_as_service"):
         "after the account delete's response: oauth_tokens/gradescope_credentials of a now-deleted account",
     ("services/achievement_service.py", "check_achievements", "runs_as_service"): "awards are server decisions",
