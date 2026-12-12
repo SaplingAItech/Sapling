@@ -27,6 +27,9 @@ on:
       # the chunk partition rule (custom:<id> for a student's own course)
       # feeds the retrieval the served prompts read
       - 'backend/services/custom_courses.py'
+      # a typed course's stored name/description is screened before it
+      # reaches a served prompt (tutor course info, topic checklist)
+      - 'backend/services/crisis_detection.py'
       # The learning loop's datasets (loop_tutor, misconception_confront,
       # session_close, grader, decisions, check_items, the rung judge) score
       # the SERVED path: the policy, leak, turn-shape and evidence modules,
