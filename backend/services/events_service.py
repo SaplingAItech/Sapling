@@ -121,7 +121,9 @@ rag.relevance_scored          usage     doc_id, course_id (BU code), category, s
                                         (summary | first_chunk — what was scored), score (cosine
                                         of the upload vs the course's catalog embedding —
                                         observe-only, #628: the data a threshold gets picked from)
-rag.embedding_breaker_open    error     reason (auth | failures), trial (a failed half-open trial
+rag.embedding_breaker_open    error     reason (auth | billing | failures; billing = the account
+                                        cannot pay, e.g. a 402 from depleted Gemini Prepay
+                                        credits, Trov #162), trial (a failed half-open trial
                                         re-opened it), error_type (a class, never a message),
                                         status_code, failures, cooldown_s — ONE per open of the
                                         embeddings circuit breaker (spec §13 A128); while open,
@@ -434,9 +436,10 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # so. Rare and per-user, so category="error" is affordable on the feed.
     "rag.visibility_resync_failed",
     # Learning-loop spec §13 A128: the embeddings circuit breaker opened (an
-    # invalid key opens it at once; EMBED_BREAKER_FAILURES service failures in
-    # a row otherwise). ONE per open — a refused call emits nothing, so a dead
-    # key costs one row per cooldown, not one per tutor turn. category="error".
+    # invalid key or a billing failure opens it at once, Trov #162;
+    # EMBED_BREAKER_FAILURES service failures in a row otherwise). ONE per
+    # open — a refused call emits nothing, so a dead key costs one row per
+    # cooldown, not one per tutor turn. category="error".
     "rag.embedding_breaker_open",
     # Spec §13 A128: an evidence-producing model slot (agents/_providers.py::
     # EVIDENCE_SLOTS) resolves to a model outside its evaluated set — an env
