@@ -713,7 +713,8 @@ def test_whoami_through_the_sdk_runs_as_the_student(client, db, events, user_jwt
     first = connect(client)
     db.calls.clear()
     tools, result, bad = asyncio.run(_whoami_via_sdk(main.app, first["access_token"]))
-    assert [t.name for t in tools.tools] == ["whoami"]
+    # The whole list is pinned by test_mcp_tools.py (phase 2 added the rest).
+    assert "whoami" in {t.name for t in tools.tools}
     assert result.is_error is not True
     assert result.structured_content == {"display_name": "Ada Lovelace", "courses": ["CS 132"]}
     assert bad.is_error is True

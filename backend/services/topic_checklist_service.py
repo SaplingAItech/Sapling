@@ -35,6 +35,7 @@ from services.academics import (
 )
 from services.encryption import bind, decrypt_if_present, decrypt_json, encrypt_json
 from services.exam_proximity import is_assessment
+from services.prompt_safety import neutralize_delimiters, wrap_untrusted
 from services.request_limits import check_rate_limit
 from services import ai_budget, checklist_budget, events_service
 from services.checklist_budget_run import ChecklistDispatches
@@ -275,7 +276,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         add_source(f"document:{row['id']}", row["file_name"], text)
 
     assessments, assessments_left_out = _assessments(
-        scope, "id,title,due_date,assignment_type,notes" if evidence else "id,title,due_date,assignment_type",
+        scope, "id,title,due_date,assignment_type,notes,origin" if evidence
+        else "id,title,due_date,assignment_type",
     )
     for row in assessments:
         if len(row["title"]) > 256:
@@ -283,7 +285,14 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
             row["title"] = row["title"][:256]
         notes = (decrypt_if_present(row.pop("notes", None), bind=bind("assignments", "notes", row))
                  or "") if evidence else ""
-        add_source(f"assessment:{row['id']}", row["title"], f"{row['title']}\n{notes}")
+        text = f"{row['title']}\n{notes}"
+        if row.pop("origin", None) == "mcp":
+            # A deadline Claude added through the Sapling MCP: its title and
+            # notes are agent text, so they reach the model in the untrusted
+            # envelope (an app row's are the student's own, as before).
+            row["title"] = neutralize_delimiters(row["title"])
+            text = wrap_untrusted(text, source="a deadline Claude saved for the student")
+        add_source(f"assessment:{row['id']}", row["title"], text)
 
     # Tracked graph concepts are evidence for material already processed; scores
     # are excluded from the prompt/hash because they change independently.

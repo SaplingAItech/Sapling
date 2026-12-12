@@ -1,9 +1,8 @@
 """What Claude added: the Settings card's activity log and week counts.
 
 Read from the provenance columns (20261212223706_mcp_connect.sql): notes and
-documents with ``source = 'mcp'``, assignments with ``origin = 'mcp'``. Rows
-in the Trash are left out. Bug reports carry no provenance until the
-``report_bug`` tool lands (phase 2), so they count 0 for now.
+documents and bug reports with ``source = 'mcp'``, assignments with
+``origin = 'mcp'``. Rows in the Trash are left out.
 
 These reads run as the student (the request's db subject): they are the
 student's own rows, through the same tables the app reads.
@@ -91,13 +90,31 @@ def _deadlines(user_id: str, since: str) -> tuple[list[dict], int]:
     return items, week
 
 
+def _bug_reports(user_id: str, since: str) -> tuple[list[dict], int]:
+    filters = {"user_id": f"eq.{user_id}", "source": "eq.mcp"}
+    rows = table("issue_reports").select(
+        "id,topic,created_at", filters=filters, order="created_at.desc", limit=ACTIVITY_LIMIT,
+    ) or []
+    _, week = table("issue_reports").select_with_count(
+        "id", filters={**filters, "created_at": f"gte.{since}"}, limit=1,
+    )
+    items = [{
+        "kind": "bug_report",
+        "title": decrypt_if_present(r.get("topic"), bind=bind("issue_reports", "topic", r))
+        or "Bug report",
+        "offering_id": None, "created_at": r.get("created_at"), "href": None,
+    } for r in rows]
+    return items, week
+
+
 def read(user_id: str) -> tuple[list[dict], dict]:
     """(activity, week_counts) in the contract's shapes, newest first."""
     since = clock.iso(clock.now() - _WEEK)
     notes, note_week = _notes(user_id, since)
     files, file_week = _files(user_id, since)
     deadlines, deadline_week = _deadlines(user_id, since)
-    merged = sorted([*notes, *files, *deadlines],
+    bugs, bug_week = _bug_reports(user_id, since)
+    merged = sorted([*notes, *files, *deadlines, *bugs],
                     key=lambda item: str(item.get("created_at") or ""), reverse=True)[:ACTIVITY_LIMIT]
     codes = _course_codes({i["offering_id"] for i in merged if i.get("offering_id")})
     activity = [{
@@ -105,5 +122,5 @@ def read(user_id: str) -> tuple[list[dict], dict]:
         "course_code": codes.get(i.get("offering_id") or ""),
         "created_at": i["created_at"], "href": i["href"],
     } for i in merged]
-    counts = {"notes": note_week, "files": file_week, "deadlines": deadline_week, "bug_reports": 0}
+    counts = {"notes": note_week, "files": file_week, "deadlines": deadline_week, "bug_reports": bug_week}
     return activity, counts

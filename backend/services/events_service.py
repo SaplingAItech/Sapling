@@ -294,6 +294,10 @@ mcp.scope_changed             audit     connection_id, scopes (the four switches
                                         all_courses (bool), course_count
 mcp.tool_called               usage     connection_id, tool, ok, latency_ms, error_code (an enum,
                                         never a message); never the arguments or the result
+issue_report.submitted        usage     report_id, source (app | mcp), screenshots (count); an
+                                        MCP report adds connection_id, severity, environment,
+                                        client (enums). Never the report's text
+                                        (services/issue_reports.py)
 ============================  ========  =====================================================
 
 Note on the two ``rag.*`` error rows (#482): they are ``category="error"``, but
@@ -631,6 +635,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "mcp.disconnected",
     "mcp.scope_changed",
     "mcp.tool_called",
+    "issue_report.submitted",
 })
 
 #: Category for rows the SERVER emits about a request (e.g. decision.made, one

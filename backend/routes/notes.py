@@ -38,6 +38,7 @@ from services.auth_guard import get_session_user_id, require_self, guard_off_loo
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit
 from services.notes_service import (
+    NOTE_BODY_MAX, NOTE_TAG_MAX, NOTE_TAGS_MAX, NOTE_TITLE_MAX,
     create_note, delete_note, get_note, link_concept, link_prechecked_concepts, list_linked_concepts,
     list_notes, save_summary, tutor_topic, unlink_concept, update_note,
 )
@@ -126,12 +127,7 @@ def _course_offering_ids(user_id: str, course_id: str) -> list[str]:
     return ids if ids is not None else user_offering_ids_for_course(user_id, course_id)
 
 
-#: Note bounds (the notetaker's inputs carry the same maxLength). A note body is
-#: plain text; 200k characters is a ~100-page set of lecture notes.
-NOTE_TITLE_MAX = 300
-NOTE_BODY_MAX = 200_000
-NOTE_TAG_MAX = 64
-NOTE_TAGS_MAX = 50
+# Note bounds: services/notes_service.py (the MCP tools validate against them too).
 NoteTag = Annotated[str, Field(max_length=NOTE_TAG_MAX)]
 
 
@@ -374,11 +370,11 @@ def _note_user_prompt(note: dict) -> str:
     untrusted envelope, the title gets delimiter neutralization. Assembly-
     boundary only — the note row keeps its raw text.
     """
-    from services.prompt_safety import neutralize_delimiters, wrap_untrusted
+    from services.prompt_safety import neutralize_delimiters, note_body_source, wrap_untrusted
 
     title = neutralize_delimiters(note.get("title") or "(untitled)")
     body_text = wrap_untrusted(
-        note.get("body") or "", source="student note body"
+        note.get("body") or "", source=note_body_source(note)  # labels a note Claude saved
     ) or "(empty)"
     return f"Title: {title}\n\nBody:\n{body_text}"
 
