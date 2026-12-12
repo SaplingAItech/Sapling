@@ -705,6 +705,8 @@ never collide in the DOM.
 | `social-room-name` | active room title in the header |
 | `social-invite-copy` | invite-code copy chip in the header |
 | `social-directory-open` | sidebar "Browse directory" |
+| `social-directory-unlisted-school` | the Directory's empty state for a student whose school Sapling doesn't list (typed at onboarding, no listed-school course; `components/social/SchoolDirectory.tsx`): classmates show up once the school is on Sapling, and rooms and invite links still work |
+| `social-friends-unlisted-school` | the same note under "No friends yet." in the Friends panel |
 | `social-directory-search` | directory search input |
 | `social-chat-messages` | chat scroll log (the "messages render here" container) |
 | `social-chat-message-{messageId}` | one message row (server UUID suffix) |
@@ -744,7 +746,9 @@ never collide in the DOM.
 | `dashboard-course-code` | a course row's code/name label inside the key — repeated per course with **no suffix** (deliberate deviation from the suffix rule above: journeys select a row by seeded content, `getByTestId(…).filter({ hasText })`, so no per-row identity is exposed) |
 | `dashboard-courses-manage` | the "Manage →" link in the "Courses" header of the course list (right column's mastery card) that opens the Courses & Semesters hub (the hub's own semester tabs are plain text buttons — journeys select them by role/name, e.g. "All semesters" / "Fall 2025") |
 | `manage-courses-search` / `manage-courses-add-term` | the Courses & Semesters hub's catalog search and its "Adding to <term>" line (`ManageCoursesModal.tsx`) |
-| `manage-courses-custom-code` / `manage-courses-custom-name` / `manage-courses-custom-add` / `manage-courses-custom-status` | the hub's "Add your own course" form (`components/CustomCourseForm.tsx`; "Add course"): a private course, `POST /api/graph/{uid}/courses/custom` into the add term. An own course's row reads "Private to you" |
+| `manage-courses-custom-code` / `manage-courses-custom-name` / `manage-courses-custom-credits` / `manage-courses-custom-add` / `manage-courses-custom-status` | the hub's "Add your own course" form (`components/CustomCourseForm.tsx`; "Add course"): a private course, `POST /api/graph/{uid}/courses/custom` into the add term, with optional credits (a whole number, 1 to 12; anything else is said in the status line and nothing is sent). An own course's row reads "Private to you", and any course's row its credits |
+| `manage-courses-edit-${courseId}` | an own course's "Edit" (`aria-expanded`), opening its inline editor `manage-courses-editor-${courseId}` (`components/OwnCourseEditor.tsx`); closing it puts focus back here |
+| `manage-courses-edit-code` / `manage-courses-edit-name` / `manage-courses-edit-credits` / `manage-courses-edit-description` / `manage-courses-edit-add` / `manage-courses-edit-cancel` / `manage-courses-edit-status` | the editor's fields (the description is a textarea, at most 1000 characters, described by "The tutor uses this to understand your course."), "Save", "Cancel" (Escape too) and live line: sends only what changed (`PATCH /api/graph/{uid}/courses/{id}/custom`; emptied credits or description = null); a 409 `course_exists` reads "You already have a course with that code and name." |
 | `dashboard-resume-{sessionId}` | Today's plan session item — deep-links to `/learn?resume={sessionId}` (#164), suffixed with the session's own id per the stable-domain-id rule |
 | `dashboard-today-column` / `dashboard-streak` / `dashboard-plan` / `dashboard-mastery` | the sidebar layout's right column and its three cards (`dashboard/TodayColumn.tsx`) |
 | `dashboard-plan-progress` | the plan's "N of M done today" line |
@@ -1712,7 +1716,7 @@ no analytics).
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-school-name` | Profile's "School" field (`components/settings/SchoolField.tsx`): the school the student typed, saved on blur as `school_name` through `PATCH /api/profile/{id}` (emptied = null); a school that comes from the student's courses is its placeholder |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
-| `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
+| `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`). A student whose school Sapling doesn't list has no `settings-visibility-school` (unless already set), and the row's help says why; a 422 `no_listed_school` is said in words |
 | `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |
 | `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
 | `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |

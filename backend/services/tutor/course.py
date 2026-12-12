@@ -157,21 +157,27 @@ def _get_course_info(course_id: str) -> dict:
     """Get course info (code and name) for a course_id, plus ``partition``:
     the course's chunk partition (`custom_courses.chunk_partition`: its code,
     or ``custom:<id>`` for a course a student typed), which retrieval and the
-    catalog read key on — never the typed code."""
+    catalog read key on — never the typed code — and, for a course the
+    student typed, ``own_description``: the description they wrote (else
+    absent), which stands in for the catalog entry such a course lacks."""
     if not course_id:
         return {"course_code": "", "course_name": "", "partition": None}
     try:
         rows = table("courses").select(
-            f"course_name,{PARTITION_COLUMNS}",
+            f"course_name,description,{PARTITION_COLUMNS}",
             filters={"id": f"eq.{course_id}"},
             limit=1,
         )
         if rows:
-            return {
+            info = {
                 "course_code": rows[0].get("course_code", ""),
                 "course_name": rows[0].get("course_name", ""),
                 "partition": chunk_partition(rows[0]),
             }
+            own = (rows[0].get("description") or "").strip()
+            if rows[0].get("owner_user_id") and own:
+                info["own_description"] = own
+            return info
     except Exception as e:
         logger.warning("Failed to load course info for course_id=%r: %s", course_id, e)
     return {"course_code": "", "course_name": "", "partition": None}

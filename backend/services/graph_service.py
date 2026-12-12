@@ -83,6 +83,7 @@ def _reshape_enrollment(r: dict) -> dict:
             "course_name": course.get("course_name", ""),
             "department": course.get("department", ""),
             "description": course.get("description"),
+            "credits": course.get("credits"),
             "owner_user_id": course.get("owner_user_id"),
             # Free-text school retired in the academics split; school_id is unpopulated.
             "school": "",
@@ -93,7 +94,7 @@ def _reshape_enrollment(r: dict) -> dict:
 _ENROLLED_COURSES_SELECT = (
     "id,offering_id,color,nickname,enrolled_at,"
     "course_offerings!inner(course_id,"
-    "courses!inner(course_code,course_name,department,description,owner_user_id),"
+    "courses!inner(course_code,course_name,department,description,credits,owner_user_id),"
     "terms!inner(label))"
 )
 
@@ -795,6 +796,8 @@ def _course_entry(group: tuple[str, dict, list[str], list[str]], node_count: int
         # A course the student typed themselves (services/custom_courses.py):
         # private to them; its code may be "".
         "custom": bool(course.get("owner_user_id")),
+        # the GPA weight (courses.credits; catalog and typed courses alike)
+        "credits": course.get("credits"),
         "color": r.get("color"),
         "nickname": r.get("nickname"),
         "term": r.get("term", ""),

@@ -5,7 +5,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 vi.mock("@/lib/api", () => ({ fetchPublicProfile: vi.fn() }));
 
 import { fetchPublicProfile } from "@/lib/api";
-import { rememberOwnSchoolName, resetOwnSchoolNameCache, showCatalog, useOwnSchoolName } from "./useOwnSchoolName";
+import {
+  isUnlistedSchool, rememberOwnSchoolName, resetOwnSchoolNameCache, showCatalog, useOwnSchoolName, useUnlistedSchool,
+} from "./useOwnSchoolName";
 
 const mocked = vi.mocked(fetchPublicProfile);
 
@@ -68,5 +70,22 @@ describe("showCatalog", () => {
     // A BU student who typed "Boston University" keeps the catalog.
     expect(showCatalog("Boston University", [{ custom: false }])).toBe(true);
     expect(showCatalog("Boston University", [{}, { custom: true }])).toBe(true);
+  });
+});
+
+describe("an unlisted school", () => {
+  it("is a typed school no course gives a listed one for", () => {
+    expect(isUnlistedSchool({ typed: "Tufts", shown: "Tufts" })).toBe(true);
+    expect(isUnlistedSchool({ typed: "Tufts", shown: null })).toBe(true);
+    expect(isUnlistedSchool({ typed: "Tufts", shown: "Boston University" })).toBe(false);
+    expect(isUnlistedSchool({ typed: null, shown: "Boston University" })).toBe(false);
+    expect(isUnlistedSchool({ typed: null, shown: null })).toBe(false);
+  });
+
+  it("is read off the student's own profile, unknown until then", async () => {
+    mocked.mockResolvedValueOnce({ school: "Tufts", school_name: "Tufts" } as never);
+    const { result } = renderHook(() => useUnlistedSchool("u1"));
+    expect(result.current).toBeUndefined();
+    await waitFor(() => expect(result.current).toBe(true));
   });
 });

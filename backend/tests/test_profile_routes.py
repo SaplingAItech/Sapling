@@ -588,8 +588,10 @@ class TestUpdateSettingsVisibility:
         return table_side_effect, captured
 
     def test_school_tier_is_accepted(self):
+        # for a student with a listed school (one without: tests/test_typed_course_parity.py)
         table_side_effect, captured = self._tables()
-        with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+        with _mock_self(), patch_profile_table(side_effect=table_side_effect), \
+                patch("routes.profile.listed_school", return_value="bu"):
             r = client.patch(
                 f"/api/profile/{USER_ID}/settings", json={"profile_visibility": "school"}
             )

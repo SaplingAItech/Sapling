@@ -34,7 +34,7 @@ def test_a_catalog_course_is_partitioned_by_its_code_an_owned_one_by_its_id():
         {"id": "c2", "course_code": "CAS CS 111", "owner_user_id": U}
     ) == "custom:c2"
     assert cc.chunk_partition({"id": "c3", "course_code": "", "owner_user_id": U}) == "custom:c3"
-    assert cc.chunk_partition({"id": "c4", "course_code": ""}) is None
+    assert cc.chunk_partition({"id": "c4", "course_code": ""}) == "c4"  # a codeless catalog course: its id
     assert cc.chunk_partition(None) is None
     assert cc.is_custom_partition("custom:c2")
     assert not cc.is_custom_partition("CAS CS 111") and not cc.is_custom_partition(None)
@@ -307,7 +307,7 @@ def test_the_route_cleans_what_was_typed_and_answers_like_add_course():
                           json={"course_code": "  CHEM   101 ", "course_name": " Chem ", "term": "Fall 2026"})
     assert res.status_code == 200, res.text
     assert res.json() == {"course_id": "c9", "already_existed": False}
-    add.assert_called_once_with(U, "CHEM 101", "Chem", color=None, nickname=None, term="Fall 2026")
+    add.assert_called_once_with(U, "CHEM 101", "Chem", color=None, nickname=None, term="Fall 2026", credits=None, description=None)
 
 
 @pytest.mark.parametrize("body", [{"course_name": ""}, {"course_name": "   "},

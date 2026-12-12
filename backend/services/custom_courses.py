@@ -52,14 +52,15 @@ def chunk_partition(row: dict | None) -> str | None:
     """The `course_chunks.course_id` partition of one `courses` row.
 
     A catalog course is partitioned by its course code (the BU catalog's and
-    every upload's shared key); an owned course by ``custom:<its id>``, unique
-    to it. None when the row is missing or a catalog row has no code (each
-    caller keeps its own fallback for that)."""
+    every upload's shared key), or by its id when it has no code; an owned
+    course by ``custom:<its id>``, unique to it. The ONE rule: the indexer
+    writes and every reader reads through it. None only when the row is
+    missing (or names neither a code nor an id)."""
     if not row:
         return None
     if row.get("owner_user_id"):
         return f"{CUSTOM_PARTITION_PREFIX}{row['id']}" if row.get("id") else None
-    return row.get("course_code") or None
+    return row.get("course_code") or row.get("id") or None
 
 
 def is_custom_partition(key: str | None) -> bool:
@@ -252,9 +253,12 @@ def add_custom_course(
     color: str | None = None,
     nickname: str | None = None,
     term: str | None = None,
+    credits: int | None = None,
+    description: str | None = None,
 ) -> dict:
     """``POST /api/graph/{uid}/courses/custom``: the student's owned course
-    with this code + name (made when they hold none), then enrolled exactly as a catalog
+    with this code + name (made when they hold none; ``credits`` — the GPA
+    weight — and ``description``, when given, set on it), then enrolled exactly as a catalog
     add enrolls (`graph_service.add_course`: the term, the offering, the
     no-retake rule, the course-context refresh). Same answer shape:
     ``{course_id, already_existed, term?}`` or ``{course_id, error}``."""
@@ -263,4 +267,119 @@ def add_custom_course(
     from services.graph_service import add_course
 
     course_id = ensure_owned_course(user_id, code, name)
+    extra: dict = {}
+    if credits is not None:
+        extra["credits"] = valid_credits(credits)
+    if clean_description(description):
+        extra["description"] = clean_description(description)
+    if extra:
+        _write_owned(user_id, course_id, extra)
     return add_course(user_id, course_id, color, nickname, term)
+
+
+# ── Editing a typed course ──────────────────────────────────────────────────
+
+#: Credits a student may give their own course: a whole number, 1..CREDITS_MAX.
+CREDITS_MAX = 12
+#: Longest description a student may give their own course.
+DESCRIPTION_MAX = 1000
+
+
+def valid_credits(value) -> int | None:
+    """``value`` when it is a credit count a typed course may carry (None
+    clears it): a whole number 1..CREDITS_MAX; raises ValueError otherwise."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) != int(value):
+        raise ValueError(f"credits must be a whole number from 1 to {CREDITS_MAX}")
+    if not 1 <= int(value) <= CREDITS_MAX:
+        raise ValueError(f"credits must be a whole number from 1 to {CREDITS_MAX}")
+    return int(value)
+
+
+def clean_description(value: str | None) -> str | None:
+    """A typed course's description: stripped, at most DESCRIPTION_MAX
+    characters; empty is None."""
+    text = str(value or "").strip()[:DESCRIPTION_MAX].strip()
+    return text or None
+
+
+class OwnedCourseNotFound(LookupError):
+    """Not a course this student typed (an unknown id, a catalog course, or
+    another student's): the route answers 404 "Course not found."."""
+
+
+class OwnedCourseExists(ValueError):
+    """The edit would give the student two of their own courses with the same
+    code and name (`courses_owner_code_name_key`): 409 `course_exists`."""
+
+
+def _write_owned(user_id: str, course_id: str, data: dict) -> list:
+    """One owned-course write as the service role (a student's token holds no
+    UPDATE on `courses`), scoped to the owner."""
+    with service_scope():
+        return table("courses").update(
+            data, filters={"id": f"eq.{course_id}", "owner_user_id": f"eq.{user_id}"},
+        ) or []
+
+
+def set_owned_details(
+    user_id: str, course_id: str, *, credits: int | None, description: str | None,
+) -> None:
+    """Set the credits and description of one of the student's own courses
+    (the account copy; None clears)."""
+    _write_owned(user_id, course_id, {
+        "credits": valid_credits(credits), "description": clean_description(description),
+    })
+
+
+def update_owned_course(user_id: str, course_id: str, changes: dict) -> dict:
+    """``PATCH /api/graph/{uid}/courses/{course_id}/custom``: change the code,
+    name, credits and/or description (``changes`` holds only the keys sent;
+    None clears credits or the description) of a course the student typed. Normalised as on create.
+    Raises OwnedCourseNotFound, OwnedCourseExists, or ValueError for a
+    nameless course. Its chunk partition is by id, so nothing re-indexes;
+    the course-context cache is dropped (it reads the course's name)."""
+    with service_scope():
+        rows = table("courses").select(
+            "id,owner_user_id,course_code,course_name,credits,description",
+            filters={"id": f"eq.{course_id}"}, limit=1,
+        ) or []
+    if not rows or not user_id or rows[0].get("owner_user_id") != user_id:
+        raise OwnedCourseNotFound(course_id)
+    row = rows[0]
+    data: dict = {}
+    if "course_code" in changes:
+        data["course_code"] = clean_text(changes["course_code"], COURSE_CODE_MAX)
+    if "course_name" in changes:
+        data["course_name"] = clean_text(changes["course_name"], COURSE_NAME_MAX)
+        if not data["course_name"]:
+            raise ValueError("course_name must be non-empty")
+    if "credits" in changes:
+        data["credits"] = valid_credits(changes["credits"])
+    if "description" in changes:
+        data["description"] = clean_description(changes["description"])
+    code = data.get("course_code", row.get("course_code") or "")
+    name = data.get("course_name", row.get("course_name") or "")
+    if ("course_code" in data or "course_name" in data) and (
+        find_owned_course(user_id, code, name) not in (None, course_id)
+    ):
+        raise OwnedCourseExists(course_id)
+    if data:
+        try:
+            _write_owned(user_id, course_id, data)
+        except Exception as exc:
+            if is_unique_violation(exc):  # a racing edit or add took the pair
+                raise OwnedCourseExists(course_id) from exc
+            raise
+        from services.course_context_service import clear_course_context_cache
+
+        clear_course_context_cache()
+    return {
+        "course_id": course_id,
+        "course_code": code,
+        "course_name": name,
+        "credits": data["credits"] if "credits" in data else row.get("credits"),
+        "description": data["description"] if "description" in data else row.get("description"),
+        "custom": True,
+    }

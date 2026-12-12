@@ -225,6 +225,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
     ("services/documents/library.py", "_write_move", "runs_as_service"):
         "a course move writes the drafting mark and index_* (backend columns) with the student's validated filing",
+    ("services/custom_courses.py", "_write_owned", "service_scope"):
+        "a typed course's code/name/credits: courses is SELECT-only for a student's token; owner-scoped",
+    ("services/custom_courses.py", "update_owned_course", "service_scope"):
+        "reads the course past RLS to answer 404 for anything but the caller's own typed course",
     ("services/custom_courses.py", "offering_courses", "service_scope"):
         "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
     ("services/custom_courses.py", "owned_course_ids", "service_scope"):

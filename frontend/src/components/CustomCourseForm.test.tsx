@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CustomCourseForm } from "./CustomCourseForm";
 
@@ -29,5 +29,51 @@ describe("CustomCourseForm", () => {
     fireEvent.keyDown(name, { key: "Enter" });
     await waitFor(() => expect(name.value).toBe(""));
     expect(screen.getByTestId("t-code")).toHaveFocus();
+  });
+});
+
+describe("CustomCourseForm as an editor", () => {
+  it("starts from the course, keeps its fields after a save, and Escape or Cancel closes it", async () => {
+    const onAdd = vi.fn(async () => true);
+    const onCancel = vi.fn();
+    render(
+      <CustomCourseForm
+        testidPrefix="e" withCredits clearOnAdd={false} autoFocus addLabel="Save" onAdd={onAdd} onCancel={onCancel}
+        initial={{ code: "PHIL 1", name: "Ethics", credits: 4 }}
+      />,
+    );
+    const code = screen.getByTestId("e-code") as HTMLInputElement;
+    expect(code).toHaveFocus();
+    expect(screen.getByLabelText("Credits (optional)")).toHaveValue(4);
+    fireEvent.change(screen.getByTestId("e-credits"), { target: { value: "2.5" } });
+    fireEvent.click(screen.getByTestId("e-add"));
+    expect(screen.getByTestId("e-status").textContent).toBe("Credits are a whole number from 1 to 12, or left empty.");
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("e-credits"), { target: { value: "3" } });
+    fireEvent.click(screen.getByTestId("e-add"));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("PHIL 1", "Ethics", 3, null));
+    expect(code.value).toBe("PHIL 1");
+    fireEvent.keyDown(code, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("e-cancel"));
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("CustomCourseForm: description", () => {
+  it("is a labelled, described textarea sent trimmed, or null when empty", async () => {
+    const onAdd = vi.fn(async () => true);
+    render(
+      <CustomCourseForm testidPrefix="d" withDescription clearOnAdd={false} onAdd={onAdd} initial={{ code: "", name: "Ethics", description: "Old" }} />,
+    );
+    const box = screen.getByLabelText("Description (optional)");
+    expect(box).toHaveValue("Old");
+    expect(box).toHaveAccessibleDescription("The tutor uses this to understand your course.");
+    fireEvent.change(box, { target: { value: "  Seminar, weekly essays " } });
+    fireEvent.click(screen.getByTestId("d-add"));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("", "Ethics", null, "Seminar, weekly essays"));
+    fireEvent.change(box, { target: { value: "   " } });
+    fireEvent.click(screen.getByTestId("d-add"));
+    await waitFor(() => expect(onAdd).toHaveBeenLastCalledWith("", "Ethics", null, null));
   });
 });

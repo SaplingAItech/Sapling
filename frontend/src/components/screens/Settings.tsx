@@ -21,6 +21,8 @@ import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
 import { SchoolField } from "../settings/SchoolField";
+import { NO_LISTED_SCHOOL_ERROR, visibilityHelp, visibilityOptions } from "../settings/visibility";
+import { useUnlistedSchool } from "@/lib/useOwnSchoolName";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { showGettingStartedAgain } from "../dashboard/GettingStarted";
@@ -44,7 +46,7 @@ import {
   usernameMessageText,
   type UsernameState,
 } from "./settingsUsername";
-import { humanizeError } from "@/lib/errorMessage";
+import { errorCodeOf, humanizeError } from "@/lib/errorMessage";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 
@@ -59,6 +61,8 @@ export function Settings() {
     if (isSettingsTab(wanted)) setTab(wanted);
   }, []);
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
+  // A school Sapling doesn't list: no "Only people at your school".
+  const unlistedSchool = useUnlistedSchool(userId);
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
   // "saving…" chip stays up until the LAST overlapping save settles (one
@@ -162,7 +166,9 @@ export function Settings() {
           if (revert.accent_color) document.documentElement.style.setProperty("--accent", revert.accent_color);
           else document.documentElement.style.removeProperty("--accent");
         }
-        toast.error("Couldn't save that setting, so it's been changed back. Please try again.");
+        toast.error(errorCodeOf(err) === "no_listed_school"
+          ? NO_LISTED_SCHOOL_ERROR
+          : "Couldn't save that setting, so it's been changed back. Please try again.");
       }
     } finally {
       trackSaving(keys, -1);
@@ -552,7 +558,7 @@ export function Settings() {
               <SettingRow
                 id="settings-visibility-label"
                 label="Profile visibility"
-                help={visibilityHelp(settings.profile_visibility)}
+                help={visibilityHelp(settings.profile_visibility, unlistedSchool)}
               >
                 <Toggle
                   size="sm"
@@ -560,7 +566,7 @@ export function Settings() {
                   testid="settings-visibility"
                   value={settings.profile_visibility ?? "public"}
                   onChange={(v) => patch({ profile_visibility: v })}
-                  options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                  options={visibilityOptions(unlistedSchool, settings.profile_visibility).map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
               <GettingStartedSetting />
@@ -649,15 +655,6 @@ const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
 // The server's bound on a name (backend `DISPLAY_NAME_MAX`).
 const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;
-const VISIBILITIES = ["public", "school", "private"] as const;
-/** What each visibility choice means, said under the row for the one picked. */
-const VISIBILITY_HELP: Record<string, string> = {
-  public: "Anyone on Sapling can find you and open your profile.",
-  school: "Only people at your school can find you and open your profile.",
-  private: "You are left out of the directory and of matching.",
-};
-
-const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
 
 /** The tabs that load their own data, not the settings row: no page
  *  skeleton while that row loads. */

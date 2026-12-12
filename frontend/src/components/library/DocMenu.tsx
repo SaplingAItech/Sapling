@@ -25,7 +25,7 @@ import React from "react";
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabel } from "./libraryModel";
+import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
 import { cn } from "@/lib/cn";
 
@@ -204,7 +204,7 @@ export function DocMenu(props: DocMenuProps) {
             <>
               {courses.map(c => option(
                 c.course_id,
-                `${courseLabel(c)} · ${c.course_name}`,
+                courseLabelWithName(c),
                 doc.course_id === c.course_id,
                 () => onMoveCourse(c.course_id),
                 <span className={cn("w-[9px] h-[9px] rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,

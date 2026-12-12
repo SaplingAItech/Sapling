@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_COURSES, cleanSchoolName, courseTitle, customCourse, hasCustom, isCustom, splitCourses,
+  MAX_COURSES, cleanDescription, cleanSchoolName, parseCredits, courseTitle, customCourse, hasCustom, isCustom, splitCourses,
 } from './customCourses';
 
 describe('typed courses', () => {
@@ -47,5 +47,24 @@ describe('typed courses', () => {
     expect(cleanSchoolName('  Univ   of Michigan ')).toBe('Univ of Michigan');
     expect(cleanSchoolName('   ')).toBeNull();
     expect(cleanSchoolName('s'.repeat(200))).toHaveLength(120);
+  });
+});
+
+describe('credits', () => {
+  it('are empty (none), or a whole number from 1 to 12', () => {
+    expect(parseCredits('')).toBeNull();
+    expect(parseCredits('  ')).toBeNull();
+    expect(parseCredits('4')).toBe(4);
+    expect(parseCredits(' 1 ')).toBe(1);
+    expect(parseCredits('12')).toBe(12);
+    for (const bad of ['0', '-1', '13', '2.5', '1.0', '4e0', 'four', 'NaN', 'Infinity']) expect(parseCredits(bad)).toBe('invalid');
+  });
+});
+
+describe('descriptions', () => {
+  it('are trimmed, capped at 1000, and empty is none', () => {
+    expect(cleanDescription('  ')).toBeNull();
+    expect(cleanDescription(' Labs on Fridays ')).toBe('Labs on Fridays');
+    expect(cleanDescription('x'.repeat(1200))).toHaveLength(1000);
   });
 });

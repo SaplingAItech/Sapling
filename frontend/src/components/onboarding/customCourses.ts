@@ -66,3 +66,28 @@ export function splitCourses(courses: OnboardingCourse[]): { courseIds: string[]
 export function courseTitle(c: Pick<OnboardingCourse, "course_code" | "course_name">): string {
   return c.course_code || c.course_name;
 }
+
+export const CREDITS_MAX = 12;
+
+/**
+ * A credits field as the API takes it: null when empty, a whole number from
+ * 1 to 12, or "invalid" for anything else (the form says so).
+ */
+export function parseCredits(typed: string): number | null | "invalid" {
+  const t = typed.trim();
+  if (!t) return null;
+  const n = Number(t);
+  if (!/^\d+$/.test(t) || !Number.isInteger(n) || n < 1 || n > CREDITS_MAX) return "invalid";
+  return n;
+}
+
+export const CREDITS_INVALID = `Credits are a whole number from 1 to ${CREDITS_MAX}, or left empty.`;
+
+/** A typed course's description (what the tutor reads about it). */
+export const DESCRIPTION_MAX = 1000;
+export const DESCRIPTION_HELP = "The tutor uses this to understand your course.";
+
+/** A description field as the API takes it: trimmed, null when empty. */
+export function cleanDescription(typed: string): string | null {
+  return typed.trim().slice(0, DESCRIPTION_MAX) || null;
+}

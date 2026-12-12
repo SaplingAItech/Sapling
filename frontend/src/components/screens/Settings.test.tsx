@@ -63,6 +63,7 @@ vi.mock("@/lib/api", () => ({
 
 import { Settings } from "./Settings";
 import { fetchSettings, fetchPublicProfile, updateSettings, updateProfile, checkUsername } from "@/lib/api";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 
 function settings(overrides: Partial<UserSettings> = {}): UserSettings {
   return {
@@ -107,6 +108,7 @@ function profile(overrides: Partial<UserProfile> = {}): UserProfile {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetOwnSchoolNameCache();
 });
 
 afterEach(() => {

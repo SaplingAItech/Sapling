@@ -94,7 +94,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
-from services.custom_courses import ensure_owned_course
+from services.custom_courses import ensure_owned_course, set_owned_details, valid_credits
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
 from services.xp_service import idempotency_key as xp_idempotency_key
@@ -616,7 +616,7 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
     )
     courses = _select_in(
         "courses", "id", course_ids,
-        "id,course_code,course_name,school_id,owner_user_id",
+        "id,course_code,course_name,school_id,owner_user_id,credits,description",
     )
     missing = course_ids - {c["id"] for c in courses}
     if missing:
@@ -635,6 +635,9 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
                 # A course the student typed: recreated on the target as
                 # theirs, never resolved against its catalog.
                 "owned": bool(c.get("owner_user_id")),
+                # what the student typed for their own course (the GPA weight)
+                **({"credits": c.get("credits"), "description": c.get("description")}
+                   if c.get("owner_user_id") else {}),
             }
             for c in courses
         },
@@ -762,6 +765,12 @@ def _resolve_owned_courses(refs: dict[str, dict], user_id: str) -> dict[str, str
         out[src_id] = ensure_owned_course(
             user_id, ref.get("course_code") or "", ref["course_name"],
         )
+        if ref.get("credits") is not None or ref.get("description"):
+            try:
+                set_owned_details(user_id, out[src_id], credits=valid_credits(ref.get("credits")),
+                                  description=ref.get("description"))
+            except ValueError as exc:
+                raise BundleError(f"owned course {src_id} has invalid credits") from exc
     return out
 
 

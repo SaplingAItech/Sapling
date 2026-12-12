@@ -18,6 +18,32 @@ from services.profile.users import (
 _SCHOOL_SCAN_LIMIT = 5
 
 
+#: `detail.code` of the 422 a settings PATCH answers when a student with no
+#: listed school asks for "school" profile visibility (nobody would see it).
+NO_LISTED_SCHOOL = "no_listed_school"
+
+
+def listed_school(user_id: str) -> str | None:
+    """The school id of one of the student's school-bearing (catalog)
+    enrollments (enrollments.offering_id → course_offerings.course_id →
+    courses.school_id), or None. Filtered to school-bearing courses BEFORE
+    the limit (inner embeds), so typed courses can never crowd a catalog
+    enrollment out of the page. A typed school name is not a listed school:
+    nobody shares it, so "school" visibility would show the profile to no one."""
+    enrollments = table("enrollments").select(
+        "course_offerings!inner(courses!inner(school_id))",
+        filters={"user_id": f"eq.{user_id}",
+                 "course_offerings.courses.school_id": "not.is.null"},
+        limit=_SCHOOL_SCAN_LIMIT,
+    ) or []
+    for row in enrollments:
+        offering = row.get("course_offerings") or {}
+        course = (offering.get("courses") or {}) if isinstance(offering, dict) else {}
+        if isinstance(course, dict) and course.get("school_id"):
+            return course["school_id"]
+    return None
+
+
 def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     """``user_id``'s profile as ``viewer_id`` (None = anonymous) may see it.
     Raises :class:`UserNotFound` for a missing or deleted account.
@@ -88,25 +114,9 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
         })
         return profile
 
-    # School: the school of a catalog enrollment (enrollments.offering_id →
-    # course_offerings.course_id → courses.school_id). A course the student
-    # typed is schoolless, so only a school-bearing enrollment counts; with
-    # none, the school the student typed (user_profiles.school_name), if any.
-    school = None
-    # Filtered to school-bearing courses BEFORE the limit (inner embeds), so
-    # typed courses can never crowd a catalog enrollment out of the page.
-    enrollments = table("enrollments").select(
-        "course_offerings!inner(courses!inner(school_id))",
-        filters={"user_id": f"eq.{user_id}",
-                 "course_offerings.courses.school_id": "not.is.null"},
-        limit=_SCHOOL_SCAN_LIMIT,
-    ) or []
-    for row in enrollments:
-        offering = row.get("course_offerings") or {}
-        course = (offering.get("courses") or {}) if isinstance(offering, dict) else {}
-        if isinstance(course, dict) and course.get("school_id"):
-            school = course["school_id"]
-            break
+    # School: the school of a catalog enrollment; a course the student typed
+    # is schoolless. With none, the school the student typed, if any.
+    school = listed_school(user_id)
     if school is None:
         school = (user.get("school_name") or "").strip() or None
 

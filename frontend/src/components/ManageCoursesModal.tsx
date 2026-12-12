@@ -7,6 +7,7 @@ import Dialog from "./Dialog";
 import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
 import { CustomCourseForm } from "./CustomCourseForm";
+import { OwnCourseEditor } from "./OwnCourseEditor";
 import {
   addCourse,
   addCustomCourse,
@@ -139,12 +140,12 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   };
 
   // "Add your own course": made private to the student, enrolled like a catalog add.
-  const handleAddCustom = async (code: string, name: string): Promise<boolean> => {
+  const handleAddCustom = async (code: string, name: string, credits: number | null): Promise<boolean> => {
     if (addingId) return false;
     setAddingId("custom");
     try {
       const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
-      const res = await addCustomCourse(userId, { course_code: code, course_name: name, color, term: addTerm });
+      const res = await addCustomCourse(userId, { course_code: code, course_name: name, color, term: addTerm, credits });
       const label = code || name;
       if (res.already_existed) toast.info(res.term ? `${label} is already in ${res.term}` : `${label} is already in your courses`);
       else toast.success(`Added ${label}`);
@@ -291,6 +292,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
               <CustomCourseForm
                 testidPrefix="manage-courses-custom"
                 onAdd={handleAddCustom}
+                withCredits
                 disabled={addingId !== null}
                 addLabel="Add course"
               />
@@ -341,9 +343,20 @@ function EnrolledRow({
 
   const del = useConfirm(doDelete);
 
+  // A course of the student's own can be edited in place.
+  const [editing, setEditing] = React.useState(false);
+  const editRef = React.useRef<HTMLButtonElement>(null);
+  const editorId = React.useId();
+  const closeEditor = () => {
+    setEditing(false);
+    // The form that had focus is gone: back to the Edit that opened it.
+    requestAnimationFrame(() => editRef.current?.focus());
+  };
+
   return (
+    <div className="border border-border rounded-sm bg-bg-subtle">
     <div
-      className="flex items-center gap-2.5 py-2 px-2.5 border border-border rounded-sm bg-bg-subtle"
+      className="flex items-center gap-2.5 py-2 px-2.5"
     >
       <span
         aria-hidden
@@ -353,6 +366,7 @@ function EnrolledRow({
         <div className="text-md font-medium">{course.course_code || course.course_name}</div>
         <div className="text-xs text-text-muted">
           {course.course_code ? `${course.course_name} · ` : ""}{course.node_count} concepts
+          {course.credits != null && ` · ${course.credits} credit${course.credits === 1 ? "" : "s"}`}
           {course.custom && " · Private to you"}
         </div>
       </div>
@@ -370,6 +384,20 @@ function EnrolledRow({
           />
         ))}
       </div>
+      {course.custom && (
+        <button
+          ref={editRef}
+          type="button"
+          className="btn btn--ghost btn--sm"
+          data-testid={`manage-courses-edit-${course.course_id}`}
+          aria-expanded={editing}
+          aria-controls={editorId}
+          aria-label={`Edit ${course.course_code || course.course_name}`}
+          onClick={() => setEditing(e => !e)}
+        >
+          <Icon name="pencil" size={12} /> Edit
+        </button>
+      )}
       <button
         onClick={del.trigger}
         className={`btn btn--sm ${del.armed ? "btn--danger" : "btn--ghost"}`}
@@ -378,6 +406,10 @@ function EnrolledRow({
       >
         {del.armed ? "Click again" : <Icon name="x" size={12} />}
       </button>
+    </div>
+    <div id={editorId}>
+      {editing && <OwnCourseEditor userId={userId} course={course} onDone={closeEditor} onChanged={onChanged} />}
+    </div>
     </div>
   );
 }

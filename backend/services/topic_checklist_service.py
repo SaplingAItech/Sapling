@@ -256,6 +256,11 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     owned = bool(course.get("owner_user_id"))
     if not owned:
         add_source("course-description", "BU course description", course.get("description"))
+    else:
+        # What the student wrote about their own course: a source like their
+        # uploads (untrusted data, per the prompt), never labelled catalog.
+        add_source("course-description", "The student's own description of this course",
+                   course.get("description"))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
     catalogs = [] if owned else table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
         "course_id": f"eq.{course['course_code']}", "category": "eq.catalog",
