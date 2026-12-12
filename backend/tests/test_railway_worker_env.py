@@ -65,6 +65,7 @@ EXCLUDED = {
     "ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS": "admin step-up on admin routes (HTTP only)",
     "ADMIN_PASSKEY_WINDOW_SECONDS": "admin passkey step-up on admin routes (HTTP only)",
     "WEBAUTHN_RP_ID": "admin passkey ceremonies (HTTP only)",
+    "MCP_PUBLIC_ORIGIN": "the Sapling MCP's OAuth issuer and server URL (HTTP only)",
     "ACCOUNT_SYNC_INBOUND_TOKEN": "admin account-copy routes only",
     "ACCOUNT_SYNC_PEER_TOKEN": "admin account-copy routes only",
     "ACCOUNT_SYNC_PEER_URL": "admin account-copy routes only",

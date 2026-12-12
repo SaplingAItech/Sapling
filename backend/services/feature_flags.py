@@ -363,6 +363,18 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # Per user (resolved for the reader), so role rules and rollouts apply.
     # Off = one RPC per retrieval, exactly as before. Server-only. Kill
     # switch: SAPLING_FLAG_RAG_TERM_PREFERENCE=off.
+    # Sapling MCP (Trov #163/#164, services/mcp/): Claude connects to a
+    # student's Sapling over OAuth and calls tools at /mcp. Off: every /mcp,
+    # /mcp/oauth/*, /.well-known/oauth-* and /api/mcp/* path answers 404, and
+    # the frontend hides the Claude card and the Notes provenance UI.
+    # Per user (targets and rollouts work); the unauthenticated OAuth
+    # endpoints, which know no student yet, are reachable while the flag is on
+    # for ANYONE (`flag_on_for_anyone`), and each step that learns the
+    # student checks the flag for them. Client-visible. Kill switch:
+    # SAPLING_FLAG_MCP_CONNECT=off.
+    FlagDef("mcp_connect", ("off", "on"),
+            "Connect Claude: the Sapling MCP server, its OAuth sign-in and the "
+            "Settings card that manages the connection.", True),
     FlagDef("rag_term_preference", ("off", "on"),
             "Tutor and quiz retrieval prefer course material from the "
             "student's own term: chunks sourced only from another term of the "
@@ -1034,6 +1046,32 @@ def flag_variant(key: str, user_id: str | None) -> str:
 def flag_on(key: str, user_id: str | None) -> bool:
     fd = REGISTRY.get(key)
     return fd is not None and flag_variant(key, user_id) != fd.variants[0]
+
+
+def flag_on_for_anyone(key: str) -> bool:
+    """Whether `key` could be on for SOME user: its env override or stored
+    default is not the off variant, or a user/role target or a rollout names
+    another variant. For a surface that must exist before it knows who is
+    calling (the MCP OAuth discovery, registration and token endpoints) while
+    the flag is targeted at a few students: each later step that learns the
+    student still checks :func:`flag_on` for them. Fails closed like every
+    resolution: an unreadable store, an unregistered flag -> False."""
+    fd = REGISTRY.get(key)
+    if fd is None:
+        return False
+    off = fd.variants[0]
+    if flag_variant(key, None) != off:
+        return True
+    if env_override(key) is not None:
+        return False  # forced off for everyone
+    try:
+        snap = _get_snapshot()
+    except _STORE_ERRORS:
+        return False
+    row = snap.flags.get(key) or {}
+    if (row.get("rollout_percent") or 0) > 0 and row.get("rollout_variant") not in (None, off):
+        return True
+    return any(t.get("variant") not in (None, off) for t in snap.targets.get(key, []))
 
 
 def last_known_flag_on(key: str, user_id: str | None) -> bool:

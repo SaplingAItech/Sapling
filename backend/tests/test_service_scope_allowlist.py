@@ -73,6 +73,29 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "checks ownership in code (require_self; a plan is read by its owner's id)",
     ("main.py", "/api/admin/check-items admin_check_items_router", "admin_service_route"):
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
+    ("main.py", " mcp_oauth_router", "service_route"):
+        "Sapling MCP public OAuth server (discovery, DCR, token): no session; mcp_* are service-only",
+    ("services/mcp/store.py", "claim_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "decide_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_requests", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "live_connections", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "redeem_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "set_request_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "touch_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "update_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
     # ── Endpoints ──
     ("routes/learn.py", "delegate", "service_route"):  # _loop_delegate's closure
         "spec §13 A148: a /api/learn request the loop gate hands to a loop handler runs as the "

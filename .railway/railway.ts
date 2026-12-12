@@ -188,6 +188,9 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
+  // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
+  // reads it; shared so the switch reads the same everywhere.
+  "mcp_connect",
   // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
   // graph context on an acknowledgement turn (#639). No job reads it today;
   // shared so the switch reads the same everywhere.

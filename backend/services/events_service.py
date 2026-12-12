@@ -284,6 +284,16 @@ decision.made                 system    feature, backend (who answered: jev | fl
                                         honoured), tutor_model (resolved model name) and
                                         model_pref_requested (the raw request field).
                                         ADR 0027 / #640 / #642.
+mcp.connected                 audit     connection_id, client_id, replaced (bool: a live
+                                        connection was revoked by this one): a student allowed
+                                        Claude on the consent page and the code was redeemed
+                                        (services/mcp/); never the client's self-chosen name
+mcp.disconnected              audit     connection_id, reason (user | replaced | code_reuse |
+                                        refresh_reuse)
+mcp.scope_changed             audit     connection_id, scopes (the four switches, booleans),
+                                        all_courses (bool), course_count
+mcp.tool_called               usage     connection_id, tool, ok, latency_ms, error_code (an enum,
+                                        never a message); never the arguments or the result
 ============================  ========  =====================================================
 
 Note on the two ``rag.*`` error rows (#482): they are ``category="error"``, but
@@ -615,6 +625,12 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     #   reads were turned off for that table (plaintext injection).
     "encryption.binding_mismatch",
     "encryption.legacy_refused",
+    # Sapling MCP (Trov #163/#164, services/mcp/events.py): ids, enums,
+    # booleans and counts only, never a note, a title or a tool argument.
+    "mcp.connected",
+    "mcp.disconnected",
+    "mcp.scope_changed",
+    "mcp.tool_called",
 })
 
 #: Category for rows the SERVER emits about a request (e.g. decision.made, one
