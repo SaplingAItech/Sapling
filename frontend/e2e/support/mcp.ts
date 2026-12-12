@@ -1,6 +1,7 @@
 /**
  * Network-layer stand-ins for connecting Claude (Trov #168, #169) until the
- * backend PR (`feat/mcp-foundation`) lands on the stack: the `mcp_connect`
+ * backend PR (#1057, `feat/mcp-foundation`) is on the stack (shapes from its
+ * routes/mcp.py): the `mcp_connect`
  * flag, the /api/mcp/* routes of the shared contract, and the provenance
  * fields on the notes list. Every route is fulfilled in the browser
  * (page.route); nothing reaches the backend for them.
@@ -54,7 +55,7 @@ function connectionBody(m: McpMock) {
       : null,
     activity: m.connected
       ? [
-          { kind: "note", title: "Dynamic programming recap", course_code: "CS 101", created_at: m.createdAt, href: "/notetaker" },
+          { kind: "note", title: "Dynamic programming recap", course_code: "CS 101", created_at: m.createdAt, href: "/notetaker?note=rich-note-cs-week1" },
           { kind: "bug_report", title: "quiz will not start after an upload", course_code: null, created_at: m.createdAt, href: null },
         ]
       : [],
@@ -97,7 +98,7 @@ export async function mockMcp(page: Page, initial: Partial<McpMock> = {}): Promi
   await page.route("**/api/mcp/oauth/request/*", async (route) => {
     const id = route.request().url().split("/").pop() ?? "";
     if (m.expired.has(id)) return route.fulfill({ status: 410, json: { detail: "expired" } });
-    return route.fulfill({ json: { client_name: "Claude", user_display_name: "Rich Student" } });
+    return route.fulfill({ json: { client_name: "Claude", user_display_name: "Rich Student", redirect_host: "claude.ai" } });
   });
   await page.route("**/api/mcp/oauth/request/*/decision", async (route) => {
     const body = route.request().postDataJSON() as { allow: boolean };

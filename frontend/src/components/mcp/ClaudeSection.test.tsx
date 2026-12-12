@@ -146,7 +146,7 @@ describe("ClaudeSection", () => {
     const first = render(<ClaudeSection userId="u1" />);
     const toggle = await screen.findByTestId("mcp-collapse");
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveAttribute("aria-controls", "mcp-claude-body");
+    expect(toggle).toHaveAttribute("aria-controls", "mcp-card-body");
     expect(screen.getByTestId("mcp-card-body")).toBeVisible();
     expect(screen.queryByTestId("mcp-connect-collapsed")).toBeNull();
 
@@ -177,8 +177,8 @@ describe("ClaudeSection", () => {
     expect(screen.getByTestId("mcp-card-body")).not.toBeVisible();
     expect(screen.getByTestId("mcp-disconnect")).toBeVisible();
     expect(screen.getByTestId("mcp-activity")).toBeVisible();
-    expect(window.localStorage.getItem("sapling.mcp.cardOpen:u1:connected")).toBe("0");
-    expect(window.localStorage.getItem("sapling.mcp.cardOpen:u1:not_connected")).toBeNull();
+    expect(window.localStorage.getItem("sapling.connections.open:u1:claude:connected")).toBe("0");
+    expect(window.localStorage.getItem("sapling.connections.open:u1:claude:not_connected")).toBeNull();
   });
 
   it("re-reads when the student comes back to the tab, and turns to Connected", async () => {
@@ -268,6 +268,29 @@ describe("ClaudeSection", () => {
     expect(screen.getByTestId("mcp-scope-bugs")).toHaveAttribute("aria-checked", "false"); // still in flight
     await act(async () => bugs.resolve(connected({ scopes: { notes: true, files: true, deadlines: true, bugs: false } })));
     expect(screen.getByTestId("mcp-scope-bugs")).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("a switch on a connection that is gone (404) says so and shows Connect again", async () => {
+    vi.mocked(getMcpConnection).mockResolvedValueOnce(connected()).mockResolvedValue(notConnected());
+    vi.mocked(updateMcpConnection).mockRejectedValue(new ApiError("Claude is not connected.", 404));
+    render(<ClaudeSection userId="u1" />);
+    fireEvent.click(await screen.findByTestId("mcp-scope-files"));
+    expect(await screen.findByTestId("mcp-card")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith("Claude isn't connected anymore. Connect it again to change this.");
+  });
+
+  it("a course the backend refuses (422) shows its reason and keeps the picker open", async () => {
+    vi.mocked(getMcpConnection).mockResolvedValue(connected());
+    vi.mocked(updateMcpConnection).mockRejectedValue(
+      new ApiError(JSON.stringify({ detail: "Pick only courses you are enrolled in." }), 422, { body: { detail: "Pick only courses you are enrolled in." } }),
+    );
+    render(<ClaudeSection userId="u1" />);
+    fireEvent.click(await screen.findByTestId("mcp-choose-courses"));
+    fireEvent.click(await screen.findByTestId("mcp-courses-some"));
+    fireEvent.click(await screen.findByTestId("mcp-courses-pick-c1"));
+    fireEvent.click(screen.getByTestId("mcp-courses-save"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Couldn't save your courses")));
+    expect(screen.getByTestId("mcp-courses-dialog")).toBeInTheDocument();
   });
 
   it("picks courses and saves the list", async () => {

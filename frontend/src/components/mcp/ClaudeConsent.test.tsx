@@ -6,6 +6,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { ApiError } from "@/lib/apiError";
 
 const params = vi.hoisted(() => ({ value: new URLSearchParams("request=req1") }));
+const startReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/reauth", () => ({ startReauth }));
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useSearchParams: () => params.value }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ signOut }) }));
@@ -16,6 +18,8 @@ vi.mock("@/lib/mcpApi", async (importOriginal) => ({
 }));
 
 import { ClaudeConsent } from "./ClaudeConsent";
+
+const REQ = { client_name: "Claude", user_display_name: "Andres Lopez", redirect_host: "claude.ai" };
 import { decideConsentRequest, getConsentRequest } from "@/lib/mcpApi";
 
 const assign = vi.fn();
@@ -33,7 +37,7 @@ afterEach(() => {
 
 describe("ClaudeConsent", () => {
   it("shows one card: who is signed in, what Claude can do and can't, one Allow and Cancel", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     render(<ClaudeConsent />);
     expect(await screen.findByTestId("mcp-consent-title")).toHaveTextContent("Allow Claude to use your Sapling account?");
     expect(getConsentRequest).toHaveBeenCalledWith("req1");
@@ -45,10 +49,11 @@ describe("ClaudeConsent", () => {
     expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(1);
     expect(screen.queryByRole("switch")).toBeNull(); // no toggles at sign-in
     expect(screen.getByText("You can change this or disconnect anytime in Settings.")).toBeInTheDocument();
+    expect(screen.getByTestId("mcp-consent-redirect-host")).toHaveTextContent("You'll go back to claude.ai.");
   });
 
   it("Allow posts the decision and follows redirect_to back to Claude", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     vi.mocked(decideConsentRequest).mockResolvedValue({ redirect_to: "https://claude.ai/api/mcp/auth_callback?code=abc&state=xyz" });
     render(<ClaudeConsent />);
     fireEvent.click(await screen.findByTestId("mcp-consent-allow"));
@@ -58,7 +63,7 @@ describe("ClaudeConsent", () => {
   });
 
   it("Cancel posts a refusal and follows its redirect_to", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     vi.mocked(decideConsentRequest).mockResolvedValue({ redirect_to: "https://claude.ai/api/mcp/auth_callback?error=access_denied" });
     render(<ClaudeConsent />);
     fireEvent.click(await screen.findByTestId("mcp-consent-cancel"));
@@ -67,7 +72,7 @@ describe("ClaudeConsent", () => {
   });
 
   it("refuses to follow a redirect that is not an http(s) URL", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     vi.mocked(decideConsentRequest).mockResolvedValue({ redirect_to: "javascript:alert(1)" });
     render(<ClaudeConsent />);
     fireEvent.click(await screen.findByTestId("mcp-consent-allow"));
@@ -90,15 +95,25 @@ describe("ClaudeConsent", () => {
     expect(getConsentRequest).not.toHaveBeenCalled();
   });
 
-  it("signed out: asks to sign in first", async () => {
+  it("signed out: Sign in goes through the normal sign-in and comes back to this page", async () => {
     vi.mocked(getConsentRequest).mockRejectedValue(new ApiError("no session", 401));
     render(<ClaudeConsent />);
-    expect(await screen.findByTestId("mcp-consent-signed-out")).toHaveTextContent("Sign in to Sapling first");
-    expect(screen.getByTestId("mcp-consent-sign-in")).toHaveAttribute("href", "/auth/start");
+    expect(await screen.findByTestId("mcp-consent-signed-out")).toHaveTextContent("Sign in to Sapling to continue");
+    fireEvent.click(screen.getByTestId("mcp-consent-sign-in"));
+    expect(startReauth).toHaveBeenCalledTimes(1);
+  });
+
+  it("too many decisions says to wait, and Allow can be tried again", async () => {
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
+    vi.mocked(decideConsentRequest).mockRejectedValue(new ApiError("slow down", 429));
+    render(<ClaudeConsent />);
+    fireEvent.click(await screen.findByTestId("mcp-consent-allow"));
+    expect(await screen.findByTestId("mcp-consent-decide-error")).toHaveTextContent("Too many tries. Wait a minute, then try again.");
+    expect(screen.getByTestId("mcp-consent-allow")).toBeEnabled();
   });
 
   it("a request that expired while open turns to the expired copy on Allow", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     vi.mocked(decideConsentRequest).mockRejectedValue(new ApiError("expired", 410));
     render(<ClaudeConsent />);
     fireEvent.click(await screen.findByTestId("mcp-consent-allow"));
@@ -108,7 +123,7 @@ describe("ClaudeConsent", () => {
   it("any other failure can be retried", async () => {
     vi.mocked(getConsentRequest)
       .mockRejectedValueOnce(new ApiError("down", 503))
-      .mockResolvedValueOnce({ client_name: "Claude", user_display_name: "Andres Lopez" });
+      .mockResolvedValueOnce(REQ);
     render(<ClaudeConsent />);
     expect(await screen.findByTestId("mcp-consent-error")).toHaveTextContent("Couldn't load this request");
     fireEvent.click(screen.getByTestId("mcp-consent-retry"));
@@ -116,7 +131,7 @@ describe("ClaudeConsent", () => {
   });
 
   it("Not you? signs out and asks to sign in", async () => {
-    vi.mocked(getConsentRequest).mockResolvedValue({ client_name: "Claude", user_display_name: "Andres Lopez" });
+    vi.mocked(getConsentRequest).mockResolvedValue(REQ);
     signOut.mockResolvedValue(undefined);
     render(<ClaudeConsent />);
     fireEvent.click(await screen.findByTestId("mcp-consent-not-you"));

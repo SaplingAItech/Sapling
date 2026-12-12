@@ -19,6 +19,7 @@ test.describe("Settings > Connected accounts: Claude", () => {
     await mockMcp(page);
     await page.goto("/settings/connections");
     await expect(page.getByRole("heading", { name: "Gradescope" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
     await expect(page.getByTestId("mcp-card")).toHaveCount(0);
     await expect(page.getByTestId("mcp-loading")).toHaveCount(0);
   });
@@ -67,6 +68,14 @@ test.describe("Settings > Connected accounts: Claude", () => {
     expect(m.courseIds).toEqual([COURSE_CS]);
     await expect(page.getByTestId("mcp-summary")).toContainText("1 course");
 
+    // Collapsing is remembered across a reload; Recent activity stays.
+    await page.getByTestId("mcp-collapse").click();
+    await expect(page.getByTestId("mcp-card-body")).toBeHidden();
+    await page.reload();
+    await expect(page.getByTestId("mcp-card-body")).toBeHidden();
+    await expect(page.getByTestId("mcp-activity")).toBeVisible();
+    await page.getByTestId("mcp-collapse").click();
+
     // Disconnect asks first, then Connect comes back with focus on it.
     await page.getByTestId("mcp-disconnect").click();
     await expect(page.getByTestId("mcp-disconnect-dialog")).toContainText("What it saved stays in Sapling");
@@ -82,6 +91,7 @@ test.describe("/connect/claude", () => {
     await page.goto("/connect/claude?request=req-e2e");
     await expect(page.getByTestId("mcp-consent-title")).toHaveText("Allow Claude to use your Sapling account?");
     await expect(page.getByTestId("mcp-consent-account")).toContainText("Signed in as Rich Student");
+    await expect(page.getByTestId("mcp-consent-redirect-host")).toHaveText("You'll go back to claude.ai.");
     await page.getByTestId("mcp-consent-allow").click();
     await page.waitForURL(CLAUDE_CALLBACK);
     expect(m.decisions).toEqual([{ allow: true }]);
@@ -94,12 +104,18 @@ test.describe("/connect/claude", () => {
     await expect(page.getByTestId("mcp-consent-allow")).toHaveCount(0);
   });
 
-  test("signed out, it asks to sign in first", async ({ browser }) => {
+  test("signed out, it asks to sign in and remembers to come back", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
     await page.route("**/api/mcp/oauth/request/*", (route) => route.fulfill({ status: 401, json: { detail: "Not authenticated" } }));
-    await page.goto("/connect/claude?request=req-e2e");
-    await expect(page.getByTestId("mcp-consent-signed-out")).toContainText("Sign in to Sapling first");
+    // Stop at the sign-in start: Google itself is out of reach of the lane.
+    await page.route("**/auth/start*", (route) => route.fulfill({ contentType: "text/html", body: "<title>Sign in</title>" }));
+    const path = `/connect/claude?request=${"r".repeat(43)}`;
+    await page.goto(path);
+    await expect(page.getByTestId("mcp-consent-signed-out")).toContainText("Sign in to Sapling to continue");
+    await page.getByTestId("mcp-consent-sign-in").click();
+    await page.waitForURL(/\/auth\/start/);
+    expect(await page.evaluate(() => window.sessionStorage.getItem("sapling_post_signin_path"))).toBe(path);
     await context.close();
   });
 });

@@ -1,9 +1,8 @@
 "use client";
 import React from "react";
-import { CalendarDays, ChevronDown, FileText, Lock, TriangleAlert } from "lucide-react";
+import { CalendarDays, FileText, Lock, TriangleAlert } from "lucide-react";
 import { Button, Chip } from "@/components/ui";
-import { cn } from "@/lib/cn";
-import { ClaudeMark } from "./ClaudeMark";
+import { ConnectionCard, ConnectionFooter } from "@/components/connections/ConnectionCard";
 
 const ABILITIES = [
   {
@@ -61,125 +60,108 @@ export function ClaudeConnectCard({
   onToggleOpen: () => void;
 }) {
   return (
-    <section
-      aria-labelledby="mcp-claude-name"
-      data-testid="mcp-card"
-      className="bg-bg-panel border border-border rounded-md shadow-sm overflow-hidden"
+    <ConnectionCard
+      idBase="mcp"
+      testid="mcp-card"
+      name="Claude"
+      status={{ label: "Not connected", tone: "off" }}
+      open={open}
+      onToggleOpen={onToggleOpen}
+      quickAction={
+        <Button
+          ref={open ? undefined : connectRef}
+          variant="primary"
+          size="sm"
+          onClick={onConnect}
+          aria-label="Connect Claude"
+          data-testid="mcp-connect-collapsed"
+        >
+          Connect
+        </Button>
+      }
     >
-      <div className={cn("flex items-center gap-3 py-3.5 pr-6 pl-8", open && "border-b border-border")}>
-        <ClaudeMark size="md" />
-        <span id="mcp-claude-name" className="text-base font-semibold text-text">
-          Claude
-        </span>
-        <Chip>Not connected</Chip>
-        <span className="flex-1" />
-        {!open && (
-          <Button ref={connectRef} variant="primary" size="sm" onClick={onConnect} data-testid="mcp-connect-collapsed">
-            Connect
-          </Button>
-        )}
-        <CollapseButton open={open} onToggle={onToggleOpen} />
-      </div>
-      {/* Kept in the DOM while collapsed, so aria-controls always names it. */}
-      <div id="mcp-claude-body" data-testid="mcp-card-body" hidden={!open}>
-        <div className="flex flex-wrap">
-          <div className="grow shrink basis-95 py-7.5 px-8 flex flex-col gap-4.5">
-            <Chip variant="info" className="self-start">New</Chip>
-            <div>
-              <h3 id="mcp-claude-heading" className="h-serif m-0 text-3xl">
-                Study with Claude, keep it all in Sapling
-              </h3>
-              <p className="mt-2.5 mb-0 text-base text-text-dim max-w-105">
-                Connect Claude and it can work from your courses while you study, then save what matters
-                back here. Everything it adds is marked, so you stay in charge.
-              </p>
-            </div>
-            <ul className="list-none m-0 p-0 flex flex-col gap-3">
-              {ABILITIES.map(({ icon: Glyph, title, body }) => (
-                <li key={title} className="flex gap-3 items-start">
-                  <span
-                    aria-hidden
-                    className="w-7.5 h-7.5 shrink-0 rounded-xs bg-accent-soft border border-accent-border flex items-center justify-center text-brand-forest"
-                  >
-                    <Glyph size={16} strokeWidth={2} />
-                  </span>
-                  <span>
-                    <span className="block text-md font-semibold text-text">{title}</span>
-                    <span className="block text-sm text-text-muted">{body}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex items-center gap-4.5 flex-wrap mt-1">
-              <Button ref={open ? connectRef : undefined} variant="primary" size="lg" onClick={onConnect} data-testid="mcp-connect">
-                Connect Claude
-              </Button>
-              <Button
-                variant="link"
-                onClick={onToggleSteps}
-                aria-expanded={showSteps}
-                aria-controls="mcp-connect-steps"
-                data-testid="mcp-how-it-works"
-              >
-                How it works
-              </Button>
-            </div>
-            <div id="mcp-connect-steps" aria-live="polite">
-              {showSteps && (
-                <ol data-testid="mcp-connect-steps" className="m-0 pl-5 flex flex-col gap-1 text-md text-text-dim">
-                  {CONNECT_STEPS.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              )}
-            </div>
-            <p className="m-0 flex gap-2 items-center text-sm text-text-muted">
-              <Lock aria-hidden size={14} strokeWidth={2} className="shrink-0" />
-              Claude never answers quizzes for you, changes grades or deletes anything.
+      <div className="flex flex-wrap">
+        <div className="grow shrink basis-95 py-7.5 px-8 flex flex-col gap-4.5">
+          <Chip variant="info" className="self-start">New</Chip>
+          <div>
+            <h4 id="mcp-claude-heading" className="h-serif m-0 text-3xl">
+              Study with Claude, keep it all in Sapling
+            </h4>
+            <p className="mt-2.5 mb-0 text-base text-text-dim max-w-105">
+              Connect Claude and it can work from your courses while you study, then save what matters
+              back here. Everything it adds is marked, so you stay in charge.
             </p>
           </div>
-
-          <ExampleIllustration />
-        </div>
-
-        <div className="bg-bg-inset border-t border-border py-3.5 px-8 flex items-center gap-3 flex-wrap">
-          <div className="flex-1 min-w-60">
-            <div className="text-sm font-semibold text-text">Using Claude Code or another MCP app?</div>
-            <div className="text-sm text-text-muted">Add this server, then sign in with your Sapling account.</div>
+          <ul className="list-none m-0 p-0 flex flex-col gap-3">
+            {ABILITIES.map(({ icon: Glyph, title, body }) => (
+              <li key={title} className="flex gap-3 items-start">
+                <span
+                  aria-hidden
+                  className="w-7.5 h-7.5 shrink-0 rounded-xs bg-accent-soft border border-accent-border flex items-center justify-center text-brand-forest"
+                >
+                  <Glyph size={16} strokeWidth={2} />
+                </span>
+                <span>
+                  <span className="block text-md font-semibold text-text">{title}</span>
+                  <span className="block text-sm text-text-muted">{body}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center gap-4.5 flex-wrap mt-1">
+            <Button ref={open ? connectRef : undefined} variant="primary" size="lg" onClick={onConnect} data-testid="mcp-connect">
+              Connect Claude
+            </Button>
+            <Button
+              variant="link"
+              onClick={onToggleSteps}
+              aria-expanded={showSteps}
+              aria-controls="mcp-connect-steps"
+              data-testid="mcp-how-it-works"
+            >
+              How it works
+            </Button>
           </div>
-          <code
-            data-testid="mcp-server-url"
-            className="font-code text-sm bg-bg-panel border border-border-strong rounded-sm py-1.5 px-2.5 break-all text-text"
-          >
-            {serverUrl}
-          </code>
-          <Button size="sm" onClick={onCopy} data-testid="mcp-copy-url" aria-describedby="mcp-copy-status">
-            {copyState === "copied" ? "Copied" : "Copy"}
-          </Button>
-          <span id="mcp-copy-status" role="status" className="sr-only">
-            {copyState === "copied" ? "Server URL copied" : copyState === "failed" ? "Couldn't copy. Select the URL and copy it." : ""}
-          </span>
+          <div id="mcp-connect-steps" aria-live="polite">
+            {showSteps && (
+              <ol data-testid="mcp-connect-steps" className="m-0 pl-5 flex flex-col gap-1 text-md text-text-dim">
+                {CONNECT_STEPS.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <p className="m-0 flex gap-2 items-center text-sm text-text-muted">
+            <Lock aria-hidden size={14} strokeWidth={2} className="shrink-0" />
+            Claude never answers quizzes for you, changes grades or deletes anything.
+          </p>
         </div>
-      </div>
-    </section>
-  );
-}
 
-/** Collapse / Expand for the Claude card's body; the chevron points the way it will go. */
-export function CollapseButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-controls="mcp-claude-body"
-      data-testid="mcp-collapse"
-      className="inline-flex items-center gap-1.5"
-    >
-      {open ? "Collapse" : "Expand"}
-      <ChevronDown aria-hidden size={14} strokeWidth={2} className={cn("transition-transform", open && "rotate-180")} />
-    </Button>
+        <ExampleIllustration />
+      </div>
+
+      <ConnectionFooter
+        note={
+          <>
+            <span className="block font-semibold text-text">Using Claude Code or another MCP app?</span>
+            <span className="block">Add this server, then sign in with your Sapling account.</span>
+          </>
+        }
+      >
+        <code
+          data-testid="mcp-server-url"
+          className="font-code text-sm bg-bg-panel border border-border-strong rounded-sm py-1.5 px-2.5 break-all text-text"
+        >
+          {serverUrl}
+        </code>
+        <Button size="sm" onClick={onCopy} data-testid="mcp-copy-url" aria-describedby="mcp-copy-status">
+          {copyState === "copied" ? "Copied" : "Copy"}
+        </Button>
+        <span id="mcp-copy-status" role="status" className="sr-only">
+          {copyState === "copied" ? "Server URL copied" : copyState === "failed" ? "Couldn't copy. Select the URL and copy it." : ""}
+        </span>
+      </ConnectionFooter>
+    </ConnectionCard>
   );
 }
 
