@@ -87,6 +87,65 @@ def offering_is_owned(offering_id: str | None) -> bool:
     return bool(rows and rows[0].get("owner_user_id"))
 
 
+#: Ids per `in.(…)` read below (quoted uuids; chunk_visibility's bound).
+_ID_BATCH = 50
+
+
+def _in(ids: list[str]) -> str:
+    return f"in.({','.join(pg_quote_value(i) for i in ids)})"
+
+
+def offering_courses(offering_ids) -> dict[str, tuple[str, str | None]]:
+    """{offering id: (its course id, the course's owner or None)} for the
+    offerings found. Read as the service role (another student's typed course
+    is hidden from a student token). Raises on a failed read."""
+    ids = sorted({o for o in offering_ids or () if o})
+    out: dict[str, tuple[str, str | None]] = {}
+    with service_scope():
+        for start in range(0, len(ids), _ID_BATCH):
+            for row in table("course_offerings").select(
+                "id,course_id,courses(owner_user_id)",
+                filters={"id": _in(ids[start:start + _ID_BATCH])},
+            ) or []:
+                course = row.get("courses") if isinstance(row.get("courses"), dict) else {}
+                if row.get("id") and row.get("course_id"):
+                    out[row["id"]] = (row["course_id"], course.get("owner_user_id") or None)
+    return out
+
+
+def owner_confirmed_course(offering_id: str | None, user_id: str | None) -> str | None:
+    """The course id of ``offering_id`` when it is a course ``user_id`` typed
+    themselves, POSITIVELY confirmed by a read; None otherwise — including
+    when the read fails. The opposite failure direction from
+    :func:`offering_is_owned`: callers use a yes here to OPEN a private-chunk
+    path (spec §13 A172), so an unknown answer must keep it shut."""
+    if not offering_id or not user_id:
+        return None
+    try:
+        found = offering_courses([offering_id]).get(offering_id)
+    except Exception:  # noqa: BLE001 — unknown is "not confirmed"
+        logger.warning("custom courses: owner read failed for offering=%s", offering_id, exc_info=True)
+        return None
+    if found and found[1] == user_id:
+        return found[0]
+    return None
+
+
+def owned_course_ids(course_ids) -> set[str]:
+    """Of ``course_ids``, the courses a student typed (any owner). Read as the
+    service role. Raises on a failed read."""
+    ids = sorted({c for c in course_ids or () if c})
+    owned: set[str] = set()
+    with service_scope():
+        for start in range(0, len(ids), _ID_BATCH):
+            for row in table("courses").select(
+                "id", filters={"id": _in(ids[start:start + _ID_BATCH]), "owner_user_id": "not.is.null"},
+            ) or []:
+                if row.get("id"):
+                    owned.add(row["id"])
+    return owned
+
+
 # ── What the student typed ──────────────────────────────────────────────────
 
 

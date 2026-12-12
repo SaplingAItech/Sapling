@@ -5224,7 +5224,7 @@ class TestBackfill:
         monkeypatch.setattr(backfill, "table", factory)
         monkeypatch.setattr(backfill, "model_mode", lambda: "real")
         monkeypatch.setattr(backfill, "course_offering_ids", lambda c: ["off-1"])
-        monkeypatch.setattr(backfill, "source_chunks", lambda d: list(chunks))
+        monkeypatch.setattr(backfill, "source_chunks", lambda d, course=None: list(chunks))
         monkeypatch.setattr(backfill, "coverage", lambda c: (1, 1))
         return mocks
 

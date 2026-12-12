@@ -36,8 +36,10 @@ Deleted (directly, or through the FK cascades noted):
   append-only records), learning_prequestions and learning_self_explanations.
   learning_evidence_voids goes by cascade from node_mastery_events.
 * last, the courses the student typed (`courses.owner_user_id`,
-  services/custom_courses.py) → their course_offerings; no `user_id` column,
-  so not in `WIPED_DIRECTLY`. The account copy keeps the ones it resolved.
+  services/custom_courses.py) → their course_offerings, after their
+  course-keyed loop rows (check_items, check_item_reviews, check_item_audits,
+  check_item_draft_failures; A172); no `user_id` column, so not in
+  `WIPED_DIRECTLY`. The account copy keeps the courses it resolved.
 
 Kept: users row, user_profiles, user_settings (its `featured_achievement_ids`
 is emptied, since every achievement it named is gone), user_roles,
@@ -396,22 +398,42 @@ def _wipe_documents(user_id: str) -> dict[str, int]:
     return counts
 
 
+#: The learning loop's COURSE-keyed rows (spec §13 A172): a typed course's
+#: check items and their staff/drafting bookkeeping. None has a foreign key to
+#: `courses` (20261206174653_learning_system.sql), so no cascade removes them
+#: with the course; items first, then what names them.
+_COURSE_LOOP_TABLES = (
+    "check_items", "check_item_reviews", "check_item_audits", "check_item_draft_failures",
+)
+
+
+def _delete_course_loop_rows(course_id: str) -> None:
+    """Every course-keyed loop row of one of the student's typed courses
+    (theirs alone: drafted from their own material, A172). Raises on a failed
+    delete, so a re-run finishes it."""
+    for name in _COURSE_LOOP_TABLES:
+        table(name).delete(filters={"course_id": f"eq.{course_id}"})
+
+
 def _delete_owned_courses(user_id: str, keep: frozenset[str]) -> int:
     """The courses the student typed (`courses.owner_user_id`,
     services/custom_courses.py): study data, so they go, after every row
     filed under them. Their offerings cascade. `keep` names owned courses the
     caller is about to fill again (the account copy resolved them before its
-    wipe). A course something still references (another table's FK with no
+    wipe); their course-keyed loop rows go all the same (`_delete_course_loop_rows`:
+    items never travel, so the copy drafts afresh). A course something still references (another table's FK with no
     delete action) is kept and logged, never a failed wipe: it stays private
     to the student, and the account copy reuses it by code and name."""
-    ids = [
+    owned = [
         r["id"] for r in page_all(
             table("courses"), "id", filters={"owner_user_id": f"eq.{user_id}"}, order="id",
         )
-        if r.get("id") and r["id"] not in keep
+        if r.get("id")
     ]
+    for course_id in owned:
+        _delete_course_loop_rows(course_id)
     deleted = 0
-    for course_id in ids:
+    for course_id in (c for c in owned if c not in keep):
         try:
             table("courses").delete(
                 filters={"id": f"eq.{course_id}", "owner_user_id": f"eq.{user_id}"},

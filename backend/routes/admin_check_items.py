@@ -94,6 +94,7 @@ from services.check_item_service import (
     record_item_audit,
     relint_course_item,
     retire_course_item,
+    staff_visible_course,
 )
 from services.events_service import log_event
 from services.timestamps import parse_ts
@@ -145,12 +146,16 @@ def review_queue(request: Request) -> dict:
     require_admin(request)
     counts = item_reports.report_counts()
     decisions = item_reports.reviews()
-    rows = {r["id"]: r for r in flagged_item_rows() if r.get("id")}
     awaiting = (item_reports.QUARANTINED, item_reports.RETIRED)
     wanted = set(counts) | {k for k, d in decisions.items() if d.get("status") in awaiting}
-    for row in item_rows_for(wanted):
-        if row.get("id"):
-            rows.setdefault(row["id"], row)
+    try:  # A172: both reads leave typed courses out, which takes a read of its own
+        rows = {r["id"]: r for r in flagged_item_rows() if r.get("id")}
+        for row in item_rows_for(wanted):
+            if row.get("id"):
+                rows.setdefault(row["id"], row)
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
+        logger.warning("check item review queue read failed", exc_info=True)
+        raise HTTPException(status_code=503, detail="Review queue unavailable; try again.") from None
     entries = item_reports.queue_entries(rows.values(), counts, decisions)
     page = entries[:QUEUE_PAGE]
     texts = {i.id: i for i in items_by_ids(e["id"] for e in page)}
@@ -166,6 +171,15 @@ def _stored(item_id: str) -> CheckItem:
     """The stored item, held or not (A124: staff decide on held items)."""
     item = get_check_item(item_id, include_held=True)
     if item is None:
+        raise HTTPException(status_code=404, detail="Check item not found")
+    # A172: a course a student typed is theirs alone; staff never act on (or
+    # read) its items, and it answers as an unknown id.
+    try:
+        visible = staff_visible_course(item.course_id)
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
+        logger.warning("check item %s: course read failed", item_id, exc_info=True)
+        raise HTTPException(status_code=503, detail="Check items unavailable; try again.") from None
+    if not visible:
         raise HTTPException(status_code=404, detail="Check item not found")
     return item
 

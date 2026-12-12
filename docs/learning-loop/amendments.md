@@ -19,10 +19,10 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A171. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A172. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
-they would be). There are 147 rows, all indexed below. A143–A147 are one
+they would be). There are 148 rows, all indexed below. A143–A147 are one
 package, the quiz in the learning system (five flags, all off by default).
 
 **Status markers.** Most rows are in force. These are not, or not wholly:
@@ -431,6 +431,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A158 | Evidence and the learner model | Mastered badge | The badge also needs a strong unassisted right answer a week after the first |
 | A159 | Evidence and the learner model | exam readiness | Readiness today and on the exam's day |
 | A160 | Evidence and the learner model | one skill, one ladder | Every screen shows the one skill and the ladder's words; Not started until graded; Mastered is only the badge |
+| A172 | Item quality | economy | A23's owned-course exception: a typed course is drafted from its owner's private course material (amends A23) |
 
 ## Where the spec and the code disagree
 
@@ -630,3 +631,29 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
   than five. Derived in code from `Evidence.part_of`; absent from the dump
   when unset, so older rows and sealed checkpoints are unchanged.
   Approved by owner (2026-12-03).
+
+### Owner decision: check items for a student's own course (2026-12-12)
+
+- **A172** (the A23 owned-course exception): a course a student typed
+  themselves (`courses.owner_user_id`, `services/custom_courses.py`) is
+  private to them, its chunks always private, so A23 alone would never draft
+  it a check item. It now may: a document is a source for such a course when
+  its shareability is `course_material`, it passes the share screen, and its
+  offering's course is POSITIVELY confirmed to be that course and owned by
+  the document's uploader (`custom_courses.owner_confirmed_course`, which
+  answers "not owned" when it cannot read; the catalog path keeps reading an
+  unknown course as private). That branch drafts from the document's PRIVATE
+  chunks; every other course stays on shared chunks only, and completed work
+  and personal notes never qualify. At most
+  `CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC` (5) concepts per upload, on the
+  student's own attribution and generation budget. Only deleting the
+  document withdraws its items (an opt-out of class sharing leaves them: they
+  were never shared). Staff never see them: the review queue, the key audit
+  and the item statistics leave typed courses out, and an item of one
+  answers 404. The account wipe deletes a typed course's course-keyed loop
+  rows with it; the account copy resets its documents to "never drafted";
+  `scripts/backfill_owned_course_check_items.py` re-queues uploads marked
+  done before this; `scripts/backfill_check_items.py` skips typed courses.
+  Code: `services/check_item_service.py::_source_kind`, `source_chunks`,
+  `_withdrawn_sources`, `retire_items_for_uploader`, `staff_visible_course`.
+  Approved by owner (2026-12-12).

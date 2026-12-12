@@ -221,6 +221,14 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
     ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
         "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
+        "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
+    ("services/documents/library.py", "_write_move", "runs_as_service"):
+        "a course move writes the drafting mark and index_* (backend columns) with the student's validated filing",
+    ("services/custom_courses.py", "offering_courses", "service_scope"):
+        "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
+    ("services/custom_courses.py", "owned_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to hide them from staff and backfills",
     ("services/custom_courses.py", "create_owned_course", "service_scope"):
         "a student's typed course: courses is SELECT-only for a student's token",
     ("services/custom_courses.py", "foreign_owned", "service_scope"):

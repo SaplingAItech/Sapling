@@ -26,7 +26,7 @@ every one of them.
 """
 from __future__ import annotations
 
-from services.documents.errors import ConceptScanFailed, DocumentError
+from services.documents.errors import ConceptScanFailed, DocumentError, MoveUnavailable
 from services.documents.library import (
     list_user_documents,
     soft_delete_document,
@@ -49,6 +49,7 @@ from services.documents.upload import (
 __all__ = [
     "ConceptScanFailed",
     "DocumentError",
+    "MoveUnavailable",
     "MIN_EXTRACTED_CHARS",
     "UNREADABLE_DOCUMENT_DETAIL",
     "UPLOAD_FAILED_DETAIL",

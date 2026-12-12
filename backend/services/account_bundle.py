@@ -1098,6 +1098,23 @@ def _prepare_tables(
     return prepared, achievements_skipped, xp_skipped
 
 
+def _undrafted_in_owned_courses(documents: list[dict], catalog: dict, offering_map: dict) -> None:
+    """Spec §13 A172: check items never travel, so a copied document of one of
+    the student's typed courses goes back to "never drafted"
+    (`check_items_status`/`_at` NULL) and draft on enable drafts it for the
+    target's copy of the course. Other documents keep their mark: a catalog
+    course's items are the class's, drafted from everyone's material."""
+    owned_courses = {k for k, r in catalog["courses"].items() if isinstance(r, dict) and r.get("owned")}
+    owned_offerings = {
+        offering_map[src] for src, ref in catalog["offerings"].items()
+        if isinstance(ref, dict) and ref.get("course") in owned_courses and src in offering_map
+    }
+    for row in documents:
+        if row.get("offering_id") in owned_offerings:
+            row["check_items_status"] = None
+            row["check_items_at"] = None
+
+
 def _check_bundle_fks(prepared: dict[str, list[dict]]) -> None:
     """Every in-bundle FK names a parent row the bundle carries."""
     checks = [(*fk, False) for fk in _BUNDLE_FKS] + [(*fk, True) for fk in _BUNDLE_NULLABLE_FKS]
@@ -1230,6 +1247,7 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
     prepared, achievements_skipped, xp_skipped = _prepare_tables(
         tables, user_id, offering_map, course_map, ach_slug_of, ach_by_slug,
     )
+    _undrafted_in_owned_courses(prepared["documents"], catalog, offering_map)
     _check_bundle_fks(prepared)
 
     user_update = _target_user_update(bundle, prepared)

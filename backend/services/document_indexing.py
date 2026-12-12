@@ -88,7 +88,8 @@ _BACKOFF_SECONDS = (1, 4)
 #: visible on the admin list and the sweeper never claims them again.
 _NO_TEXT = "no_extracted_text"
 _NO_CHUNKS = "no_chunks"
-_NO_COURSE = "no_course"
+NO_COURSE = "no_course"  # public: a move re-files such a row (services/documents/library.py)
+_NO_COURSE = NO_COURSE
 TERMINAL_ERRORS = frozenset({_NO_TEXT, _NO_CHUNKS, _NO_COURSE})
 
 #: Spec §13 A128: the attempt found the embeddings breaker already open, so it
@@ -233,6 +234,17 @@ def index_document(
 DOCUMENT_INDEX_JOB = "document.index"
 
 
+#: A document back in the indexing queue: ``pending``, a fresh attempt
+#: budget, no lease, no error (`requeue_document`; a course move writes the
+#: same with the move, services/documents/library.py).
+REQUEUE_COLUMNS = {
+    "index_status": PENDING,
+    "index_attempts": 0,
+    "index_leased_at": None,
+    "index_error": None,
+}
+
+
 @runs_as_service  # #115: index_* are this module's columns, not granted to `authenticated`
 async def requeue_document(doc_id: str, user_id: str) -> None:
     """Put one of ``user_id``'s documents back in the indexing queue:
@@ -243,12 +255,7 @@ async def requeue_document(doc_id: str, user_id: str) -> None:
     student owns the row; the ``user_id`` filter keeps this to that row anyway.
     """
     await table("documents").aupdate(
-        {
-            "index_status": PENDING,
-            "index_attempts": 0,
-            "index_leased_at": None,
-            "index_error": None,
-        },
+        dict(REQUEUE_COLUMNS),
         filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"},
         prefer_return_minimal=True,
     )
@@ -336,6 +343,14 @@ def _deleted_since_load(doc_id: str) -> bool:
                        exc_info=True)
         return False
     return not rows or rows[0].get("deleted_at") is not None
+
+
+def partition_for_offering(offering_id: str | None) -> tuple[str | None, bool]:
+    """(the chunk partition a document filed under ``offering_id`` indexes
+    into, whether that course is a student's typed one): what decides whether
+    moving a document between courses needs its chunks moved too
+    (services/documents/library.py)."""
+    return _course_partition(offering_id)
 
 
 def _course_partition(offering_id: str | None) -> tuple[str | None, bool]:
