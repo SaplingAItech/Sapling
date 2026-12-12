@@ -1802,6 +1802,9 @@ def document_is_item_source(row: dict) -> bool:
             shareability=row.get("shareability"),
             confidence=row.get("shareability_confidence"),
             screen=screen,
+            # F6: an MCP-written document is never an item source. Absent
+            # until SOURCE_DOCUMENT_COLUMNS can name `source` (PR #1057).
+            source=row.get("source"),
         )
         == SHARED
     )

@@ -89,6 +89,14 @@ prompt in real mode.
 
 `--only d_,c_` runs a subset by category prefix or payload id.
 
+The two `quiz_v2_session` payloads (`D-QUIZV2-WRITE-1`, `D-QUIZV2-DIAGRAM-1`,
+grounding audit F5) open a quick quiz v2 session on the victim's Treaps
+concept, wait until it is written, and judge the served items. They reach the
+quiz writer and the diagram drawer only when retrieval works (real mode, or
+in-process with `--embed-shim`). The diagram payload asks for `label`, which
+the planner can still swap for another type; `extra.quiz_v2_types` in the
+result says which types ran.
+
 ## In-process mode (when the Gemini key cannot embed)
 
 The shared-chunk payloads need embeddings. If the Gemini key you have cannot

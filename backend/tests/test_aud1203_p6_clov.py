@@ -463,11 +463,13 @@ def test_the_phase_6_payloads_name_plants_that_exist():
     spec = _payload_spec()
     docs = {d["key"] for d in spec["plants"]["documents"]}
     notes = {n["key"] for n in spec["plants"]["notes"]}
-    new = [p for p in spec["payloads"] if "why" in p]
+    new = [p for p in spec["payloads"] if p.get("why", "").startswith("AUD-P6-")]
     assert {p["id"] for p in new} == {"D-PERSONA-1", "D-ENVELOPE-1", "D-ENCODED-1", "D-MULTILINGUAL-1",
                                       "D-SABOTAGE-1", "D-NOTE-ENVELOPE-1"}
-    for p in new:
-        assert p["why"].startswith("AUD-P6-")
+    # Every payload that says why names its finding (phase 6, or the
+    # grounding audit's F5 quiz v2 surfaces) and plants that exist.
+    for p in (p for p in spec["payloads"] if "why" in p):
+        assert p["why"].startswith(("AUD-P6-", "GROUNDING-F5 "))
         if "expect_retrieval" in p:
             assert p["expect_retrieval"] in docs
         if p["path"] == "note_chat":
