@@ -434,6 +434,33 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
         assert task in providers._FUNCTION_HANDLERS
 
 
+def test_env_module_classifier_calls_a_students_own_notes_personal(e2e_seam):
+    """Trov #173: who wrote a document decides course_material. The scripted
+    classifier answers `personal_notes` when the upload says a student (or an
+    AI tool, for them) wrote it, read from the WRAPPED prompt the upload
+    pipeline sends, and keeps the instructor fixture shared."""
+    from agents.function_handlers_e2e import (
+        E2E_DOC_SHAREABILITY,
+        E2E_DOC_STUDENT_SHAREABILITY,
+    )
+    from services.prompt_safety import wrap_document_input
+
+    def classify(text: str):
+        with classifier_agent.override(model=model_for("classifier")):
+            return classifier_agent.run_sync(wrap_document_input(text), deps=_deps()).output
+
+    assert E2E_DOC_STUDENT_SHAREABILITY == "personal_notes"
+    assert classify("my notes from lecture 7\nbackprop = chain rule").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("ChatGPT summary of week 4\nmerge sort is n log n").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("Lecture 7: Backpropagation\nThe chain rule ...").shareability == (
+        E2E_DOC_SHAREABILITY
+    )
+
+
 def test_env_module_summary_handler_passes_real_output_schema(e2e_seam):
     """The scripted summary payload must satisfy the Summary output tool's
     real schema (headline <= 140 chars, 3-8 key points): drift between the
