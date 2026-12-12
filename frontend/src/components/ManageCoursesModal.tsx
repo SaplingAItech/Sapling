@@ -7,7 +7,8 @@ import Dialog from "./Dialog";
 import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
 import { CustomCourseForm } from "./CustomCourseForm";
-import { OwnCourseEditor } from "./OwnCourseEditor";
+import { OwnCourseEditor, type ConfirmedCourse } from "./OwnCourseEditor";
+import { useCrisisSupport } from "./safety/CrisisSupportCard";
 import {
   addCourse,
   addCustomCourse,
@@ -21,7 +22,7 @@ import {
 import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
+import { refreshOwnSchool, showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 
@@ -31,6 +32,9 @@ import { cn } from "@/lib/cn";
  *  --bg-subtle; #a77c29 is the least darkening of its hue that clears
  *  --bg-soft, 3.04:1). A colour stored before the picker was limited still
  *  shows as stored; it just matches no swatch. */
+/** The crisis-support card over this dialog (z 200). */
+const CRISIS_Z = 300;
+
 const COURSE_COLORS = [
   { hex: "#4e873c", name: "Green" }, { hex: "#3e6f8a", name: "Blue" },
   { hex: "#b4562c", name: "Rust" }, { hex: "#7b4b99", name: "Purple" },
@@ -131,6 +135,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
       } else {
         toast.success(`Added ${course.course_code || course.course_name}`);
       }
+      // A catalog course can give the student a listed school.
+      refreshOwnSchool(userId);
       await onChanged();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't add that course. Try again."));
@@ -140,12 +146,18 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   };
 
   // "Add your own course": made private to the student, enrolled like a catalog add.
+  // docs/safety/crisis-support.md: a typed course the crisis screen flagged is
+  // not added; its card shows over this dialog (rendered beside it).
+  const crisis = useCrisisSupport({ zIndex: CRISIS_Z });
+  const { intercept } = crisis;
   const handleAddCustom = async (code: string, name: string, credits: number | null): Promise<boolean> => {
     if (addingId) return false;
     setAddingId("custom");
     try {
       const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
       const res = await addCustomCourse(userId, { course_code: code, course_name: name, color, term: addTerm, credits });
+      // Flagged: nothing was saved and the fields keep what was typed.
+      if (intercept(res) || res.course_id === null) return false;
       const label = code || name;
       if (res.already_existed) toast.info(res.term ? `${label} is already in ${res.term}` : `${label} is already in your courses`);
       else toast.success(`Added ${label}`);
@@ -160,6 +172,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   };
 
   return (
+    <>
     <Dialog open={open} onClose={onClose} labelledBy="manage-courses-title" width="620px" padding="0" zIndex={200} showCloseButton={false}>
       <div className="max-h-[80vh] overflow-hidden flex flex-col">
         <div className="flex justify-between items-center py-4 px-5 border-b border-b-border">
@@ -220,6 +233,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                   // — never every term's, which wiped past gradebooks (#766).
                   dropTerm={activeTerm || c.term}
                   onChanged={onChanged}
+                  onCrisis={intercept}
                 />
               ))}
           </div>
@@ -301,18 +315,29 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
         </div>
       </div>
     </Dialog>
+    {crisis.dialog}
+    </>
   );
 }
 
 function EnrolledRow({
-  userId, course, dropTerm, onChanged,
+  userId, course: fromList, dropTerm, onChanged, onCrisis,
 }: {
   userId: string;
   course: EnrolledCourse;
   dropTerm?: string;
   onChanged: () => Promise<void> | void;
+  onCrisis?: (response: unknown) => boolean;
 }) {
   const toast = useToast();
+  // What an edit saved, shown until the list itself brings new values: a
+  // refresh that failed must not leave the old ones as the next edit's start.
+  const [confirmed, setConfirmed] = React.useState<ConfirmedCourse | null>(null);
+  React.useEffect(
+    () => setConfirmed(null),
+    [fromList.course_code, fromList.course_name, fromList.credits, fromList.description],
+  );
+  const course = confirmed ? { ...fromList, ...confirmed } : fromList;
   const [color, setColor] = React.useState(course.color);
   React.useEffect(() => setColor(course.color), [course.color]);
   const current = color?.toLowerCase();
@@ -335,6 +360,8 @@ function EnrolledRow({
     try {
       await deleteCourse(userId, course.course_id, dropTerm || undefined);
       toast.success(`Removed ${course.course_code || course.course_name}`);
+      // Dropping a catalog course can take the student's listed school away.
+      if (!course.custom) refreshOwnSchool(userId);
       await onChanged();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't save that change. Try again."));
@@ -408,7 +435,9 @@ function EnrolledRow({
       </button>
     </div>
     <div id={editorId}>
-      {editing && <OwnCourseEditor userId={userId} course={course} onDone={closeEditor} onChanged={onChanged} />}
+      {editing && (
+        <OwnCourseEditor userId={userId} course={course} onDone={closeEditor} onChanged={onChanged} onSaved={setConfirmed} onCrisis={onCrisis} />
+      )}
     </div>
     </div>
   );

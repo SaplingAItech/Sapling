@@ -81,14 +81,16 @@ function emptyRequests() {
 }
 
 describe("FriendsPanel", () => {
-  it("with no friends at a school Sapling doesn't list, says who shows up and that rooms still work", async () => {
+  it("with no friends at a school Sapling doesn't list, says friends come through study rooms", async () => {
     vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school: "Tufts", school_name: "Tufts" } as never);
     mockedFetchFriends.mockResolvedValue({ friends: [] });
     mockedFetchFriendRequests.mockResolvedValue(emptyRequests());
     render(<FriendsPanel />);
     const note = await screen.findByTestId("social-friends-unlisted-school");
-    expect(note.textContent).toMatch(/once your school is on Sapling/);
-    expect(note.textContent).toMatch(/study rooms and invite links still work/);
+    // Friends need no listed school: the note says how to add them.
+    expect(note.textContent).not.toMatch(/once your school is on Sapling/);
+    expect(note.textContent).toMatch(/You can still add friends/);
+    expect(note.textContent).toMatch(/invite code/);
   });
 
   it("a listed school gets no such note", async () => {

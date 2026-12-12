@@ -35,6 +35,7 @@ from services.chunk_visibility import (
     decide_visibility,
     record_sources,
     withdraw_document_chunks,
+    withdraw_moved_document_chunks,
 )
 from services.chunker import chunk_for_category
 from services.custom_courses import PARTITION_COLUMNS, chunk_partition
@@ -186,7 +187,15 @@ def index_document(
     # wrote are already in the ledger, so whichever of the two runs second
     # sees the other's effect — the same ordering argument as rag_service's
     # post-index consent reconcile. A deferred attempt wrote nothing.
-    if outcome.status != SKIPPED and not deferred and _deleted_since_load(doc_id):
+    gone = (outcome.status != SKIPPED and not deferred
+            and _deleted_since_load(doc_id, row.get("offering_id")))
+    if gone == MOVED:
+        # A move while this attempt indexed: it wrote to the course the
+        # document LEFT. Fence those writes — withdraw that partition only
+        # (the new course's index may be writing its own meanwhile).
+        logger.info("[RAG] doc %s moved while it indexed — withdrawing the old course's chunks", doc_id)
+        _withdraw_moved(doc_id, row["user_id"], row.get("offering_id"))
+    elif gone:
         logger.info(
             "[RAG] doc %s was deleted while it indexed — withdrawing its chunks",
             doc_id,
@@ -331,18 +340,52 @@ def _load(doc_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def _deleted_since_load(doc_id: str) -> bool:
-    """Whether the row is gone or soft-deleted now. A failed read says no:
-    retrieval refuses chunks whose every source is deleted anyway."""
+def _deleted_since_load(doc_id: str, offering_id: str | None = None) -> bool | str:
+    """Whether the row is gone or soft-deleted now: True. Or, when the row is
+    live but filed under another course than ``offering_id`` (a move while
+    this attempt indexed, services/documents/library.py): MOVED. Else False.
+    A failed read says False: retrieval refuses chunks whose every source is
+    deleted anyway, and the move withdraws the old partition again after its
+    own write."""
     try:
         rows = table(_TABLE).select(
-            "deleted_at", filters={"id": f"eq.{doc_id}"}, limit=1,
+            "deleted_at,offering_id", filters={"id": f"eq.{doc_id}"}, limit=1,
         )
     except Exception:
         logger.warning("[RAG] could not re-check doc %s for deletion", doc_id,
                        exc_info=True)
         return False
-    return not rows or rows[0].get("deleted_at") is not None
+    if not rows or rows[0].get("deleted_at") is not None:
+        return True
+    if "offering_id" in rows[0] and rows[0].get("offering_id") != offering_id:
+        return MOVED
+    return False
+
+
+#: `_deleted_since_load`'s answer for a document moved while it indexed.
+MOVED = "moved"
+
+
+def _withdraw_moved(doc_id: str, user_id: str, offering_id: str | None) -> None:
+    """The moved document's chunks in the partition of ``offering_id`` (the
+    course it left), when that is not the partition it is in now (the same
+    rule as the move's, `library._refile_plan`). Never raises: logged; the move re-withdraws after its
+    write, and a later index of the document repeats this fence."""
+    try:
+        old = _course_partition(offering_id)
+        if not old[0] or old == _course_partition(_current_offering(doc_id)):
+            # The same partition (another term of the course, or a course
+            # sharing its code): the chunks are where the document is now.
+            return
+        withdraw_moved_document_chunks(doc_id, user_id, old[0])
+    except Exception:
+        logger.error("[RAG] withdrawing moved doc %s's old chunks FAILED", doc_id, exc_info=True)
+
+
+def _current_offering(doc_id: str) -> str | None:
+    """The document's offering now (raises on a failed read)."""
+    rows = table(_TABLE).select("offering_id", filters={"id": f"eq.{doc_id}"}, limit=1) or []
+    return rows[0].get("offering_id") if rows else None
 
 
 def partition_for_offering(offering_id: str | None) -> tuple[str | None, bool]:

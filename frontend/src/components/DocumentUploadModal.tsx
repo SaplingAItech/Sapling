@@ -7,7 +7,7 @@ import { CustomSelect } from "./CustomSelect";
 import { SearchField } from "@/components/ui/SearchField";
 import { useOverlayBehaviour } from "./Dialog";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
+import { refreshOwnSchool, showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { useToast } from "./ToastProvider";
 import {
   uploadDocumentStream,
@@ -26,6 +26,8 @@ import { useIsNavHidden } from "@/lib/useNavHidden";
 import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
 import { UPLOAD_ACCEPT } from "@/lib/uploadLimits";
 import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable, type DroppedFiles } from "@/lib/upload/folderFiles";
+import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
+import { crisisSupportIn } from "@/lib/crisisSupport";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
 import { cappedNoteOf, conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
@@ -119,6 +121,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   const [items, setItems] = React.useState<UploadItem[]>([]);
   const [dragging, setDragging] = React.useState(false);
   const [courseQuery, setCourseQuery] = React.useState("");
+  // The query as typed now, for an add that finishes after more typing.
+  const courseQueryRef = React.useRef(courseQuery);
+  courseQueryRef.current = courseQuery;
   const [courseResults, setCourseResults] = React.useState<OnboardingCourse[]>([]);
   // The (trimmed) query the results answer: "add it as your own course" is
   // offered only once the search for what is in the box has come back empty.
@@ -346,6 +351,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     setAddingCourse(true);
     try {
       const resp = await addCourse(userId, course.id);
+      // A catalog course can give the student a listed school.
+      refreshOwnSchool(userId);
       toast.success(`Added ${course.course_code || course.course_name}`);
       setCourseQuery("");
       setCourseResults([]);
@@ -366,11 +373,20 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   // Focus moves once the add has rendered (focusAfterOwnAdd): the offer that
   // was pressed is gone, and at the inline-add limit so is the search field.
   const [focusAfterOwnAdd, setFocusAfterOwnAdd] = React.useState(0);
+  // docs/safety/crisis-support.md: a typed course name the crisis screen
+  // flagged is not added; its card shows over this dialog (z 200).
+  const crisis = useCrisisSupport({ zIndex: 300 });
   const addOwnCourseInline = async (name: string) => {
     const at = session.current;
     setAddingCourse(true);
     try {
       const resp = await addCustomCourse(userId, { course_code: "", course_name: name });
+      if (crisisSupportIn(resp) || resp.course_id === null) {
+        // Flagged: nothing was saved. The card shows (in this session only),
+        // the search keeps what was typed, and nothing is said to be added.
+        if (session.current === at) crisis.intercept(resp);
+        return;
+      }
       if (session.current !== at) {
         // The modal closed (or reopened) while it ran: the course exists now,
         // so the parent still refreshes, but this session's fields are not touched.
@@ -378,14 +394,18 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
         return;
       }
       toast.success(resp.already_existed ? `${name} is already in your courses` : `Added ${name}`);
-      setCourseQuery("");
-      setCourseResults([]);
-      setCourseResultsFor(null);
       const courseId = resp.course_id;
       setExtraCourses(prev => prev.some(c => c.course_id === courseId)
         ? prev
         : [...prev, { course_id: courseId, course_code: "", course_name: name }]);
-      setFocusAfterOwnAdd(n => n + 1);
+      // The search is cleared only if it still holds what was added: a newer
+      // query typed while the add ran stays, with its results and focus.
+      if (courseQueryRef.current.trim() === name) {
+        setCourseQuery("");
+        setCourseResults([]);
+        setCourseResultsFor(null);
+        setFocusAfterOwnAdd(n => n + 1);
+      }
     } catch (err) {
       if (session.current === at) toast.error(humanizeError(err, "Couldn't add that course. Try again."));
     } finally {
@@ -411,7 +431,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
 
   if (!open || !mounted) return null;
 
-  return createPortal(
+  return (
+    <>
+    {createPortal(
     <div
       onClick={handleClose}
       onKeyDown={onOverlayKeyDown}
@@ -694,6 +716,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       </div>
     </div>,
     document.body,
+    )}
+    {crisis.dialog}
+    </>
   );
 }
 

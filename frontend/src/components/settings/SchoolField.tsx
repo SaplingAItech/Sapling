@@ -43,10 +43,13 @@ export function SchoolField({ userId, editable = true, initial, fromCourses, cla
   // Saves run one after another, so an older one can never finish last.
   const queue = React.useRef<Promise<void>>(Promise.resolve());
   React.useEffect(() => {
-    // A new stored value from the parent (not the echo of our own save).
+    // A new stored value from the parent (not the echo of our own save): an
+    // untouched field shows it; a draft being typed stays (an earlier field's
+    // save confirming late must not wipe it).
     if (initial === saved.current) return;
+    const untouched = valueRef.current === (saved.current ?? "");
     saved.current = initial;
-    setValue(initial ?? "");
+    if (untouched) setValue(initial ?? "");
   }, [initial, setValue]);
 
   /** Sets the field only if it still holds what was submitted (a newer draft wins). */

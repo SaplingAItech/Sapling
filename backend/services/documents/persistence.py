@@ -21,6 +21,7 @@ from db.scope import service_scope
 from services import events_service
 from services.calendar_service import save_assignments_to_db
 from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, canonical_concepts, course_concept_names_all
+from services.custom_courses import fill_code_from_syllabus
 from services.documents_read import decrypt_document_row
 from services.encryption import bind, encrypt_if_present, encrypt_json
 from services.graph_service import apply_graph_update
@@ -497,7 +498,12 @@ def _save_orchestrator_syllabus(*, user_id: str, course_id: str, filename: str,
 
     Drops entries with due_date=None per the no-invent contract.
     Best-effort: any error is logged and swallowed.
+
+    A syllabus filed under a course the student typed fills its code when
+    they left it empty (`custom_courses.fill_code_from_syllabus`).
     """
+    if result.classification.is_syllabus and result.syllabus and result.syllabus.course_title:
+        fill_code_from_syllabus(user_id, course_id, result.syllabus.course_title)
     if not (result.classification.is_syllabus and result.syllabus
             and result.syllabus.assignments):
         return

@@ -1,4 +1,5 @@
 import { fetchJSON } from './client';
+import type { WithCrisisSupport } from '@/lib/crisisSupport';
 
 // First-run course search and the profile submit:
 // backend/routes/onboarding.py.
@@ -50,10 +51,14 @@ export interface OnboardingProfilePayload {
 }
 
 export interface OnboardingProfileResult {
+  /** false only when the crisis screen fired on a typed course: nothing was
+   *  saved, and `crisis_support` (with `reply`) is the card to show. */
   ok: boolean;
   user_id: string;
   /** How many courses the student was enrolled in: catalog and typed alike. */
   courses_linked: number;
+  reply?: string;
+  crisis_support?: WithCrisisSupport["crisis_support"];
 }
 
 /** 409 when the account finished onboarding already; 403 `not_approved` (in

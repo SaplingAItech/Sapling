@@ -67,6 +67,7 @@ import { PRIVACY, TERMS } from "@/lib/legal/documents";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal/versions";
 import { AGE_GATE_MS, ageGateKey, rememberUnder13 } from "@/components/onboarding/age";
 import { ApiError } from "@/lib/api";
+import crisisFixture from "@/test-utils/crisisSupport.json";
 
 const CONNECT = 9; // index of the last screen (of ten)
 const COURSES_SCREEN = 4;
@@ -613,6 +614,27 @@ describe("Onboarding: screens", () => {
     expect(screen.getByTestId("onboarding-course-remove-c1")).toBeTruthy();
   });
 
+  it("a typed course the save's crisis screen flagged: the card, back to the courses, nothing finished", async () => {
+    seedDraft("user_a", {
+      ...AT_CONNECT, school: "other", schoolName: "Tufts",
+      courses: [{ id: "custom:/something", course_code: "", course_name: "Something typed", custom: true }],
+    });
+    submitOnboardingProfile.mockResolvedValueOnce({
+      ok: false, user_id: "user_a", courses_linked: 0, reply: "the card as text", crisis_support: crisisFixture,
+    });
+    render(<Onboarding />);
+    await agreeToLegal();
+    fireEvent.click(await screen.findByText("Finish"));
+    expect(await screen.findByText(crisisFixture.title)).toBeInTheDocument();
+    await waitFor(() => expect(heading().textContent).toBe("What are you taking this term?"));
+    expect(markOnboarded).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(refreshProfile).not.toHaveBeenCalled();
+    // The draft, with the typed course, is kept to be changed.
+    expect(storedDraft()).not.toBeNull();
+    expect(screen.getByTestId("onboarding-courses-picked")).toHaveTextContent("Something typed");
+  });
+
   it("a Boston University student can add a course that isn't listed beside the catalog", async () => {
     seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
@@ -862,7 +884,7 @@ describe("Onboarding: screens", () => {
       await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
       const body = screen.getByTestId("onboarding-legal-body");
       expect(within(body).getByText(TERMS.sections[4].body!)).toBeTruthy();
-      expect(screen.getByTestId("onboarding-legal-updated").textContent).toBe("Last updated: October 22, 2026");
+      expect(screen.getByTestId("onboarding-legal-updated").textContent).toBe("Last updated: December 12, 2026");
 
       const agree = screen.getByTestId("onboarding-agree") as HTMLButtonElement;
       const hint = screen.getByTestId("onboarding-agree-hint");
@@ -1020,7 +1042,7 @@ describe("Onboarding: Finish", () => {
       },
       { signal: expect.any(AbortSignal) },
     );
-    expect(TERMS_VERSION).toBe("2026-10-22");
+    expect(TERMS_VERSION).toBe("2026-12-12");
     expect(PRIVACY_VERSION).toBe("2026-11-16");
     expect(updateSettings).not.toHaveBeenCalled();
     expect(refreshProfile).toHaveBeenCalled();

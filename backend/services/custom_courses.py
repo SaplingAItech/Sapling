@@ -28,8 +28,9 @@ joins and RLS read them.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
-from db.connection import is_unique_violation, like_literal, pg_quote_value, table
+from db.connection import is_unique_violation, like_literal, page_all, pg_quote_value, table
 from db.scope import service_scope
 
 logger = logging.getLogger(__name__)
@@ -114,22 +115,45 @@ def offering_courses(offering_ids) -> dict[str, tuple[str, str | None]]:
     return out
 
 
-def owner_confirmed_course(offering_id: str | None, user_id: str | None) -> str | None:
+class OwnershipUnavailable(RuntimeError):
+    """The ownership read failed: neither "owned" nor "not owned" is known
+    (`owner_confirmed_course(strict=True)`)."""
+
+
+def owner_confirmed_course(
+    offering_id: str | None, user_id: str | None, *, strict: bool = False,
+) -> str | None:
     """The course id of ``offering_id`` when it is a course ``user_id`` typed
     themselves, POSITIVELY confirmed by a read; None otherwise — including
-    when the read fails. The opposite failure direction from
-    :func:`offering_is_owned`: callers use a yes here to OPEN a private-chunk
-    path (spec §13 A172), so an unknown answer must keep it shut."""
+    when the read fails, unless ``strict``: then a failed read raises
+    OwnershipUnavailable, for a caller that must not take "unknown" for
+    either answer (A172 drafting: an unknown is neither the private path nor
+    the shared fallback, and stays retryable). The opposite failure direction
+    from :func:`offering_is_owned`: callers use a yes here to OPEN a
+    private-chunk path (spec §13 A172), so an unknown answer keeps it shut."""
     if not offering_id or not user_id:
         return None
     try:
         found = offering_courses([offering_id]).get(offering_id)
-    except Exception:  # noqa: BLE001 — unknown is "not confirmed"
+    except Exception as exc:  # noqa: BLE001 — unknown is "not confirmed"
         logger.warning("custom courses: owner read failed for offering=%s", offering_id, exc_info=True)
+        if strict:
+            raise OwnershipUnavailable(offering_id) from exc
         return None
     if found and found[1] == user_id:
         return found[0]
     return None
+
+
+def owned_course_ids_of(user_id: str) -> set[str]:
+    """Every course ``user_id`` typed themselves. Read as the service role.
+    Raises on a failed read."""
+    with service_scope():
+        return {
+            r["id"] for r in page_all(
+                table("courses"), "id", filters={"owner_user_id": f"eq.{user_id}"}, order="id",
+            ) if r.get("id")
+        }
 
 
 def owned_course_ids(course_ids) -> set[str]:
@@ -211,10 +235,11 @@ def find_owned_course(user_id: str, code: str, name: str) -> str | None:
     return None
 
 
-def create_owned_course(user_id: str, code: str, name: str) -> str:
+def create_owned_course(user_id: str, code: str, name: str, details: dict | None = None) -> str:
     """Insert one owned course and return its id. The service role writes it:
-    a student's token holds no INSERT on `courses`. Raises on a unique
-    violation (`courses_owner_code_name_key`); see :func:`ensure_owned_course`."""
+    a student's token holds no INSERT on `courses`. ``details``: its credits
+    and description, already validated. Raises on a unique violation
+    (`courses_owner_code_name_key`); see :func:`ensure_owned_course`."""
     course_id = str(uuid.uuid4())
     with service_scope():
         table("courses").insert({
@@ -223,19 +248,22 @@ def create_owned_course(user_id: str, code: str, name: str) -> str:
             "school_id": None,
             "course_code": clean_text(code, COURSE_CODE_MAX),
             "course_name": clean_text(name, COURSE_NAME_MAX),
+            **(details or {}),
         })
     return course_id
 
 
-def ensure_owned_course(user_id: str, code: str, name: str) -> str:
+def ensure_owned_course(user_id: str, code: str, name: str, details: dict | None = None) -> str:
     """The student's owned course with this code + name (any case), created
-    when they hold none. Two requests racing to create it: the loser's insert
-    hits the unique index and it re-reads the winner's row."""
+    when they hold none — with ``details`` (credits, description) only then:
+    an existing course keeps its own (the edit route changes them). Two
+    requests racing to create it: the loser's insert hits the unique index
+    and it re-reads the winner's row."""
     found = find_owned_course(user_id, code, name)
     if found:
         return found
     try:
-        return create_owned_course(user_id, code, name)
+        return create_owned_course(user_id, code, name, details)
     except Exception as exc:
         if not is_unique_violation(exc):
             raise
@@ -257,8 +285,9 @@ def add_custom_course(
     description: str | None = None,
 ) -> dict:
     """``POST /api/graph/{uid}/courses/custom``: the student's owned course
-    with this code + name (made when they hold none; ``credits`` — the GPA
-    weight — and ``description``, when given, set on it), then enrolled exactly as a catalog
+    with this code + name (made when they hold none, with ``credits`` — the
+    GPA weight — and ``description`` when given; an existing one keeps its
+    own), then enrolled exactly as a catalog
     add enrolls (`graph_service.add_course`: the term, the offering, the
     no-retake rule, the course-context refresh). Same answer shape:
     ``{course_id, already_existed, term?}`` or ``{course_id, error}``."""
@@ -266,15 +295,69 @@ def add_custom_course(
     # one only through its callers.
     from services.graph_service import add_course
 
-    course_id = ensure_owned_course(user_id, code, name)
-    extra: dict = {}
+    details: dict = {}
     if credits is not None:
-        extra["credits"] = valid_credits(credits)
+        details["credits"] = valid_credits(credits)
     if clean_description(description):
-        extra["description"] = clean_description(description)
-    if extra:
-        _write_owned(user_id, course_id, extra)
+        details["description"] = clean_description(description)
+    # A course they already hold keeps its details: adding it again changes
+    # nothing (already_existed), and the edit route is how details change.
+    course_id = ensure_owned_course(user_id, code, name, details)
     return add_course(user_id, course_id, color, nickname, term)
+
+
+# ── A syllabus fills an empty code ──────────────────────────────────────────
+
+#: A course code at the start of a syllabus title: capitalised subject
+#: letters (one to three groups, "CAS CS", "MATH"), then a number ("111",
+#: "1010A"). Capitals only, so "Spring 2026" is not a code.
+_TITLE_CODE_RE = re.compile(
+    r"^\s*((?:[A-Z]{2,6}[\s.-]*){1,3}\d{2,4}[A-Z]?)(?=$|[\s:,–—-])"
+)
+
+
+def syllabus_course_code(title: str | None) -> str | None:
+    """The course code a syllabus title opens with ("CS 111: Intro to
+    Programming" → "CS 111"), or None. Code, not a model: nothing is guessed
+    from a title that does not start with one."""
+    m = _TITLE_CODE_RE.match(title or "")
+    if not m:
+        return None
+    code = clean_text(m.group(1).replace(".", " "), COURSE_CODE_MAX)
+    return code or None
+
+
+def fill_code_from_syllabus(user_id: str, course_id: str, course_title: str | None) -> str | None:
+    """A syllabus uploaded to a course the student typed fills its code when
+    they left it EMPTY: never a code they typed, never their name, never a
+    catalog course (or another student's), and never a code that would give
+    them two courses with the same code and name (the unique index; skipped).
+    The write is conditional on the code still being empty. Returns the code
+    written, or None. Never raises (best effort)."""
+    code = syllabus_course_code(course_title)
+    if not code or not user_id or not course_id:
+        return None
+    try:
+        with service_scope():
+            rows = table("courses").select(
+                "id,owner_user_id,course_code,course_name",
+                filters={"id": f"eq.{course_id}"}, limit=1,
+            ) or []
+        if not rows or rows[0].get("owner_user_id") != user_id or rows[0].get("course_code"):
+            return None
+        if find_owned_course(user_id, code, rows[0].get("course_name") or "") not in (None, course_id):
+            return None
+        with service_scope():
+            written = table("courses").update(
+                {"course_code": code},
+                filters={"id": f"eq.{course_id}", "owner_user_id": f"eq.{user_id}",
+                         "course_code": "eq."},
+            ) or []
+    except Exception as exc:  # noqa: BLE001 — best effort; a clash or a blip leaves it empty
+        if not is_unique_violation(exc):
+            logger.warning("custom courses: syllabus code fill failed for %s", course_id, exc_info=True)
+        return None
+    return code if written else None
 
 
 # ── Editing a typed course ──────────────────────────────────────────────────
@@ -302,6 +385,34 @@ def clean_description(value: str | None) -> str | None:
     characters; empty is None."""
     text = str(value or "").strip()[:DESCRIPTION_MAX].strip()
     return text or None
+
+
+def screened_description(text: str | None) -> str | None:
+    """A stored typed-course description as a prompt may carry it: None when
+    it matches a crisis phrase (docs/safety/crisis-support.md). The create
+    and edit routes screen what is typed now (surface `course_description`);
+    this covers text stored before that screen, which must not reach a model
+    as course material either."""
+    from services.crisis_detection import detect
+
+    text = (text or "").strip()
+    if not text or detect(text) is not None:
+        return None
+    return text
+
+
+#: What a prompt calls a typed course whose name matches a crisis phrase.
+NEUTRAL_COURSE_LABEL = "Your course"
+
+
+def screened_label(text: str | None, fallback: str = NEUTRAL_COURSE_LABEL) -> str:
+    """A typed course's code or name as a prompt may carry it: ``fallback``
+    when it matches a crisis phrase (a name stored before the routes screened
+    it), else the text."""
+    from services.crisis_detection import detect
+
+    text = (text or "").strip()
+    return fallback if text and detect(text) is not None else text
 
 
 class OwnedCourseNotFound(LookupError):
@@ -367,11 +478,13 @@ def update_owned_course(user_id: str, course_id: str, changes: dict) -> dict:
         raise OwnedCourseExists(course_id)
     if data:
         try:
-            _write_owned(user_id, course_id, data)
+            written = _write_owned(user_id, course_id, data)
         except Exception as exc:
             if is_unique_violation(exc):  # a racing edit or add took the pair
                 raise OwnedCourseExists(course_id) from exc
             raise
+        if not written:  # gone since the read (an account wipe): nothing saved
+            raise OwnedCourseNotFound(course_id)
         from services.course_context_service import clear_course_context_cache
 
         clear_course_context_cache()

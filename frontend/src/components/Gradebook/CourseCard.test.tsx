@@ -17,6 +17,11 @@ describe("CourseCard", () => {
     expect(screen.getByText("CS101")).toBeInTheDocument();
     cleanup();
     render(<CourseCard course={{ ...base, course_code: "", course_name: "Writing Seminar" }} variant="default" courseColor="#4e873c" />);
-    expect(screen.getAllByText("Writing Seminar")).toHaveLength(2);
+    const both = screen.getAllByText("Writing Seminar");
+    expect(both).toHaveLength(2);
+    // In the header a long name is held to two lines, so the grade keeps its place.
+    expect(both[0].className).toMatch(/(^|\s)line-clamp-2(\s|$)/);
+    expect(both[0].className).toMatch(/(^|\s)min-h-0(\s|$)/);
+
   });
 });

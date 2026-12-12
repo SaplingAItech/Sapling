@@ -172,7 +172,7 @@ AUTH_SCOPES = [
 # layer can read them, including the db/ ops scripts (.importlinter). The
 # frontend keeps the same two values in frontend/src/lib/legal/versions.ts, and
 # tests/test_legal_versions.py fails when they differ: bump both together.
-TERMS_VERSION = "2026-10-22"
+TERMS_VERSION = "2026-12-12"
 PRIVACY_VERSION = "2026-11-16"
 
 

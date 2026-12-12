@@ -229,6 +229,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "a typed course's code/name/credits: courses is SELECT-only for a student's token; owner-scoped",
     ("services/custom_courses.py", "update_owned_course", "service_scope"):
         "reads the course past RLS to answer 404 for anything but the caller's own typed course",
+    ("services/custom_courses.py", "fill_code_from_syllabus", "service_scope"):
+        "a syllabus fills the empty code of the uploader's own typed course (courses is SELECT-only for a student)",
+    ("services/custom_courses.py", "owned_course_ids_of", "service_scope"):
+        "the student's own typed courses, for the opt-out's item retirement (runs as a background task)",
     ("services/custom_courses.py", "offering_courses", "service_scope"):
         "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
     ("services/custom_courses.py", "owned_course_ids", "service_scope"):

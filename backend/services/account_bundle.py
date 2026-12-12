@@ -765,13 +765,32 @@ def _resolve_owned_courses(refs: dict[str, dict], user_id: str) -> dict[str, str
         out[src_id] = ensure_owned_course(
             user_id, ref.get("course_code") or "", ref["course_name"],
         )
-        if ref.get("credits") is not None or ref.get("description"):
-            try:
-                set_owned_details(user_id, out[src_id], credits=valid_credits(ref.get("credits")),
-                                  description=ref.get("description"))
-            except ValueError as exc:
-                raise BundleError(f"owned course {src_id} has invalid credits") from exc
     return out
+
+
+def _owned_course_details(catalog: dict, course_map: dict[str, str]) -> list[tuple[str, int | None, str | None]]:
+    """(target course, credits, description) for each owned course whose
+    bundle entry carries its details — an explicit null included, which
+    clears the target's — validated now (a bad bundle fails before anything
+    is changed) and written only once the copy is past its preflight
+    (`_apply_owned_details`)."""
+    out: list[tuple[str, int | None, str | None]] = []
+    for src_id, ref in sorted(catalog["courses"].items()):
+        if not (isinstance(ref, dict) and ref.get("owned")) or src_id not in course_map:
+            continue
+        if "credits" not in ref and "description" not in ref:
+            continue  # an older bundle: leave the target's details alone
+        try:
+            credits = valid_credits(ref.get("credits"))
+        except ValueError as exc:
+            raise BundleError(f"owned course {src_id} has invalid credits") from exc
+        out.append((course_map[src_id], credits, ref.get("description")))
+    return out
+
+
+def _apply_owned_details(user_id: str, details: list[tuple[str, int | None, str | None]]) -> None:
+    for course_id, credits, description in details:
+        set_owned_details(user_id, course_id, credits=credits, description=description)
 
 
 def _resolve_courses(catalog: dict, user_id: str | None = None) -> dict[str, str]:
@@ -1240,6 +1259,7 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
     catalog = bundle["catalog"]
     tables: dict[str, list] = bundle["tables"]
     course_map = _resolve_courses(catalog, user_id)
+    owned_details = _owned_course_details(catalog, course_map)
     # The target's owned courses this copy fills: the wipe must keep them.
     keep_courses = frozenset(
         course_map[k] for k, r in catalog["courses"].items()
@@ -1263,6 +1283,8 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
     profile = _target_profile(bundle, user_id)
     settings = _target_settings(bundle, user_id)
     _probe_target_schema(prepared, profile, settings, user_update)
+    # Past every preflight: only now change an existing owned course's details.
+    _apply_owned_details(user_id, owned_details)
 
     # ── Point of no return ──
     _wipe(user_id, keep_courses)

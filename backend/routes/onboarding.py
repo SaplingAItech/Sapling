@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from db.connection import like_literal, pg_quote_value, table
 from db.scope import service_scope, service_route
 from models import OnboardingBody
-from services import legal
+from services import crisis_support, legal
 from services.academics import (
     CourseAtAnotherSchool,
     onboarding_term,
@@ -306,6 +306,14 @@ def save_onboarding_profile(
     that treat "already enrolled" as done, settings upsert, acceptances
     inserted once), which is what makes that retry safe.
     """
+    # docs/safety/crisis-support.md: the typed courses' code and name reach
+    # the tutor and the topic checklist, so they are screened first, before
+    # anything is read or saved (as on the typed-course routes).
+    if crisis := crisis_support.screen(
+        request, body.user_id, "course_description",
+        *(t for c in body.custom_courses for t in (c.course_code, c.course_name)),
+    ):
+        return crisis_support.json_body(crisis, ok=False, user_id=body.user_id, courses_linked=0)
     require_self(body.user_id, request)
     user_id = body.user_id
 

@@ -22,7 +22,7 @@ import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
 import { SchoolField } from "../settings/SchoolField";
 import { NO_LISTED_SCHOOL_ERROR, visibilityHelp, visibilityOptions } from "../settings/visibility";
-import { useUnlistedSchool } from "@/lib/useOwnSchoolName";
+import { useListedSchool } from "@/lib/useOwnSchoolName";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { showGettingStartedAgain } from "../dashboard/GettingStarted";
@@ -61,8 +61,9 @@ export function Settings() {
     if (isSettingsTab(wanted)) setTab(wanted);
   }, []);
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
-  // A school Sapling doesn't list: no "Only people at your school".
-  const unlistedSchool = useUnlistedSchool(userId);
+  // "Only people at your school" needs a course from a school Sapling lists
+  // (not a typed name): known to be missing = not offered.
+  const noListedSchool = useListedSchool(userId) === false;
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
   // "saving…" chip stays up until the LAST overlapping save settles (one
@@ -558,7 +559,7 @@ export function Settings() {
               <SettingRow
                 id="settings-visibility-label"
                 label="Profile visibility"
-                help={visibilityHelp(settings.profile_visibility, unlistedSchool)}
+                help={visibilityHelp(settings.profile_visibility, noListedSchool)}
               >
                 <Toggle
                   size="sm"
@@ -566,7 +567,7 @@ export function Settings() {
                   testid="settings-visibility"
                   value={settings.profile_visibility ?? "public"}
                   onChange={(v) => patch({ profile_visibility: v })}
-                  options={visibilityOptions(unlistedSchool, settings.profile_visibility).map(o => ({ value: o, label: sentenceCase(o) }))}
+                  options={visibilityOptions(noListedSchool, settings.profile_visibility).map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
               <GettingStartedSetting />

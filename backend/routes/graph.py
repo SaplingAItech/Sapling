@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional
 from pydantic_ai.exceptions import AgentRunError
 
-from services import abuse_limits, cache, llm_budget
+from services import abuse_limits, cache, crisis_support, llm_budget
 from services.academics import (
     COURSE_NOT_ENROLLED_DETAIL, CourseAtAnotherSchool, require_course_enrollment,
     require_courses_in_account_school,
@@ -93,9 +93,9 @@ class AddCustomCourseBody(BaseModel):
     credits: Optional[int] = None  # 1..12, the GPA weight
     description: Optional[str] = Field(default=None, max_length=DESCRIPTION_MAX)
 
-    @field_validator("credits")
+    @field_validator("credits", mode="before")
     @classmethod
-    def _credits(cls, v: Optional[int]) -> Optional[int]:
+    def _credits(cls, v):  # before parsing: true or "3" is not a credit count
         return valid_credits(v)
 
 
@@ -108,9 +108,9 @@ class UpdateCustomCourseBody(BaseModel):
     credits: Optional[int] = None
     description: Optional[str] = Field(default=None, max_length=DESCRIPTION_MAX)
 
-    @field_validator("credits")
+    @field_validator("credits", mode="before")
     @classmethod
-    def _credits(cls, v: Optional[int]) -> Optional[int]:
+    def _credits(cls, v):  # before parsing: true or "3" is not a credit count
         return valid_credits(v)
 
 
@@ -158,7 +158,13 @@ def create_course(user_id: str, body: AddCourseBody, request: Request):
 def create_custom_course(user_id: str, body: AddCustomCourseBody, request: Request):
     """Add a course the student typed: theirs alone (no classmates, no class
     pool), schoolless, so the one-school rule never refuses it. Answers like
-    POST /courses: ``{course_id, already_existed, term?}``."""
+    POST /courses: ``{course_id, already_existed, term?}``. Its text reaches
+    the tutor and the topic checklist, so it is crisis-screened first."""
+    # docs/safety/crisis-support.md: first, before the abuse limit and any write
+    if crisis := crisis_support.screen(
+        request, user_id, "course_description", body.course_code, body.course_name, body.description,
+    ):
+        return crisis_support.json_body(crisis, course_id=None, already_existed=False)
     require_self(user_id, request)
     enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)
     code = clean_text(body.course_code, COURSE_CODE_MAX)
@@ -178,7 +184,12 @@ def create_custom_course(user_id: str, body: AddCustomCourseBody, request: Reque
 def edit_custom_course(user_id: str, course_id: str, body: UpdateCustomCourseBody, request: Request):
     """Edit a course the student typed (code, name, credits, description). 404 for any
     course that is not theirs to edit; 409 `course_exists` when they already
-    have one with that code and name. The edited course."""
+    have one with that code and name. The edited course. Crisis-screened
+    first, as on create."""
+    if crisis := crisis_support.screen(
+        request, user_id, "course_description", body.course_code, body.course_name, body.description,
+    ):
+        return crisis_support.json_body(crisis, course_id=None)
     require_self(user_id, request)
     enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)
     changes = {k: getattr(body, k) for k in body.model_fields_set}

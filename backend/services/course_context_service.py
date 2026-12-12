@@ -608,7 +608,12 @@ def update_course_context(offering_id: str) -> None:
     The knowledge graph is keyed on the *abstract* course id, so we resolve the
     offering → its abstract course to read graph_nodes.
     """
-    if not offering_id or _is_typed_course_offering(offering_id):
+    if not offering_id:
+        return
+    if _is_typed_course_offering(offering_id):
+        # A class of one: no aggregates, and none left over from a refresh
+        # that ran while the ownership read was failing.
+        _purge_offering_aggregates(offering_id, "a course a student typed")
         return
 
     # ── 1. Get all students enrolled in this offering via enrollments ─────────

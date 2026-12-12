@@ -38,6 +38,7 @@ vi.mock("@/lib/api", () => {
 
 import { DocumentUploadModal } from "./DocumentUploadModal";
 import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
+import crisisFixture from "@/test-utils/crisisSupport.json";
 import { ToastProvider } from "./ToastProvider";
 import {
   uploadDocumentStream,
@@ -677,6 +678,40 @@ describe("DocumentUploadModal: add the typed text as your own course", () => {
     expect(onComplete).toHaveBeenCalledWith([]);
     expect(screen.getByTestId("upload-modal-course-search")).toHaveValue("New query");
     expect(screen.queryByText("Added Ethics")).toBeNull();
+  });
+
+  it("a name the crisis screen flagged shows the card and adds nothing", async () => {
+    const user = userEvent.setup();
+    vi.mocked(addCustomCourse).mockResolvedValueOnce(
+      { reply: "the card as text", crisis_support: crisisFixture, course_id: null, already_existed: false } as never,
+    );
+    const onComplete = vi.fn();
+    render(
+      <ToastProvider>
+        <DocumentUploadModal open userId="u1" courses={[COURSE]} onClose={() => {}} onComplete={onComplete} />
+      </ToastProvider>,
+    );
+    const search = screen.getByTestId("upload-modal-course-search");
+    await user.type(search, "Something typed");
+    await user.click(await screen.findByTestId("upload-modal-course-add-own"));
+    expect(await screen.findByText(crisisFixture.title)).toBeInTheDocument();
+    expect(screen.queryByText(/^Added /)).toBeNull();
+    expect(search).toHaveValue("Something typed");
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("a query typed while the add runs is kept", async () => {
+    const user = userEvent.setup();
+    let finish!: (v: { course_id: string; already_existed: boolean }) => void;
+    vi.mocked(addCustomCourse).mockImplementation(() => new Promise(r => { finish = r; }));
+    renderModal();
+    const search = screen.getByTestId("upload-modal-course-search");
+    await user.type(search, "Ethics");
+    await user.click(await screen.findByTestId("upload-modal-course-add-own"));
+    await user.clear(search);
+    await user.type(search, "Biology");
+    await act(async () => { finish({ course_id: "c-own", already_existed: false }); });
+    expect(search).toHaveValue("Biology");
   });
 
   it("is not offered while the search has a match", async () => {

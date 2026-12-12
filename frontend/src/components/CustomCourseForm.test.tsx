@@ -77,3 +77,37 @@ describe("CustomCourseForm: description", () => {
     await waitFor(() => expect(onAdd).toHaveBeenLastCalledWith("", "Ethics", null, null));
   });
 });
+
+describe("CustomCourseForm: Escape and a pending save", () => {
+  it("Escape in the description closes the form only, never what is around it", () => {
+    const onCancel = vi.fn();
+    const outer = vi.fn();
+    render(
+      <div onKeyDown={outer}>
+        <CustomCourseForm testidPrefix="x" withDescription onAdd={() => true} onCancel={onCancel} />
+      </div>,
+    );
+    const box = screen.getByTestId("x-description");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(outer).toHaveBeenCalledTimes(1); // only the Enter reached it
+  });
+
+  it("with lockWhileBusy the fields are read-only while the save runs", async () => {
+    let finish!: (ok: boolean) => void;
+    render(
+      <CustomCourseForm
+        testidPrefix="l" withCredits withDescription lockWhileBusy clearOnAdd={false}
+        initial={{ code: "", name: "Ethics" }} onAdd={() => new Promise<boolean>(r => { finish = r; })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("l-add"));
+    for (const id of ["l-code", "l-name", "l-credits", "l-description"]) {
+      await waitFor(() => expect(screen.getByTestId(id)).toHaveAttribute("readonly"));
+    }
+    finish(false);
+    await waitFor(() => expect(screen.getByTestId("l-name")).not.toHaveAttribute("readonly"));
+  });
+});

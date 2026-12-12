@@ -116,7 +116,7 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
 
     # School: the school of a catalog enrollment; a course the student typed
     # is schoolless. With none, the school the student typed, if any.
-    school = listed_school(user_id)
+    school = catalog_school = listed_school(user_id)
     if school is None:
         school = (user.get("school_name") or "").strip() or None
 
@@ -135,4 +135,7 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     if is_owner:
         # The owner's own typed school, as Settings edits it (None = none).
         profile["school_name"] = (user.get("school_name") or "").strip() or None
+        # Whether the student is enrolled at a catalog school: what "school"
+        # profile visibility needs (the settings PATCH refuses it otherwise).
+        profile["school_listed"] = catalog_school is not None
     return profile

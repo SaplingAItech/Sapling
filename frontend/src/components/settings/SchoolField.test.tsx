@@ -61,6 +61,19 @@ describe("Settings: School", () => {
     expect(field.value).toBe("Harvard U");
   });
 
+  it("a new stored school from the parent fills an untouched field, never a draft being typed", () => {
+    const ui = (initial: string | null) => (
+      <ToastProvider><SchoolField userId="u1" initial={initial} fromCourses={null} /></ToastProvider>
+    );
+    const { rerender } = render(ui("Tufts"));
+    const field = screen.getByTestId("settings-school-name") as HTMLInputElement;
+    rerender(ui("MIT"));
+    expect(field.value).toBe("MIT");
+    fireEvent.change(field, { target: { value: "Harvard" } });
+    rerender(ui("Yale"));
+    expect(field.value).toBe("Harvard");
+  });
+
   it("an emptied field clears the school (null)", async () => {
     mocked.mockResolvedValue({ updated: true });
     renderField("Tufts");

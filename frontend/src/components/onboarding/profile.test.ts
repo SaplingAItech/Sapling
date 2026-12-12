@@ -13,8 +13,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 import { ApiError } from '@/lib/api';
 import { EMPTY_DRAFT } from './draft';
+import crisisFixture from '@/test-utils/crisisSupport.json';
 import {
-  SAVE_TIMEOUT_MS, SaveTimeoutError, classifySaveError, cleanName, handoffFor, saveProfile,
+  CrisisSaveError, SAVE_TIMEOUT_MS, SaveTimeoutError, classifySaveError, cleanName, handoffFor, saveProfile,
 } from './profile';
 
 describe('cleanName', () => {
@@ -77,6 +78,17 @@ describe('saveProfile', () => {
     });
     await saveProfile({ userId: 'u1', draft: { ...draft, school: 'other', schoolName: 'Tufts', courses: [own], coursesLater: true }, under18: false });
     expect(submitOnboardingProfile.mock.calls[2][0]).toMatchObject({ course_ids: [], custom_courses: [], school_name: 'Tufts' });
+  });
+
+  it('rejects with the answer when the crisis screen fired (ok: false), which classifies as "crisis"', async () => {
+    const answer = { ok: false, user_id: 'u1', courses_linked: 0, reply: 'text', crisis_support: crisisFixture };
+    submitOnboardingProfile.mockResolvedValue(answer);
+    const err = await saveProfile({ userId: 'u1', draft, under18: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CrisisSaveError);
+    expect(classifySaveError(err)).toEqual({ kind: 'crisis', response: answer });
+    // A plain success is not one.
+    submitOnboardingProfile.mockResolvedValue({ ok: true, user_id: 'u1', courses_linked: 1 });
+    await expect(saveProfile({ userId: 'u1', draft, under18: false })).resolves.toBeUndefined();
   });
 
   it(`gives up after ${SAVE_TIMEOUT_MS / 1000} s, and aborts the request`, async () => {

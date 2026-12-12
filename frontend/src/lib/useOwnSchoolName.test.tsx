@@ -6,7 +6,8 @@ vi.mock("@/lib/api", () => ({ fetchPublicProfile: vi.fn() }));
 
 import { fetchPublicProfile } from "@/lib/api";
 import {
-  isUnlistedSchool, rememberOwnSchoolName, resetOwnSchoolNameCache, showCatalog, useOwnSchoolName, useUnlistedSchool,
+  isUnlistedSchool, refreshOwnSchool, rememberOwnSchoolName, resetOwnSchoolNameCache, showCatalog,
+  useListedSchool, useOwnSchoolName, useUnlistedSchool,
 } from "./useOwnSchoolName";
 
 const mocked = vi.mocked(fetchPublicProfile);
@@ -73,13 +74,13 @@ describe("showCatalog", () => {
   });
 });
 
+
 describe("an unlisted school", () => {
-  it("is a typed school no course gives a listed one for", () => {
-    expect(isUnlistedSchool({ typed: "Tufts", shown: "Tufts" })).toBe(true);
-    expect(isUnlistedSchool({ typed: "Tufts", shown: null })).toBe(true);
-    expect(isUnlistedSchool({ typed: "Tufts", shown: "Boston University" })).toBe(false);
-    expect(isUnlistedSchool({ typed: null, shown: "Boston University" })).toBe(false);
-    expect(isUnlistedSchool({ typed: null, shown: null })).toBe(false);
+  it("is a typed school with no course from a listed school", () => {
+    expect(isUnlistedSchool({ typed: "Tufts", listed: false })).toBe(true);
+    expect(isUnlistedSchool({ typed: "Tufts", listed: true })).toBe(false);
+    expect(isUnlistedSchool({ typed: null, listed: true })).toBe(false);
+    expect(isUnlistedSchool({ typed: null, listed: false })).toBe(false);
   });
 
   it("is read off the student's own profile, unknown until then", async () => {
@@ -87,5 +88,36 @@ describe("an unlisted school", () => {
     const { result } = renderHook(() => useUnlistedSchool("u1"));
     expect(result.current).toBeUndefined();
     await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  it("takes the backend's school_listed over comparing names (a typed name equal to a school id)", async () => {
+    mocked.mockResolvedValueOnce({ school: "school-bu", school_name: "school-bu", school_listed: true } as never);
+    const { result } = renderHook(() => useUnlistedSchool("u1"));
+    await waitFor(() => expect(result.current).toBe(false));
+  });
+
+  it("a name saved before the first read keeps a catalog student listed", async () => {
+    let answer!: (v: unknown) => void;
+    mocked.mockImplementationOnce(() => new Promise(r => { answer = r; }) as never);
+    const listed = renderHook(() => useListedSchool("u1"));
+    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
+    act(() => rememberOwnSchoolName("u1", "Boston University"));
+    // Saved, but listed is not guessed from the name.
+    expect(listed.result.current).toBeUndefined();
+    await act(async () => { answer({ school: "school-bu", school_name: "Old", school_listed: true }); await Promise.resolve(); });
+    await waitFor(() => expect(listed.result.current).toBe(true));
+    // The read began before the save: its older name does not win.
+    const name = renderHook(() => useOwnSchoolName("u1"));
+    expect(name.result.current).toBe("Boston University");
+  });
+
+  it("is read again after the student's courses change, and the typed name is kept", async () => {
+    mocked.mockResolvedValueOnce({ school: "school-bu", school_name: "Tufts", school_listed: true } as never);
+    const { result } = renderHook(() => useListedSchool("u1"));
+    await waitFor(() => expect(result.current).toBe(true));
+    mocked.mockResolvedValueOnce({ school: "Tufts", school_name: "Tufts", school_listed: false } as never);
+    act(() => refreshOwnSchool("u1"));
+    await waitFor(() => expect(result.current).toBe(false));
+    expect(mocked).toHaveBeenCalledTimes(2);
   });
 });

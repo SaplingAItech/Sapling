@@ -17,6 +17,7 @@ from pydantic_ai.usage import RunUsage
 
 from agents._resilience import SINGLE_ATTEMPT_SETTING
 from agents._run import run_agent_sync
+from services.custom_courses import screened_description, screened_label
 from agents.topic_checklist import (
     CHECKLIST_LIMITS, PROMPT_VERSION, TopicOutline, checklist_model_names, normalized_name,
     topic_checklist_agent,
@@ -260,7 +261,7 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         # What the student wrote about their own course: a source like their
         # uploads (untrusted data, per the prompt), never labelled catalog.
         add_source("course-description", "The student's own description of this course",
-                   course.get("description"))
+                   screened_description(course.get("description")))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
     catalogs = [] if owned else table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
         "course_id": f"eq.{course['course_code']}", "category": "eq.catalog",
@@ -303,7 +304,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     for edge_id, text in relationships:
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
-        "course": {"code": course["course_code"], "name": course["course_name"],
+        "course": {"code": screened_label(course["course_code"], "") if owned else course["course_code"],
+                   "name": screened_label(course["course_name"]) if owned else course["course_name"],
                    # Only a typed course carries the key (the agent's neutral
                    # wording), so a catalog course's payload and hash are unchanged.
                    **({"owned": True} if owned else {})},

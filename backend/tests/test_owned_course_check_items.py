@@ -75,20 +75,41 @@ def test_someone_elses_typed_course_is_not_the_owned_branch(monkeypatch):
     assert svc._source_kind(_doc(), OWN) is None
 
 
-def test_a_catalog_course_is_never_drafted_from_private_chunks_even_when_the_owner_read_fails(monkeypatch):
+def test_an_unread_owner_opens_neither_path_and_leaves_the_upload_retryable(monkeypatch):
+    """The ownership read fails: no private chunks, no shared fallback — the
+    drafting run ends with the document back at "never drafted", not done."""
+    from services.custom_courses import OwnershipUnavailable
+
     def boom(ids):
         raise RuntimeError("down")
 
     monkeypatch.setattr(cc, "offering_courses", boom)
-    assert cc.owner_confirmed_course("off-1", U) is None  # fails to "not owned"
-    monkeypatch.setattr("services.chunk_visibility.shares_class_context", lambda uid: True)
-    monkeypatch.setattr(svc, "offering_is_owned", lambda off: False)
-    rows = [
-        {"id": "c1", "chunk_index": 0, "chunk_text": None, "visibility": "shared", "doc_id": "doc-1"},
-        {"id": "c2", "chunk_index": 1, "chunk_text": None, "visibility": "private", "doc_id": "doc-1"},
-    ]
-    monkeypatch.setattr(svc, "chunks_for_document", lambda d: [dict(r) for r in rows])
-    assert [c["id"] for c in svc.source_chunks(_doc(), "catalog-course")] == ["c1"]
+    assert cc.owner_confirmed_course("off-1", U) is None  # the lenient read: "not confirmed"
+    shared_path = MagicMock(return_value="shared")
+    monkeypatch.setattr(svc, "decide_visibility", shared_path)
+    monkeypatch.setattr(svc, "chunks_for_document", lambda d: [
+        {"id": "c1", "chunk_index": 0, "chunk_text": None, "visibility": "shared", "doc_id": "doc-1"}])
+    with pytest.raises(OwnershipUnavailable):
+        svc.source_chunks(_doc(), "catalog-course")
+    shared_path.assert_not_called()
+
+    docs = MagicMock()
+    docs.select.return_value = [_doc()]
+    monkeypatch.setattr(svc, "table", lambda name: docs)
+    marks, forgotten = [], []
+    monkeypatch.setattr(svc, "mark_drafting", lambda *a, **k: marks.append(a))
+    monkeypatch.setattr(svc, "forget_drafting", forgotten.append)
+    out = svc.generate_for_document("doc-1", user_id=U, course_id=OWN, concept_names=["A"], flex=True)
+    assert out == svc._NOTHING and marks == [] and forgotten == ["doc-1"]
+
+
+def test_a_finished_run_marks_only_while_the_document_is_still_in_its_course(monkeypatch):
+    writes = []
+    monkeypatch.setattr(svc, "course_offering_ids", lambda c: ["off-1", "off-2"])
+    monkeypatch.setattr(svc, "_write_drafting", lambda d, data, only_if, what: writes.append(only_if))
+    svc.mark_drafting("doc-1", svc.DRAFTING_DONE, course_id=OWN)
+    svc.mark_drafting("doc-1", svc.DRAFTING_DONE)
+    assert writes == [{"offering_id": 'in.("off-1","off-2")'}, {}]
 
 
 def test_an_owned_source_gives_its_private_chunks_only(monkeypatch):
@@ -156,23 +177,35 @@ def test_the_drafting_recheck_asks_for_the_course_being_drafted(monkeypatch):
     assert seen == ["cs101"]
 
 
-def test_an_opt_out_keeps_a_moved_documents_items_only_in_its_own_course(monkeypatch):
-    """A document drafted CS101 items while shared, was then moved into the
+def test_an_opt_out_keeps_items_only_in_the_students_own_typed_courses(monkeypatch):
+    """A document drafted CS101 items while shared, then was moved into the
     student's typed course: the opt-out retires its CS101 items and keeps
-    the typed course's."""
-    monkeypatch.setattr(svc, "page_all", lambda *a, **k: [
-        {"id": "d-own", "offering_id": "off-1"}, {"id": "d-cat", "offering_id": "off-cat"}])
-    monkeypatch.setattr(svc, "offering_courses", lambda ids: {
-        "off-1": (OWN, U), "off-cat": ("cat", None)})
-    retire = MagicMock(return_value=1)
-    monkeypatch.setattr(svc, "retire_items_for_documents", retire)
+    the typed course's — whichever course each document is in now."""
+    monkeypatch.setattr(svc, "page_all", lambda *a, **k: [{"id": "d-own"}, {"id": "d-cat"}])
+    monkeypatch.setattr(svc, "owned_course_ids_of", lambda user: {OWN})
     deletes = []
     items = MagicMock()
     items.delete.side_effect = lambda filters: deletes.append(filters) or [{"id": "x"}]
     monkeypatch.setattr(svc, "table", lambda name: items)
-    assert svc.retire_items_for_uploader(U) == 2
-    retire.assert_called_once_with(["d-cat"])
-    assert deletes == [{"source_document_ids": 'ov.{"d-own"}', "course_id": f"neq.{OWN}", "select": "id"}]
+    assert svc.retire_items_for_uploader(U) == 1
+    assert deletes == [{"source_document_ids": 'ov.{"d-own","d-cat"}', "course_id": f'not.in.("{OWN}")',
+                        "select": "id"}]
+
+
+def test_an_opt_out_whose_typed_courses_are_unread_retires_nothing_and_reports(monkeypatch):
+    monkeypatch.setattr(svc, "page_all", lambda *a, **k: [{"id": "d-own"}])
+
+    def boom(user):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(svc, "owned_course_ids_of", boom)
+    retire = MagicMock()
+    monkeypatch.setattr(svc, "retire_items_for_documents", retire)
+    reported = []
+    monkeypatch.setattr(svc, "_report_failure", lambda *a: reported.append(a))
+    assert svc.retire_items_for_uploader(U) == 0
+    retire.assert_not_called()
+    assert reported and reported[0][-1] == svc._WITHDRAWAL_ERROR
 
 
 def test_the_post_write_retirement_spares_only_the_own_course(monkeypatch):
@@ -190,19 +223,6 @@ def test_the_post_write_retirement_spares_only_the_own_course(monkeypatch):
     assert svc._retire_opted_out(withdrawn, own) == 3
     retire.assert_called_once_with(["d-gone"])
     outside.assert_called_once_with("d-own", OWN)
-
-
-def test_an_unread_owner_answer_retires_everything_on_opt_out(monkeypatch):
-    monkeypatch.setattr(svc, "page_all", lambda *a, **k: [{"id": "d-own", "offering_id": "off-1"}])
-
-    def boom(ids):
-        raise RuntimeError("down")
-
-    monkeypatch.setattr(svc, "offering_courses", boom)
-    retire = MagicMock(return_value=1)
-    monkeypatch.setattr(svc, "retire_items_for_documents", retire)
-    svc.retire_items_for_uploader(U)
-    retire.assert_called_once_with(["d-own"])
 
 
 # ── staff never see a typed course's items ─────────────────────────────────
@@ -328,10 +348,15 @@ def _move(monkeypatch, partitions: dict, before: dict, new_offering, *, withdraw
         docs.writes.append(("service", dict(data)))
         return [{"id": doc, **data}]
 
+    async def requeue(doc, user):
+        calls.append("requeue")
+
     monkeypatch.setattr(library, "_write_move", write_move)
+    monkeypatch.setattr(library, "requeue_document", requeue)
+    monkeypatch.setattr(library, "_late_withdraw", lambda doc, user, part: calls.append(f"withdraw:{part}"))
     monkeypatch.setattr(library, "schedule_document_index", lambda doc, user: calls.append("index"))
     monkeypatch.setattr(library, "withdraw_moved_document_chunks",
-                        withdraw or (lambda doc, user: calls.append("withdraw") or {}))
+                        withdraw or (lambda doc, user, part: calls.append(f"withdraw:{part}") or {}))
     asyncio.run(library.update_document_row("doc-1", U, {"offering_id": new_offering, "folder_id": None}))
     return calls, docs.writes
 
@@ -340,7 +365,9 @@ def test_moving_into_a_typed_course_withdraws_then_moves_and_reindexes_in_one_wr
     calls, writes = _move(
         monkeypatch, {"off-cat": ("CAS CS 111", False), "off-own": (f"custom:{OWN}", True)},
         {"offering_id": "off-cat", "index_error": None}, "off-own")
-    assert calls == ["withdraw", "write", "index"]
+    # queued for indexing first (recoverable), the old partition only,
+    # before AND after the move is written
+    assert calls == ["requeue", "withdraw:CAS CS 111", "write", "withdraw:CAS CS 111", "index"]
     [(who, data)] = writes
     assert who == "service" and data["offering_id"] == "off-own"
     assert data["index_status"] == "pending" and data["index_error"] is None
@@ -357,14 +384,14 @@ def test_a_move_within_one_partition_keeps_the_chunks(monkeypatch):
 def test_filing_a_no_course_document_makes_it_indexable(monkeypatch):
     calls, writes = _move(monkeypatch, {"off-1": ("CAS CS 111", False)},
                           {"offering_id": None, "index_error": "no_course"}, "off-1")
-    assert calls == ["withdraw", "write", "index"]
+    assert calls == ["requeue", "write", "index"]  # nothing was indexed: nothing to withdraw
     assert writes[0][1]["index_status"] == "pending"
 
 
 def test_a_failed_withdrawal_writes_nothing_and_answers_unavailable(monkeypatch):
     from services.documents.errors import MoveUnavailable
 
-    def boom(doc, user):
+    def boom(doc, user, part):
         raise RuntimeError("pg down")
 
     with pytest.raises(MoveUnavailable):
@@ -454,8 +481,8 @@ def test_a_moved_document_leaves_a_classmates_shared_chunk_and_stops_holding_it(
 
     db = _Chunks({
         "course_chunks": [
-            {"id": "mine", "visibility": "shared", "category": "notes", "doc_id": "doc-1"},
-            {"id": "both", "visibility": "shared", "category": "notes", "doc_id": "doc-1"},
+            {"id": "mine", "visibility": "shared", "category": "notes", "doc_id": "doc-1", "course_id": "P"},
+            {"id": "both", "visibility": "shared", "category": "notes", "doc_id": "doc-1", "course_id": "P"},
         ],
         "course_chunk_sources": [
             {"chunk_id": "mine", "doc_id": "doc-1"},
@@ -492,3 +519,91 @@ def test_a_failing_moved_withdrawal_raises(monkeypatch):
     monkeypatch.setattr(cv, "table", db)
     with pytest.raises(RuntimeError):
         cv.withdraw_moved_document_chunks("doc-1", U)
+
+
+def test_a_retried_withdrawal_still_rejudges_what_the_first_try_left(monkeypatch):
+    """The first try removed the mover's contributor row, then failed before
+    re-judging. The retry has no contributor of its own to remove, and must
+    still make private a chunk whose only contributor left has opted out."""
+    from services import chunk_visibility as cv
+
+    db = _Chunks({
+        "course_chunks": [{"id": "c", "visibility": "shared", "category": "notes", "doc_id": None,
+                           "course_id": "CAS CS 111"}],
+        "course_chunk_sources": [{"chunk_id": "c", "doc_id": "doc-1"}, {"chunk_id": "c", "doc_id": "doc-2"}],
+        "course_chunk_contributors": [{"chunk_id": "c", "user_id": "u2"}],  # U's row already gone
+        "documents": [{"id": "doc-1", "user_id": U, "deleted_at": None},
+                      {"id": "doc-2", "user_id": "u2", "deleted_at": None}],
+        "user_settings": [{"user_id": "u2", "share_class_context": False}],
+    })
+    monkeypatch.setattr(cv, "table", db)
+    out = cv.withdraw_moved_document_chunks("doc-1", U, "CAS CS 111")
+    assert out["to_private"] == 1
+    assert db.rows["course_chunks"][0]["visibility"] == "private"
+
+
+def test_a_moved_withdrawal_touches_only_the_partition_being_left(monkeypatch):
+    from services import chunk_visibility as cv
+
+    db = _Chunks({
+        "course_chunks": [
+            {"id": "old", "visibility": "shared", "category": "notes", "doc_id": "doc-1", "course_id": "CAS CS 111"},
+            {"id": "new", "visibility": "private", "category": "notes", "doc_id": "doc-1",
+             "course_id": f"custom:{OWN}"},
+        ],
+        "course_chunk_sources": [{"chunk_id": "old", "doc_id": "doc-1"}, {"chunk_id": "new", "doc_id": "doc-1"}],
+        "course_chunk_contributors": [{"chunk_id": "old", "user_id": U}],
+        "documents": [{"id": "doc-1", "user_id": U, "deleted_at": None}],
+        "user_settings": [],
+    })
+    monkeypatch.setattr(cv, "table", db)
+    cv.withdraw_moved_document_chunks("doc-1", U, "CAS CS 111")
+    assert [r["id"] for r in db.rows["course_chunks"]] == ["new"]
+    assert db.rows["course_chunk_sources"] == [{"chunk_id": "new", "doc_id": "doc-1"}]
+
+
+def test_an_index_attempt_overtaken_by_a_move_withdraws_what_it_wrote_to_the_old_course(monkeypatch):
+    from services import document_indexing as di
+
+    rows = MagicMock()
+    rows.select.return_value = [{"deleted_at": None, "offering_id": "off-own"}]
+    monkeypatch.setattr(di, "table", lambda name: rows)
+    assert di._deleted_since_load("doc-1", "off-cat") == di.MOVED
+    assert di._deleted_since_load("doc-1", "off-own") is False
+    seen = []
+    parts = {"off-cat": ("CAS CS 111", False), "off-cat-spring": ("CAS CS 111", False),
+             "off-own": (f"custom:{OWN}", True)}
+    monkeypatch.setattr(di, "_course_partition", lambda off: parts.get(off, (None, False)))
+    monkeypatch.setattr(di, "withdraw_moved_document_chunks", lambda d, u, p: seen.append((d, u, p)))
+    monkeypatch.setattr(di, "_current_offering", lambda d: "off-own")
+    di._withdraw_moved("doc-1", U, "off-cat")
+    assert seen == [("doc-1", U, "CAS CS 111")]
+
+
+def test_a_same_partition_move_never_withdraws_the_chunks_it_just_wrote(monkeypatch):
+    """Another term of the same course (or a course sharing the code): the
+    chunks the attempt wrote ARE the document's current partition."""
+    from services import document_indexing as di
+
+    seen = []
+    monkeypatch.setattr(di, "_course_partition", lambda off: ("CAS CS 111", False))
+    monkeypatch.setattr(di, "_current_offering", lambda d: "off-cat-spring")
+    monkeypatch.setattr(di, "withdraw_moved_document_chunks", lambda *a: seen.append(a))
+    di._withdraw_moved("doc-1", U, "off-cat-fall")
+    assert seen == []
+
+
+def test_a_late_withdrawal_skips_a_document_moved_back(monkeypatch):
+    from services.documents import library
+
+    rows = MagicMock()
+    seen = []
+    monkeypatch.setattr(library, "table", lambda name: rows)
+    monkeypatch.setattr(library, "withdraw_moved_document_chunks", lambda *a: seen.append(a))
+    monkeypatch.setattr(library, "partition_for_offering",
+                        lambda off: {"off-a": ("CAS CS 111", False)}.get(off, ("custom:x", True)))
+    rows.select.return_value = [{"offering_id": "off-a"}]  # A→B→A: back in A
+    library._late_withdraw("doc-1", U, "CAS CS 111")
+    rows.select.return_value = [{"offering_id": "off-b"}]
+    library._late_withdraw("doc-1", U, "CAS CS 111")
+    assert seen == [("doc-1", U, "CAS CS 111")]

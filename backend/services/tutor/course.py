@@ -14,7 +14,9 @@ from typing import NamedTuple
 
 
 from db.connection import table
-from services.custom_courses import PARTITION_COLUMNS, chunk_partition, is_custom_partition
+from services.custom_courses import (
+    PARTITION_COLUMNS, chunk_partition, is_custom_partition, screened_description, screened_label,
+)
 from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
@@ -174,9 +176,14 @@ def _get_course_info(course_id: str) -> dict:
                 "course_name": rows[0].get("course_name", ""),
                 "partition": chunk_partition(rows[0]),
             }
-            own = (rows[0].get("description") or "").strip()
-            if rows[0].get("owner_user_id") and own:
-                info["own_description"] = own
+            if rows[0].get("owner_user_id"):
+                # A typed course's own words go to prompts screened: a code
+                # or name stored before the routes screened them never does.
+                info["course_code"] = screened_label(info["course_code"], "")
+                info["course_name"] = screened_label(info["course_name"])
+                own = screened_description(rows[0].get("description"))
+                if own:
+                    info["own_description"] = own
             return info
     except Exception as e:
         logger.warning("Failed to load course info for course_id=%r: %s", course_id, e)

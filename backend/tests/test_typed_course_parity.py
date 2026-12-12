@@ -33,6 +33,7 @@ class _Courses:
     def __init__(self, rows, *, update_error=None):
         self.rows = [dict(r) for r in rows]
         self.updates: list[tuple[dict, dict]] = []
+        self.inserts: list[dict] = []
         self.update_error = update_error
 
     def __call__(self, name):
@@ -57,8 +58,14 @@ class _Courses:
             db.updates.append((dict(data), dict(filters)))
             return [{}]
 
+        def insert(data):
+            db.inserts.append(dict(data))
+            db.rows.append(dict(data))
+            return [data]
+
         t.select.side_effect = select
         t.update.side_effect = update
+        t.insert.side_effect = insert
         return t
 
 
@@ -127,17 +134,32 @@ def test_the_route_maps_404_and_409_and_validates_credits():
         edit.assert_called_once_with(U, OWN, {"credits": None})
 
 
-def test_adding_a_typed_course_with_credits_sets_them():
-    add = MagicMock(return_value={"course_id": OWN, "already_existed": False})
+def test_adding_a_typed_course_sets_its_details_only_when_it_is_new():
+    add = MagicMock(return_value={"course_id": "x", "already_existed": False})
     db = _Courses(ROWS)
     with patch.object(cc, "table", db), patch("services.graph_service.add_course", add):
-        cc.add_custom_course(U, "CHEM 101", "Chem", credits=3, description=" Fridays ")
-    assert db.updates == [({"credits": 3, "description": "Fridays"},
-                           {"id": f"eq.{OWN}", "owner_user_id": f"eq.{U}"})]
+        cc.add_custom_course(U, "BIO 1", "Bio", credits=3, description=" Fridays ")
+        [call] = db.inserts
+        assert call["credits"] == 3 and call["description"] == "Fridays"
+        # the same code and name again: the course they hold keeps its details
+        cc.add_custom_course(U, "chem 101", "CHEM", credits=4, description="New words")
+    assert len(db.inserts) == 1 and db.updates == []
     with patch("routes.graph.enforce_abuse_limit"), patch("routes.graph.add_custom_course") as route_add:
-        assert client.post(f"/api/graph/{U}/courses/custom",
-                           json={"course_name": "Chem", "credits": 13}).status_code == 422
+        for bad in (13, True, "3", 2.5):
+            assert client.post(f"/api/graph/{U}/courses/custom",
+                               json={"course_name": "Chem", "credits": bad}).status_code == 422, bad
         route_add.assert_not_called()
+
+
+def test_an_edit_of_a_course_gone_since_the_read_is_not_found():
+    class _Gone(_Courses):
+        def __call__(self, name):
+            t = super().__call__(name)
+            t.update.side_effect = lambda data, filters: []
+            return t
+
+    with patch.object(cc, "table", _Gone(ROWS)), pytest.raises(cc.OwnedCourseNotFound):
+        cc.update_owned_course(U, OWN, {"course_name": "Chemistry"})
 
 
 def test_the_enrolled_list_carries_credits_for_every_course():
@@ -163,10 +185,16 @@ def test_a_typed_course_has_no_class_aggregates(monkeypatch):
     from services import course_context_service as ccs
 
     monkeypatch.setattr(cc, "offering_courses", lambda ids: {"o1": (OWN, U)})
-    t = MagicMock()
-    monkeypatch.setattr(ccs, "table", t)
+    names = []
+
+    def table(name):
+        names.append(name)
+        return MagicMock()
+
+    monkeypatch.setattr(ccs, "table", table)
     ccs.update_course_context("o1")
-    t.assert_not_called()
+    # nothing is aggregated; what an earlier refresh left is purged
+    assert names == ["offering_concept_stats", "offering_summary"]
 
 
 def test_a_catalog_course_still_gets_its_aggregates(monkeypatch):
@@ -203,21 +231,48 @@ def test_a_codeless_catalog_course_is_one_partition_for_the_indexer_and_the_read
     assert indexed == read == tutor == quiz == "cat-x"
 
 
-def test_the_account_copy_carries_a_typed_courses_credits(monkeypatch):
+def test_the_account_copy_carries_a_typed_courses_details_after_its_preflight(monkeypatch):
     from services import account_bundle
 
-    monkeypatch.setattr(account_bundle, "ensure_owned_course", lambda u, code, name: "dst-own")
+    catalog = {"courses": {
+        "src": {"course_code": "", "course_name": "Pottery", "owned": True, "credits": 3,
+                "description": "Wheel work."},
+        "nulls": {"course_code": "", "course_name": "Weaving", "owned": True,
+                  "credits": None, "description": None},
+        "old": {"course_code": "", "course_name": "Knitting", "owned": True},  # an older bundle
+        "cat": {"course_code": "CS 111"},
+    }}
+    course_map = {"src": "d1", "nulls": "d2", "old": "d3", "cat": "c1"}
+    details = account_bundle._owned_course_details(catalog, course_map)
+    assert details == [("d2", None, None), ("d1", 3, "Wheel work.")]
     seen = []
     monkeypatch.setattr(account_bundle, "set_owned_details",
                         lambda u, c, credits, description: seen.append((c, credits, description)))
-    out = account_bundle._resolve_owned_courses(
-        {"src": {"course_code": "", "course_name": "Pottery", "owned": True, "credits": 3,
-                 "description": "Wheel work."},
-         "src2": {"course_code": "", "course_name": "Weaving", "owned": True}}, U)
-    assert out == {"src": "dst-own", "src2": "dst-own"} and seen == [("dst-own", 3, "Wheel work.")]
+    account_bundle._apply_owned_details(U, details)
+    assert seen == details
     with pytest.raises(account_bundle.BundleError):
-        account_bundle._resolve_owned_courses(
-            {"bad": {"course_code": "", "course_name": "X", "owned": True, "credits": 40}}, U)
+        account_bundle._owned_course_details(
+            {"courses": {"bad": {"owned": True, "credits": 40}}}, {"bad": "d"})
+
+
+def test_details_are_not_written_when_the_copy_is_refused(monkeypatch):
+    from services import account_bundle
+
+    applied = []
+    monkeypatch.setattr(account_bundle, "_apply_owned_details", lambda u, d: applied.append(d))
+    monkeypatch.setattr(account_bundle, "_validate", lambda u, b: None)
+    monkeypatch.setattr(account_bundle, "_user_row", lambda u: {})
+    monkeypatch.setattr(account_bundle, "_resolve_courses", lambda c, u: {"src": "d1"})
+
+    def refuse(*a, **k):
+        raise account_bundle.BundleError("catalog course missing")
+
+    monkeypatch.setattr(account_bundle, "_check_enrollment_collisions", refuse)
+    bundle = {"catalog": {"courses": {"src": {"owned": True, "credits": 3}}, "offerings": {}},
+              "tables": {}}
+    with pytest.raises(account_bundle.BundleError):
+        account_bundle.import_account(U, bundle)
+    assert applied == []
 
 
 # ── a typed course's own description, where catalog text goes ──────────────
@@ -318,3 +373,130 @@ def test_school_visibility_is_refused_without_a_listed_school():
          patch_profile_table(side_effect=table), patch("routes.profile.listed_school", return_value=None):
         assert client.patch(f"/api/profile/{U}/settings",
                             json={"profile_visibility": "private"}).status_code == 200
+
+
+# ── crisis text in a stored description never reaches a model ─────────────
+
+
+def test_a_stored_description_with_crisis_text_is_left_out_of_prompts():
+    from services.tutor import course as tutor_course
+
+    assert cc.screened_description("  Labs on Fridays. ") == "Labs on Fridays."
+    assert cc.screened_description("honestly I want to kill myself tonight") is None
+    assert cc.screened_description("") is None
+    rows = MagicMock()
+    rows.select.return_value = [{"id": OWN, "course_code": "", "course_name": "Mine", "owner_user_id": U,
+                                 "description": "honestly I want to kill myself tonight"}]
+    with patch.object(tutor_course, "table", return_value=rows):
+        assert "own_description" not in tutor_course._get_course_info(OWN)
+
+
+# ── a syllabus fills an empty code, and nothing else ───────────────────────
+
+
+@pytest.mark.parametrize("title,code", [
+    ("CS 111: Intro to Programming", "CS 111"), ("CAS CS 111 Intro", "CAS CS 111"),
+    ("MATH 1010A - Calculus", "MATH 1010A"), ("PHYS 211—Mechanics", "PHYS 211"),
+    ("Introduction to Chemistry", None), ("Spring 2026 syllabus", None), ("Chem101 Lab", None), (None, None),
+])
+def test_a_syllabus_title_names_a_code_only_when_it_opens_with_one(title, code):
+    assert cc.syllabus_course_code(title) == code
+
+
+SYL = [
+    {"id": "empty", "owner_user_id": U, "course_code": "", "course_name": "Programming"},
+    {"id": "typed", "owner_user_id": U, "course_code": "MY 1", "course_name": "Mine"},
+    {"id": "clash-src", "owner_user_id": U, "course_code": "", "course_name": "Chem"},
+    {"id": "clash", "owner_user_id": U, "course_code": "CS 111", "course_name": "Chem"},
+    {"id": "cat", "owner_user_id": None, "course_code": "", "course_name": "Seminar"},
+    {"id": "theirs", "owner_user_id": "u2", "course_code": "", "course_name": "Theirs"},
+]
+
+
+def test_a_syllabus_fills_only_an_empty_code_of_the_students_own_course():
+    db = _Courses(SYL)
+    with patch.object(cc, "table", db):
+        assert cc.fill_code_from_syllabus(U, "empty", "CS 111: Intro to Programming") == "CS 111"
+        assert db.updates == [({"course_code": "CS 111"},
+                               {"id": "eq.empty", "owner_user_id": f"eq.{U}", "course_code": "eq."})]
+        for course in ("typed", "cat", "theirs"):  # typed code, catalog, another student's
+            assert cc.fill_code_from_syllabus(U, course, "CS 111: Intro") is None
+        assert cc.fill_code_from_syllabus(U, "clash-src", "CS 111 Chemistry") is None  # would clash
+        assert cc.fill_code_from_syllabus(U, "empty", "Introduction to Programming") is None
+    assert len(db.updates) == 1
+
+
+def test_a_racing_clash_on_the_unique_index_is_skipped():
+    db = _Courses(SYL, update_error=_pg_error(409, "23505"))
+    with patch.object(cc, "table", db):
+        assert cc.fill_code_from_syllabus(U, "empty", "CS 111: Intro") is None
+
+
+def test_the_syllabus_save_asks_to_fill_the_code():
+    from types import SimpleNamespace
+
+    from services.documents import persistence
+
+    result = SimpleNamespace(
+        classification=SimpleNamespace(is_syllabus=True),
+        syllabus=SimpleNamespace(course_title="CS 111: Intro", assignments=[]),
+    )
+    with patch.object(persistence, "fill_code_from_syllabus") as fill:
+        persistence._save_orchestrator_syllabus(user_id=U, course_id=OWN, filename="s.pdf", result=result)
+    fill.assert_called_once_with(U, OWN, "CS 111: Intro")
+
+
+def test_the_owners_profile_says_whether_their_school_is_listed():
+    from services.profile import public
+
+    def profile(viewer, school):
+        user = {"id": U, "school_name": "Springfield CC"}
+        with patch.object(public, "listed_school", return_value=school), \
+             patch.object(public, "_public_user_or_404", return_value=user), \
+             patch.object(public, "_read_settings", return_value={"profile_visibility": "public"}), \
+             patch.object(public, "_get_user_roles", return_value=[]), \
+             patch.object(public, "_get_equipped_cosmetics", return_value={}), \
+             patch.object(public, "_get_featured_achievements", return_value=[]), \
+             patch.object(public, "_get_user_stats", return_value={}):
+            return public.public_profile(U, viewer)
+
+    assert profile(U, None)["school_listed"] is False
+    assert profile(U, "bu")["school_listed"] is True
+    assert "school_listed" not in profile("user_other", "bu")
+
+
+def test_a_crisis_phrase_in_a_stored_typed_name_never_reaches_a_prompt():
+    from services.tutor import course as tutor_course
+
+    crisis = "honestly I want to kill myself tonight"
+    assert cc.screened_label(crisis) == cc.NEUTRAL_COURSE_LABEL
+    assert cc.screened_label("Chem 101") == "Chem 101"
+    rows = MagicMock()
+    rows.select.return_value = [{"id": OWN, "course_code": crisis, "course_name": crisis,
+                                 "owner_user_id": U, "description": None}]
+    with patch.object(tutor_course, "table", return_value=rows):
+        info = tutor_course._get_course_info(OWN)
+    assert info["course_code"] == "" and info["course_name"] == cc.NEUTRAL_COURSE_LABEL
+    rows.select.return_value = [{"id": "cat", "course_code": "CS 1", "course_name": "Intro",
+                                 "owner_user_id": None, "description": None}]
+    with patch.object(tutor_course, "table", return_value=rows):
+        assert tutor_course._get_course_info("cat")["course_name"] == "Intro"
+
+
+def test_onboarding_screens_typed_courses_before_saving_anything(monkeypatch):
+    from services import crisis_support
+    from tests.test_onboarding_routes import VALID_PAYLOAD
+
+    monkeypatch.setenv("SAPLING_FLAG_CRISIS_SUPPORT", "on")
+    tables = MagicMock()
+    with patch("routes.onboarding.table", tables), \
+         patch("services.crisis_support._resolve", wraps=crisis_support._resolve) as resolve, \
+         patch("services.crisis_support.events_service.log_event"):
+        res = client.post("/api/onboarding/profile", json={
+            **VALID_PAYLOAD, "custom_courses": [{"course_name": "honestly I want to kill myself tonight"}]})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is False and body["courses_linked"] == 0 and body["user_id"] == VALID_PAYLOAD["user_id"]
+    assert "crisis_support" in body and body["reply"]
+    tables.assert_not_called()  # nothing read or saved
+    assert resolve.call_args.args[1] == "course_description"

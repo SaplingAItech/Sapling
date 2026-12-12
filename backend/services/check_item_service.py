@@ -191,7 +191,12 @@ from services.chunk_visibility import (
     COURSE_MATERIAL, PRIVATE, SHARED, _share_flags, decide_visibility,
 )
 from services.custom_courses import (
-    offering_courses, offering_is_owned, owned_course_ids, owner_confirmed_course,
+    OwnershipUnavailable,
+    offering_courses,
+    offering_is_owned,
+    owned_course_ids,
+    owned_course_ids_of,
+    owner_confirmed_course,
 )
 from services.chunker import chunk_document
 from services.encryption import (
@@ -1863,7 +1868,11 @@ def _source_kind(row: dict, course_id: str | None = None) -> str | None:
         row.get("share_block_reason"),
         decrypt_if_present(row.get("extracted_text"), bind=bind("documents", "extracted_text", row)),
     )
-    if course_id and owner_confirmed_course(row.get("offering_id"), row.get("user_id")) == course_id:
+    # strict: an unreadable owner raises OwnershipUnavailable — neither the
+    # private path nor the shared fallback; the run leaves it retryable.
+    if course_id and owner_confirmed_course(
+        row.get("offering_id"), row.get("user_id"), strict=True,
+    ) == course_id:
         return None if screen.blocked else SOURCE_OWNED
     shared = decide_visibility(
         row["user_id"],
@@ -2131,6 +2140,27 @@ def _retire_outside_course(document_id: str, course_id: str) -> int:
     return len(rows or [])
 
 
+def _retire_outside_courses(document_ids: list[str], keep: set[str]) -> int:
+    """DELETE the items citing any of ``document_ids`` except those in a
+    course of ``keep``; how many went."""
+    if not keep:
+        return retire_items_for_documents(document_ids)
+    kept = "not.in.(" + ",".join(pg_quote_value(c) for c in sorted(keep)) + ")"
+    retired = 0
+    for start in range(0, len(document_ids), _DOC_ID_BATCH):
+        batch = document_ids[start : start + _DOC_ID_BATCH]
+        rows = table(_TABLE).delete(
+            filters={
+                "source_document_ids": "ov.{" + ",".join(pg_quote_value(d) for d in batch) + "}",
+                "course_id": kept,
+                "select": "id",
+            }
+        )
+        retired += len(rows or [])
+    logger.info("check items retired outside the student's own courses: %d", retired)
+    return retired
+
+
 def _retire_opted_out(document_ids: Iterable[str], own: dict[str, str]) -> int:
     """A23's opt-out retirement with A172's exception: a document in its
     uploader's own typed course (``own``: {id: that course}) keeps its items
@@ -2148,9 +2178,11 @@ def _retire_opted_out(document_ids: Iterable[str], own: dict[str, str]) -> int:
 def retire_items_for_uploader(user_id: str) -> int:
     """Retire every item drafted from any document `user_id` uploaded (soft-
     deleted ones included) — the share_class_context opt-out (A23) — except
-    the items of a document in a course the student typed themselves, in THAT
-    course (A172: never shared there; only deletion withdraws them). Its items
-    in any other course go like any other.
+    the items in the courses the student typed themselves (A172: never shared;
+    only deletion withdraws them). Items in any other course go, whichever
+    course the document is in now. If the student's typed courses cannot be
+    read, nothing is retired and the failure is reported (below): "none" would
+    take their private items too.
 
     Raises nothing. It runs as a post-response BackgroundTask, where an
     exception would vanish after the 200: the student would see the opt-out
@@ -2159,19 +2191,19 @@ def retire_items_for_uploader(user_id: str) -> int:
     the way chunk_visibility.resync_user_chunk_visibility reports its own; the
     call is idempotent, so an operator can re-run it. Returns 0 then."""
     try:
-        docs: dict[str, tuple[str | None, str | None]] = {
-            r["id"]: (user_id, r.get("offering_id"))
+        docs = [
+            r["id"]
             for r in page_all(
-                table("documents"), "id,offering_id", filters={"user_id": f"eq.{user_id}"}, order="id"
+                table("documents"), "id", filters={"user_id": f"eq.{user_id}"}, order="id"
             )
             if r.get("id")
-        }
-        try:
-            own = _own_courses(docs)
-        except Exception:  # noqa: BLE001 — unread: retire everything (the shared-pool side)
-            logger.warning("check items: owned-course read failed; opt-out retires every item", exc_info=True)
-            own = {}
-        return _retire_opted_out(list(docs), own)
+        ]
+        # The student's own typed courses, whatever course a document is in
+        # now (a document drafted shared items before it was moved into one
+        # keeps none of those). Unread: raises, reported below, retired
+        # nothing — never "no typed courses", which would retire their
+        # private items too.
+        return _retire_outside_courses(docs, owned_course_ids_of(user_id))
     except Exception:
         logger.error(
             "check items: opt-out withdrawal FAILED for user %s — items drafted from "
@@ -3963,10 +3995,18 @@ def generate_for_document(
             concept_names=concept_names,
             flex=flex,
         )
+    except OwnershipUnavailable:
+        # A172: whether the document is in its uploader's own typed course
+        # could not be read. Never `done` (no later open would draft it), and
+        # no shared fallback: back to "never drafted", so the next course
+        # open claims it again.
+        logger.warning("check items: ownership unread for document %s; left undrafted", document_id)
+        forget_drafting(document_id)
+        return _NOTHING
     except BaseException:
-        mark_drafting(document_id, DRAFTING_FAILED)
+        mark_drafting(document_id, DRAFTING_FAILED, course_id=course_id)
         raise
-    mark_drafting(document_id, drafting_status_for(outcome))
+    mark_drafting(document_id, drafting_status_for(outcome), course_id=course_id)
     return outcome
 
 
@@ -4070,15 +4110,24 @@ def _stamp(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def mark_drafting(document_id: str, status: str) -> None:
+def mark_drafting(document_id: str, status: str, *, course_id: str | None = None) -> None:
     """Record `status` (one of DRAFTING_STATUSES) on the document's row, now.
-    Never raises on a failed write (bookkeeping, see above)."""
+    ``course_id``: the course the run drafted for — the write lands only
+    while the document is still filed under one of its offerings, so a run
+    that finishes after the document moved (which reset its mark for the new
+    course) leaves that reset alone. Never raises on a failed write
+    (bookkeeping, see above)."""
     if status not in DRAFTING_STATUSES:
         raise ValueError(f"not a drafting status: {status!r}")
+    only_if: dict = {}
+    if course_id:
+        offerings = course_offering_ids(course_id)  # never raises; None: unknown
+        if offerings:
+            only_if["offering_id"] = "in.(" + ",".join(pg_quote_value(o) for o in offerings) + ")"
     _write_drafting(
         document_id,
         {"check_items_status": status, "check_items_at": _stamp(_utcnow())},
-        {},
+        only_if,
         repr(status),
     )
 

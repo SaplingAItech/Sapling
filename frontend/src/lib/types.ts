@@ -304,6 +304,9 @@ export interface UserProfile {
    * at a school Sapling knows. Only on the student's own profile; also what
    * PATCH /api/profile/{id} takes to change it (null or "" clears it). */
   school_name?: string | null;
+  /** Own profile only: whether one of the student's courses is from a school
+   *  Sapling lists (`school` may be a typed name). Not sent by every backend yet. */
+  school_listed?: boolean;
   roles: UserRole[];
   featured_achievements: UserAchievement[];
   equipped_cosmetics: EquippedCosmetics;

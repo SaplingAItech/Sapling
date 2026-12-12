@@ -331,7 +331,7 @@ def _batched_rows(name: str, columns: str, key: str, ids: list[str], order: str)
 
 
 @runs_as_service  # #115: rewrites shared course_chunks + both ledgers
-def withdraw_moved_document_chunks(doc_id: str, user_id: str) -> dict:
+def withdraw_moved_document_chunks(doc_id: str, user_id: str, partition: str | None = None) -> dict:
     """Take a LIVE document's contributions out of the course partition it is
     leaving (a move to another course, services/documents/library.py),
     exactly as its deletion would: its chunks nobody else holds go, the
@@ -341,15 +341,24 @@ def withdraw_moved_document_chunks(doc_id: str, user_id: str) -> dict:
     on the surviving chunks (and `doc_id` on a pre-ledger row) are removed
     too — else it would keep counting as a live holder of them forever.
 
+    ``partition``: only the chunks in that `course_chunks.course_id` (the
+    course partition being left) — never the document's chunks in its new
+    course, which an index may be writing meanwhile. None: all of them.
+
     RAISES on failure (no error boundary): the caller withdraws before the
     move is written and refuses the move when this fails, so a retry does it
-    again (it is idempotent)."""
-    return _withdraw_document_chunks(doc_id, user_id, moved=True)
+    again (it is idempotent: every surviving chunk is re-judged on every
+    call, so a retry after a failure part-way still makes a chunk private
+    whose remaining contributors all opted out)."""
+    return _withdraw_document_chunks(doc_id, user_id, moved=True, partition=partition)
 
 
-def _withdraw_document_chunks(doc_id: str, user_id: str, *, moved: bool = False) -> dict:
+def _withdraw_document_chunks(
+    doc_id: str, user_id: str, *, moved: bool = False, partition: str | None = None,
+) -> dict:
     """`withdraw_document_chunks` without the error boundary; ``moved``: the
-    document stays live (`withdraw_moved_document_chunks`)."""
+    document stays live (`withdraw_moved_document_chunks`); ``partition``:
+    only that partition's chunks."""
     # Where to look: the source ledger, plus `doc_id` on the chunk row itself —
     # the only attribution for rows written before the ledger existed, and the
     # fallback when a ledger write was lost. Catalog rows are never a
@@ -375,8 +384,9 @@ def _withdraw_document_chunks(doc_id: str, user_id: str, *, moved: bool = False)
 
     present = {
         r["id"]: r for r in _batched_rows(
-            "course_chunks", "id,visibility,category", "id", ids, "id")
+            "course_chunks", "id,visibility,category,course_id", "id", ids, "id")
         if r.get("category") != "catalog"
+        and (partition is None or r.get("course_id") == partition)
     }
     ids = [c for c in ids if c in present]
     counts["considered"] = len(ids)
@@ -413,10 +423,13 @@ def _withdraw_document_chunks(doc_id: str, user_id: str, *, moved: bool = False)
         if user_id in users and user_id not in holders:
             drop_contributor.append(cid)
             users.discard(user_id)
-            if users:
-                rejudge[cid] = users
         if not users and not holders:
             drop_chunk.append(cid)
+        elif users:
+            # Every survivor, not only the ones this call took a contributor
+            # from: a retry after a failure part-way finds the contributor
+            # already gone, and must still re-judge what is left.
+            rejudge[cid] = users
 
     for i in range(0, len(drop_contributor), _ID_BATCH):
         table("course_chunk_contributors").delete(filters={

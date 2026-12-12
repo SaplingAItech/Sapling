@@ -49,6 +49,7 @@ vi.mock("@/lib/api", () => ({
 import { ManageCoursesModal } from "./ManageCoursesModal";
 import { ToastProvider } from "./ToastProvider";
 import { ApiError } from "@/lib/apiError";
+import crisisFixture from "@/test-utils/crisisSupport.json";
 import {
   addCourse, addCustomCourse, deleteCourse, fetchPublicProfile, getSemesters, onboardingCoursesSearch,
   updateCustomCourse,
@@ -231,6 +232,109 @@ describe("ManageCoursesModal: add your own course", () => {
     expect(updateCustomCourse).toHaveBeenLastCalledWith("u1", "c-own", { course_name: "Applied Ethics 2", credits: null, description: "Weekly essays" });
     expect(changed).toHaveBeenCalled();
     await waitFor(() => expect(edit).toHaveFocus());
+  });
+
+  it("an edit's save that finishes after Cancel and a fresh Edit leaves the new editor open", async () => {
+    const own = { ...enrolled("PHIL 1", "Fall 2025"), course_id: "c-own", course_name: "Ethics", custom: true, credits: 4 };
+    let finish!: (v: unknown) => void;
+    vi.mocked(updateCustomCourse).mockImplementationOnce(() => new Promise(r => { finish = r; }) as never);
+    const changed = vi.fn();
+    render(
+      <ToastProvider>
+        <ManageCoursesModal open userId="u1" courses={[own]} onClose={() => {}} onChanged={changed} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByTestId("manage-courses-edit-c-own"));
+    fireEvent.change(screen.getByTestId("manage-courses-edit-name"), { target: { value: "Applied Ethics" } });
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    // Read-only while it saves.
+    await waitFor(() => expect(screen.getByTestId("manage-courses-edit-name")).toHaveAttribute("readonly"));
+    fireEvent.click(screen.getByTestId("manage-courses-edit-cancel"));
+    fireEvent.click(screen.getByTestId("manage-courses-edit-c-own"));
+    fireEvent.change(screen.getByTestId("manage-courses-edit-code"), { target: { value: "PHIL 2" } });
+    await act(async () => {
+      finish({ course_id: "c-own", course_code: "PHIL 1", course_name: "Applied Ethics", credits: 4, custom: true });
+    });
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    // The editor open now (another one) stays, with its draft.
+    expect(screen.getByTestId("manage-courses-edit-code")).toHaveValue("PHIL 2");
+  });
+
+  it("after a save whose list refresh fails, the row and the next edit start from what was saved", async () => {
+    const own = { ...enrolled("PHIL 1", "Fall 2025"), course_id: "c-own", course_name: "Ethics", custom: true, credits: 4 };
+    vi.mocked(updateCustomCourse).mockResolvedValueOnce(
+      { course_id: "c-own", course_code: "PHIL 1", course_name: "Applied Ethics", credits: 4, custom: true },
+    );
+    // onChanged resolves, but the list it would refresh keeps the old values.
+    render(
+      <ToastProvider>
+        <ManageCoursesModal open userId="u1" courses={[own]} onClose={() => {}} onChanged={async () => {}} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByTestId("manage-courses-edit-c-own"));
+    fireEvent.change(screen.getByTestId("manage-courses-edit-name"), { target: { value: "Applied Ethics" } });
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    await waitFor(() => expect(screen.queryByTestId("manage-courses-edit-name")).toBeNull());
+    expect(screen.getByText(/Applied Ethics/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("manage-courses-edit-c-own"));
+    expect(screen.getByTestId("manage-courses-edit-name")).toHaveValue("Applied Ethics");
+    // Changing it back to the old name is a real change, so it is sent.
+    fireEvent.change(screen.getByTestId("manage-courses-edit-name"), { target: { value: "Ethics" } });
+    vi.mocked(updateCustomCourse).mockResolvedValueOnce(
+      { course_id: "c-own", course_code: "PHIL 1", course_name: "Ethics", credits: 4, custom: true },
+    );
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    await waitFor(() => expect(updateCustomCourse).toHaveBeenLastCalledWith("u1", "c-own", { course_name: "Ethics" }));
+  });
+
+  it("dropping a catalog course re-reads whether the student's school is listed", async () => {
+    vi.mocked(deleteCourse).mockResolvedValue({ deleted: true });
+    renderModal([enrolled("CS-112", "Fall 2025")]);
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalledTimes(1));
+    const remove = screen.getByTitle("Remove course");
+    fireEvent.click(remove);
+    fireEvent.click(screen.getByTitle("Click again to confirm"));
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalledTimes(2));
+  });
+
+  it("a typed course the crisis screen flagged shows the card and is never added", async () => {
+    vi.mocked(addCustomCourse).mockResolvedValueOnce(
+      { reply: "the card as text", crisis_support: crisisFixture, course_id: null, already_existed: false } as never,
+    );
+    const changed = vi.fn();
+    render(
+      <ToastProvider>
+        <ManageCoursesModal open userId="u1" courses={[]} onClose={() => {}} onChanged={changed} />
+      </ToastProvider>,
+    );
+    fireEvent.change(screen.getByTestId("manage-courses-custom-name"), { target: { value: "Something typed" } });
+    fireEvent.click(screen.getByTestId("manage-courses-custom-add"));
+    const card = await screen.findByText(crisisFixture.title);
+    expect(card).toBeInTheDocument();
+    expect(screen.queryByText(/^Added /)).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+    // The fields keep what was typed.
+    expect(screen.getByTestId("manage-courses-custom-name")).toHaveValue("Something typed");
+  });
+
+  it("an edit the crisis screen flagged shows the card and leaves the editor open as typed", async () => {
+    const own = { ...enrolled("PHIL 1", "Fall 2025"), course_id: "c-own", course_name: "Ethics", custom: true };
+    vi.mocked(updateCustomCourse).mockResolvedValueOnce(
+      { reply: "the card as text", crisis_support: crisisFixture, course_id: null } as never,
+    );
+    const changed = vi.fn();
+    render(
+      <ToastProvider>
+        <ManageCoursesModal open userId="u1" courses={[own]} onClose={() => {}} onChanged={changed} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByTestId("manage-courses-edit-c-own"));
+    fireEvent.change(screen.getByTestId("manage-courses-edit-description"), { target: { value: "Something typed" } });
+    fireEvent.click(screen.getByTestId("manage-courses-edit-add"));
+    expect(await screen.findByText(crisisFixture.title)).toBeInTheDocument();
+    expect(screen.getByTestId("manage-courses-edit-description")).toHaveValue("Something typed");
+    expect(changed).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Saved /)).toBeNull();
   });
 
   it("marks a course the student made as private", () => {

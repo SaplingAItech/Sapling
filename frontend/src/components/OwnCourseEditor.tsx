@@ -30,15 +30,31 @@ export function customCoursePatch(
   return patch;
 }
 
-export function OwnCourseEditor({ userId, course, onDone, onChanged }: {
+/** The course as the server confirmed it after a save. */
+export type ConfirmedCourse = Pick<EnrolledCourse, "course_code" | "course_name" | "credits" | "description">;
+
+export function OwnCourseEditor({ userId, course, onDone, onChanged, onSaved, onCrisis }: {
   userId: string;
   course: EnrolledCourse;
   /** Closes the editor (saved or cancelled). */
   onDone: () => void;
   onChanged: () => Promise<void> | void;
+  /** The confirmed values, so the row (and the next editor) start from them
+   *  even when the course list's refresh fails. */
+  onSaved?: (confirmed: ConfirmedCourse) => void;
+  /** Shows the crisis-support card when the response carries one (useCrisisSupport's
+   *  `intercept`); the edit then saved nothing and the editor stays open as typed. */
+  onCrisis?: (response: unknown) => boolean;
 }) {
   const toast = useToast();
   const [message, setMessage] = React.useState("");
+  // A save that finishes after this editor closed (Cancel, then Edit again)
+  // still refreshes the list, but closes nothing: the editor open now is another.
+  const live = React.useRef(true);
+  React.useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   const save = async (code: string, name: string, credits: number | null, description: string | null): Promise<boolean> => {
     const patch = customCoursePatch(course, code, name, credits, description);
     if (Object.keys(patch).length === 0) {
@@ -47,12 +63,22 @@ export function OwnCourseEditor({ userId, course, onDone, onChanged }: {
     }
     setMessage("");
     try {
-      await updateCustomCourse(userId, course.course_id, patch);
+      const saved = await updateCustomCourse(userId, course.course_id, patch);
+      // docs/safety/crisis-support.md: the screen fired on what was typed. Nothing
+      // was saved; the card is shown, and this is never a successful save.
+      if (onCrisis?.(saved) || saved.course_id === null) return false;
+      onSaved?.({
+        course_code: saved?.course_code ?? code,
+        course_name: saved?.course_name ?? name,
+        credits: saved?.credits !== undefined ? saved.credits : credits,
+        description: "description" in patch ? description : course.description ?? null,
+      });
       toast.success(`Saved ${code || name}`);
       await onChanged();
-      onDone();
+      if (live.current) onDone();
       return true;
     } catch (err) {
+      if (!live.current) return false;
       setMessage(statusOf(err) === 409 && errorCodeOf(err) === "course_exists"
         ? COURSE_EXISTS_MESSAGE
         : humanizeError(err, "Couldn't save that course. Try again."));
@@ -75,6 +101,7 @@ export function OwnCourseEditor({ userId, course, onDone, onChanged }: {
           description: course.description ?? "",
         }}
         clearOnAdd={false}
+        lockWhileBusy
         autoFocus
         addLabel="Save"
         busyLabel="Saving…"

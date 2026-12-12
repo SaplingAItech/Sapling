@@ -1,5 +1,6 @@
 import { fetchJSON } from './client';
 import { applySkill } from '@/lib/levels';
+import type { WithCrisisSupport } from '@/lib/crisisSupport';
 
 // Courses, enrollments, terms and the concept graph they hang off:
 // backend/routes/graph.py over services/graph_service.py, and the term list
@@ -68,7 +69,9 @@ export const addCustomCourse = (
     description?: string | null;
   },
 ) =>
-  fetchJSON<{ course_id: string; already_existed: boolean; term?: string }>(`/api/graph/${userId}/courses/custom`, {
+  // A code, name or description the crisis screen flagged answers 200 with
+  // `crisis_support` (and `reply`), `course_id: null`, and saves nothing.
+  fetchJSON<{ course_id: string | null; already_existed: boolean; term?: string; reply?: string } & WithCrisisSupport>(`/api/graph/${userId}/courses/custom`, {
     method: 'POST',
     body: JSON.stringify({
       course_code: body.course_code,
@@ -93,7 +96,10 @@ export interface CustomCoursePatch {
 // Edits one of the student's own courses (404 for any other course). A code +
 // name another of their own courses already has is a 409 `course_exists`.
 export const updateCustomCourse = (userId: string, courseId: string, patch: CustomCoursePatch) =>
-  fetchJSON<{ course_id: string; course_code: string; course_name: string; credits: number | null; custom: true }>(
+  // Crisis-screened like the add: a flagged edit answers 200 with
+  // `crisis_support`, `course_id: null`, and changes nothing.
+  fetchJSON<({ course_id: string; course_code: string; course_name: string; credits: number | null; custom: true }
+    | { course_id: null; reply?: string }) & WithCrisisSupport>(
     `/api/graph/${userId}/courses/${encodeURIComponent(courseId)}/custom`,
     { method: 'PATCH', body: JSON.stringify(patch) },
   );

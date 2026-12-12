@@ -294,11 +294,13 @@ async def update_document_row(document_id: str, user_id: str, updates: dict) -> 
     index reset (``pending``, which also makes a `no_course` row claimable
     again), then the index is scheduled.
 
-    The withdrawal comes BEFORE the move is written: if it fails, nothing is
-    written and the PATCH answers 503 (`MoveUnavailable`), so a retry does
-    it all again; written after, a failure would strand the chunks in the old
-    pool with no move left to retry. A failed scheduling is only logged: the
-    row is already ``pending``, which the sweeper drains."""
+    The withdrawal comes BEFORE the move is written (after the row is put
+    back in the indexing queue): if it fails, the move is not written and
+    the PATCH answers 503 (`MoveUnavailable`), so a retry does it all again,
+    and the sweeper re-indexes whatever a partial withdrawal took. Only the
+    partition being left is withdrawn, once more after the move is written
+    (`_after_refile`). A failed scheduling is only logged: the row is
+    ``pending``, which the sweeper drains."""
     before = None
     if "offering_id" in updates:
         rows = await table("documents").aselect(
@@ -312,9 +314,16 @@ async def update_document_row(document_id: str, user_id: str, updates: dict) -> 
         return updated[0] if updated else {"id": document_id, **updates}
 
     try:
-        refile = await run_in_threadpool(_needs_refile, before, updates["offering_id"])
+        old_partition, refile = await run_in_threadpool(_refile_plan, before, updates["offering_id"])
         if refile:
-            await run_in_threadpool(withdraw_moved_document_chunks, document_id, user_id)
+            # Recoverable first: back in the indexing queue BEFORE anything is
+            # withdrawn, so a failure from here on (a withdrawal part-way, the
+            # move write) leaves the sweeper to re-index the document where it
+            # then is, never an `indexed` row with its chunks gone.
+            await requeue_document(document_id, user_id)
+            if old_partition:
+                await run_in_threadpool(
+                    withdraw_moved_document_chunks, document_id, user_id, old_partition)
     except Exception as exc:
         logger.warning("moving document %s: the old course's chunks were not withdrawn",
                        document_id, exc_info=True)
@@ -323,20 +332,47 @@ async def update_document_row(document_id: str, user_id: str, updates: dict) -> 
     updated = await _write_move(
         document_id, user_id, {**updates, **_UNDRAFTED, **(REQUEUE_COLUMNS if refile else {})})
     if refile:
-        try:
-            await run_in_threadpool(schedule_document_index, document_id, user_id)
-        except Exception:
-            logger.exception("scheduling the index of moved document %s failed; the sweeper retries",
-                             document_id)
+        await _after_refile(document_id, user_id, old_partition)
     return updated[0] if updated else {"id": document_id, **updates}
 
 
-def _needs_refile(before: dict, offering_id: str | None) -> bool:
-    """Whether a move from ``before`` to ``offering_id`` moves the chunks."""
-    return (
-        partition_for_offering(before.get("offering_id")) != partition_for_offering(offering_id)
-        or before.get("index_error") == NO_COURSE
-    )
+async def _after_refile(document_id: str, user_id: str, old_partition: str | None) -> None:
+    """After a move is written: withdraw the old partition once more (an
+    index attempt that read the old course and wrote between the first
+    withdrawal and the move — the indexer fences its own writes too,
+    `document_indexing._moved_since_load`), then schedule the new index.
+    Both best-effort: the row is ``pending``, which the sweeper drains."""
+    if old_partition:
+        try:
+            await run_in_threadpool(_late_withdraw, document_id, user_id, old_partition)
+        except Exception:
+            logger.exception("re-withdrawing moved document %s failed; the indexer's fence covers it",
+                             document_id)
+    try:
+        await run_in_threadpool(schedule_document_index, document_id, user_id)
+    except Exception:
+        logger.exception("scheduling the index of moved document %s failed; the sweeper retries",
+                         document_id)
+
+
+def _late_withdraw(document_id: str, user_id: str, old_partition: str) -> None:
+    """`_after_refile`'s second withdrawal of the partition left — unless the
+    document is back in it (a quick A→B→A move: the later move's index may
+    already have written there). Raises on a failed read or withdrawal."""
+    rows = table("documents").select(
+        "offering_id", filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"}, limit=1,
+    ) or []
+    current = rows[0].get("offering_id") if rows else None
+    if partition_for_offering(current)[0] == old_partition:
+        return
+    withdraw_moved_document_chunks(document_id, user_id, old_partition)
+
+
+def _refile_plan(before: dict, offering_id: str | None) -> tuple[str | None, bool]:
+    """(the partition the document is leaving, whether its chunks move)."""
+    old = partition_for_offering(before.get("offering_id"))
+    new = partition_for_offering(offering_id)
+    return old[0], old != new or before.get("index_error") == NO_COURSE
 
 
 @runs_as_service  # #115: the drafting mark and index_* are the backend's columns, not granted to `authenticated`

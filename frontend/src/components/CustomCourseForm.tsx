@@ -48,6 +48,18 @@ export interface CustomCourseFormProps {
   onCancel?: () => void;
   /** The code field takes focus when the form appears (a form opened by a button). */
   autoFocus?: boolean;
+  /** The fields are read-only while a submit runs (an editor that closes on
+   *  success, where typing during the save would be lost). */
+  lockWhileBusy?: boolean;
+}
+
+/** The fields' first values, as text: an edit's course, else empty. */
+function startValues(initial: CustomCourseFormProps["initial"]) {
+  return {
+    code: initial?.code ?? "", name: initial?.name ?? "",
+    credits: initial?.credits != null ? String(initial.credits) : "",
+    description: initial?.description ?? "",
+  };
 }
 
 const LABEL = "flex min-w-0 flex-col gap-1 text-left text-sm font-medium text-text-dim";
@@ -55,6 +67,7 @@ const LABEL = "flex min-w-0 flex-col gap-1 text-left text-sm font-medium text-te
 export function CustomCourseForm({
   testidPrefix, onAdd, disabled = false, message = "", fieldClassName, labelClassName, className, addLabel = "Add",
   busyLabel = "Adding…", withCredits = false, withDescription = false, initial, clearOnAdd = true, onCancel, autoFocus = false,
+  lockWhileBusy = false,
 }: CustomCourseFormProps) {
   const codeId = useId();
   const nameId = useId();
@@ -62,11 +75,7 @@ export function CustomCourseForm({
   const descriptionId = useId();
   const descriptionHelpId = useId();
   const codeRef = useRef<HTMLInputElement>(null);
-  const start = {
-    code: initial?.code ?? "", name: initial?.name ?? "",
-    credits: initial?.credits != null ? String(initial.credits) : "",
-    description: initial?.description ?? "",
-  };
+  const start = startValues(initial);
   const [code, setCodeState] = useState(start.code);
   const [name, setNameState] = useState(start.name);
   const [credits, setCreditsState] = useState(start.credits);
@@ -112,13 +121,19 @@ export function CustomCourseForm({
     }
   };
 
+  // Escape in any field (the description too) closes this form only, never
+  // the dialog around it.
+  const onEscape = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || !onCancel) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    onCancel();
+    return true;
+  };
+  const readOnly = lockWhileBusy && busy;
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && onCancel) {
-      e.preventDefault();
-      e.stopPropagation();
-      onCancel();
-      return;
-    }
+    if (onEscape(e)) return;
     if (e.key !== "Enter") return;
     e.preventDefault();
     void add();
@@ -138,6 +153,7 @@ export function CustomCourseForm({
             maxLength={CUSTOM_CODE_MAX}
             autoComplete="off"
             placeholder="CHEM 101"
+            readOnly={readOnly}
             onChange={e => setCode(e.target.value)}
             onKeyDown={onKeyDown}
           />
@@ -152,6 +168,7 @@ export function CustomCourseForm({
             maxLength={CUSTOM_NAME_MAX}
             autoComplete="off"
             placeholder="General Chemistry"
+            readOnly={readOnly}
             onChange={e => setName(e.target.value)}
             onKeyDown={onKeyDown}
           />
@@ -171,6 +188,7 @@ export function CustomCourseForm({
               step={1}
               placeholder="4"
               aria-invalid={error ? true : undefined}
+              readOnly={readOnly}
               onChange={e => setCredits(e.target.value)}
               onKeyDown={onKeyDown}
             />
@@ -197,7 +215,9 @@ export function CustomCourseForm({
             maxLength={DESCRIPTION_MAX}
             aria-describedby={descriptionHelpId}
             placeholder="What the course covers, how it's taught"
+            readOnly={readOnly}
             onChange={e => setDescription(e.target.value)}
+            onKeyDown={onEscape}
           />
           <p id={descriptionHelpId} className="m-0 text-xs text-text-muted">{DESCRIPTION_HELP}</p>
         </div>
