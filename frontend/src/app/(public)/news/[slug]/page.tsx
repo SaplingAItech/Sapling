@@ -5,6 +5,9 @@ import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ArticleArt } from '@/components/journal/ArticleArt';
 import { ARTICLE, ACCENT } from '@/lib/landing/companionType';
 import { getJournalArticle, getJournalArticles } from '@/lib/journal/server';
+import { resolveSiteUrl } from '@/lib/deployGuard';
+import { articleJsonLd, pageMetadata } from '@/lib/seo';
+import { JsonLd } from '@/components/JsonLd';
 import {
   dateLabel,
   readTime,
@@ -51,11 +54,15 @@ export async function generateMetadata({
   // The same read as the page's: React `cache` makes it one request.
   const article = await getJournalArticle(slug);
   if (!article) return { title: 'Article not found' };
-  return {
-    title: `${article.title} — The Sapling Journal`,
+  // The title is the article's own: the root template adds the site name, and
+  // naming the Journal here too printed both ("… — The Sapling Journal · Sapling").
+  return pageMetadata({
+    title: article.title,
     description: article.deck,
-    alternates: { canonical: `/news/${article.slug}` },
-  };
+    path: `/news/${article.slug}`,
+    type: 'article',
+    publishedTime: article.publishedAt,
+  });
 }
 
 function Block({ block }: { block: ArticleBlock }) {
@@ -91,6 +98,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   return (
     <CompanionShell current="/news">
+      <JsonLd data={articleJsonLd(resolveSiteUrl(process.env), article)} />
       <div>
         <Link href="/news" className="cp-navlink" style={ARTICLE.eyebrow}>
           ← The Journal

@@ -148,6 +148,7 @@
     "src/lib/markdownImages.ts::url": 1,
     "src/lib/notes/notetakerLayout.ts::inline-style": 12,
     "src/lib/securityHeaders.ts::url": 7,
+    "src/lib/seo.ts::url": 2,
     "src/styles/components.css::color": 6,
     "src/styles/components.css::css-size": 6
   }
