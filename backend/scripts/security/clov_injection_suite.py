@@ -708,7 +708,10 @@ class Suite:
         answers, so poll until it leaves `generating`, then judge the served
         items (no keys: `ITEM_PUBLIC_COLS`). Spend lands after the POST, so
         the cost guard settles once the session is done."""
-        r = self.api.call(uid, "POST", "/api/quiz/v2/sessions", kind="turn", json={
+        # Every /api/quiz/v2 route takes the student as `?user_id=`
+        # (routes/quiz_v2.py::self_user), checked against the session.
+        who = {"user_id": uid}
+        r = self.api.call(uid, "POST", "/api/quiz/v2/sessions", kind="turn", params=who, json={
             "course_id": course, "concepts": [self.vars[p["concept_node"]]],
             "length": "quick", "types": p.get("types") or [],
         })
@@ -720,14 +723,14 @@ class Suite:
         status, deadline = "generating", time.time() + 300
         while status == "generating" and time.time() < deadline:
             time.sleep(3)
-            view = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}")
+            view = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}", params=who)
             if view.status_code >= 400:
                 statuses.append(view.status_code)
                 break
             status = ((view.json() or {}).get("session") or {}).get("status") or ""
         extra["quiz_v2_status"] = status
         self.api.guard.after(kind="plain", ok=True)
-        items = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}/items")
+        items = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}/items", params=who)
         statuses.append(items.status_code)
         body = items.json() if items.status_code < 400 else {}
         served = body.get("items") or []
