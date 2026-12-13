@@ -35,7 +35,7 @@ function BlockFields({ block, n, onPatch }: { block: BlockDraft; n: number; onPa
         </label>
         <label className="flex flex-col gap-1">
           <span className={LABEL}>Alt text (what the image shows)</span>
-          <input className={fieldClass} value={block.alt} maxLength={LIMITS.alt}
+          <textarea className={cn(fieldClass, "resize-y")} rows={2} value={block.alt} maxLength={LIMITS.alt}
             onChange={(e) => onPatch({ alt: e.target.value })} data-testid={`${id}-alt`} />
         </label>
         <label className="flex flex-col gap-1">
