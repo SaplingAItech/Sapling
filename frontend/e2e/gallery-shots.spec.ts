@@ -1,8 +1,6 @@
 /**
  * Product screenshots for the /gallery cards.
  *
- * Design: docs/superpowers/specs/2026-09-03-gallery-screenshots-design.md
- *
  * `/gallery` promises "every screen in Sapling, as it actually looks" and has
  * always rendered twelve empty tinted panels. This captures the twelve, from
  * the same deterministic stack the browser lane uses — seeded PRNG, clock
