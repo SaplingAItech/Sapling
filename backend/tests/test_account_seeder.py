@@ -490,7 +490,7 @@ def test_graph_nodes_carry_tier_and_study_history(db):
 
 
 def test_quiz_attempts_store_the_real_wire_shape(db):
-    from routes.quiz import _is_wire_question, _strip_answer_key
+    from services.quiz.wire import _is_wire_question, _strip_answer_key
 
     _seed(db)
     first = db.rows["quiz_attempts"][0]

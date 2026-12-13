@@ -49,15 +49,8 @@ from services.profile import (
 from services.profile import delete_account as _delete_account
 from services.profile import users as _users
 from services.profile.full_export import stream_export
-from services.profile.achievements import _get_featured_achievements  # noqa: F401  (re-export, #118)
 from services.profile.cosmetics import _get_equipped_cosmetics
-from services.profile.users import (  # noqa: F401  (re-export, #118)
-    _PROFILE_COLS,
-    _SETTINGS_COLS,
-    _SETTINGS_ETAG_VERSION,
-    _get_user_roles,
-    _get_user_stats,
-)
+from services.profile.users import _SETTINGS_ETAG_VERSION, _get_user_roles
 
 router = APIRouter()
 

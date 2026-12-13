@@ -323,7 +323,7 @@ def _parse_quiz_context_to_arrays(
     # writes exactly `weak_areas`/`common_mistakes`/`questions_seen_summary`/
     # `recommended_difficulty`/`notes` (every stored row also carries a
     # server-stamped `schema_version`, added by
-    # `services/quiz_context_service.py::save_quiz_context`, not by the
+    # `services/quiz/context.py::save_quiz_context`, not by the
     # model). A prior version of this function read `effective_explanations`
     # here too, which meant `offering_concept_stats.effective_explanations`
     # always persisted an empty array — indistinguishable from "this class

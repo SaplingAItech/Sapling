@@ -14,8 +14,8 @@ transition; no caller writes that column.
 
 Durability comes from the status column, not DBOS. ADR 0011 keeps
 DBOS_ENABLED off in every deployed environment, so a DBOS workflow would buy
-nothing in production. See docs/superpowers/specs/2026-09-21-durable-document-
-indexing-design.md for the state machine.
+nothing in production. The states are the constants below (PENDING ... EXHAUSTED);
+the columns are 20260921063714_document_index_status.sql's.
 """
 from __future__ import annotations
 
