@@ -215,6 +215,8 @@ def test_stored_question_carries_full_provenance():
         "chunk_ids": ["chunk-a", "chunk-b"],
         "rag_grounded": True,
         "catalog": True,
+        # Trov #175: the catalog block and no passage of the student's own.
+        "key_source": "course_material",
         "model": "gemini-2.5-flash-lite",
     }
 

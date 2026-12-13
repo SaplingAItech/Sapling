@@ -298,6 +298,10 @@ export interface GuideDetail extends GuideCard {
   feedback: Feedback | null;
   /** Live mastery tier per concept name the guide mentions. */
   mastery: Record<string, Tier>;
+  /** Trov #176: false when the guide was written from more than course
+   *  material (the student's own notes or work), so its checks are practice.
+   *  Absent from an older server: they count. */
+  checks_count?: boolean;
 }
 
 /** One thing a guide can be for. `id` is null for the whole course. */
@@ -378,6 +382,8 @@ export interface AnswerResult {
   /** False when the block had already been answered: only the first counts. */
   counted: boolean;
   mastery: MasteryChange | null;
+  /** Trov #176: the guide's checks are practice, so nothing moved. */
+  practice?: boolean;
 }
 
 /** `data` of a `status` stream event; the label is the event's `message`. */

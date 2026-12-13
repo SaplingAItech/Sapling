@@ -141,8 +141,22 @@ class CourseMaterial(NamedTuple):
     #: what the A124 blind solve reads when the quiz item gates check a
     #: generated question (learning-loop spec §13 A145). Carried, never sent:
     #: the prompt is `block`. The catalog is no passage (it describes the
-    #: course, not the concept).
+    #: course, not the concept). Each also carries its `source_kind`
+    #: (`grounding.provenance`).
     passages: tuple = ()
+
+    @property
+    def key_source(self) -> str:
+        """What the questions' keys are written from, as a whole (Trov #175,
+        `grounding.provenance.key_source`): only `course_material` (every
+        passage course material or catalog, and at least one of them or the
+        catalog block) may count toward mastery. Stamped on every question's
+        provenance; submit keeps the rest out of evidence. A passage with no
+        `source_kind` is unknown, so not course material."""
+        return grounding.provenance.key_source(
+            (p.get("source_kind") if isinstance(p, dict) else None for p in self.passages),
+            has_catalog=self.has_catalog,
+        )
 
     @property
     def chunk_count(self) -> int:
@@ -240,7 +254,9 @@ def _course_material(
         course_chunks=found.course_chunks,
         bu_code=bu_code,
         retrieval_failed=found.failed,
-        passages=tuple({"id": p.id, "text": p.text} for p in found.passages),
+        passages=tuple(
+            {"id": p.id, "text": p.text, "source_kind": p.source_kind} for p in found.passages
+        ),
     )
 
 

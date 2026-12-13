@@ -605,9 +605,24 @@ def _ground(user_id: str, course_id):
             kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
             affordances=found.affordances or source.affordances,
             retrieval_failed=source.retrieval_failed,
+            key_source=_key_source(source),
         )
 
     return ground
+
+
+def _key_source(source: grounding.Source) -> str:
+    """Trov #175: what a concept's keys are written from. A `material` item
+    is written from its kept chunks, which must all be course material; a
+    `catalog` item from the course's own description (counts); a `general`
+    item from the model's own knowledge (practice)."""
+    from services import grounding as base
+
+    if source.kind == grounding.MATERIAL:
+        return base.provenance.key_source(c.source_kind for c in source.chunks)
+    if source.kind == grounding.CATALOG:
+        return base.provenance.KEY_COURSE_MATERIAL
+    return base.provenance.KEY_UNGROUNDED
 
 
 def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
@@ -647,6 +662,7 @@ def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
                 text=p.text,
                 doc_id=p.doc_id,
                 similarity=float(p.similarity or 0.0),
+                source_kind=p.source_kind,
             )
             # A catalog row can rank into the results (the base drops one
             # that repeats the catalog block); it is the course's

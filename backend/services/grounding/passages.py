@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import rag_service
+from services.grounding import provenance
 from services.grounding.bundle import Passage, Passages
 from services.grounding.documents import MAX_ID_CHARS, live
 from services.grounding.spec import PassageRead
@@ -101,7 +102,10 @@ def course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
     return total
 
 
-def _passage(row: dict, *, max_chars: int | None) -> Passage:
+def _passage(row: dict, *, max_chars: int | None, kind: str | None = None) -> Passage:
+    """One retrieved row. ``kind`` is the source kind the caller already knows
+    (a scope="documents" read: the reader's own document); else it is read off
+    the row's provenance columns (`match_course_chunks`)."""
     similarity = row.get("similarity")
     text = str(row.get("chunk_text") or "").strip()
     return Passage(
@@ -110,7 +114,29 @@ def _passage(row: dict, *, max_chars: int | None) -> Passage:
         doc_id=str(row["doc_id"]) if row.get("doc_id") else None,
         similarity=float(similarity) if isinstance(similarity, (int, float)) else None,
         category=row.get("category"),
+        source_kind=kind or provenance.source_kind(row),
     )
+
+
+#: The `documents` columns `provenance.document_source_kind` reads.
+_PROVENANCE_COLUMNS = "id,shareability,shareability_confidence,share_block_reason,deleted_at"
+
+
+def _document_kinds(user_id: str, document_ids: Sequence[str]) -> dict[str, str]:
+    """{document id: source kind} for the reader's own live documents. A
+    document it cannot read has no kind (not course material). Never raises."""
+    ids = [i for i in dict.fromkeys(document_ids) if i and len(i) <= MAX_ID_CHARS]
+    if not ids:
+        return {}
+    try:
+        rows = table("documents").select(
+            _PROVENANCE_COLUMNS,
+            filters=live(user_id, id=f"in.({','.join(pg_quote_value(i) for i in ids)})"),
+        ) or []
+    except Exception:  # noqa: BLE001 — an unknown kind is "not course material", never an error
+        logger.warning("grounding: document provenance read failed", exc_info=True)
+        return {}
+    return {r["id"]: provenance.document_source_kind(r) for r in rows if r.get("id")}
 
 
 def own_document_ids(user_id: str, document_ids: Sequence[str]) -> list[str]:
@@ -166,9 +192,12 @@ def _from_documents(user_id: str | None, read: PassageRead, document_ids: Sequen
         read.query, ids, user_id=user_id, k_per_document=read.k_per_document,
         own_only=not read.include_shared,
     )
+    kinds = _document_kinds(user_id, ids)
     ranked = sorted(
-        (p for p in (_passage(r, max_chars=read.max_chars) for r in got.chunks if isinstance(r, dict))
-         if p.text),
+        (p for p in (
+            _passage(r, max_chars=read.max_chars, kind=kinds.get(str(r.get("doc_id") or "")))
+            for r in got.chunks if isinstance(r, dict)
+        ) if p.text),
         key=lambda p: -(p.similarity or 0.0),
     )
     return Passages(passages=tuple(ranked[: read.k]), failed=got.failed, skipped=got.skipped)

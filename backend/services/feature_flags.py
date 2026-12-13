@@ -368,6 +368,20 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # Trov #174 (F2): the blind key solve confirms a check item's key agrees
+    # with its passages, not that the passages are right. On, a key counts as
+    # verified only when two independent course-material documents (from
+    # different uploaders) produced the passages it cites; otherwise the item
+    # is stored HELD (`key_uncorroborated`) for the admin review queue. There
+    # is no instructor source tier yet, so the "or an instructor source" half
+    # of the rule has nothing to read. Global: resolved with no user, at
+    # drafting time (`check_item_service._corroboration_holds`). Off =
+    # byte-identical writes. Server-only. Kill switch:
+    # SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS=off.
+    FlagDef("check_item_corroborated_keys", ("off", "on"),
+            "Check items: a key counts as verified only when its cited passages "
+            "come from two course-material documents by different uploaders; "
+            "otherwise the item waits in the review queue.", False),
 )
 
 
