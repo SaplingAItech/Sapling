@@ -293,6 +293,10 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
+    # `check_item_corroborated_keys` (Trov #174) likewise: read on every
+    # check-item write. tests/test_check_item_course_material_sources.py
+    # exercises the rule directly.
+    monkeypatch.setenv("SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS", "off")
     # Jev is always on in real model mode (owner 2026-12-10: no flag, no env
     # var), and quiz v2 asks it first on every rubric grade and session build.
     # Off here, so no test meets Jev unasked; tests/test_quiz_v2_jev.py and the
