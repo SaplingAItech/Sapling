@@ -98,7 +98,10 @@ TERMINAL_ERRORS = frozenset({_NO_TEXT, _NO_CHUNKS, _NO_COURSE})
 #: row is put back as the attempt found it (no attempt spent, nothing
 #: terminal) and the sweeper re-drives it once the breaker closes. An attempt
 #: whose OWN calls failed and opened the breaker is spent as usual — so a
-#: document whose content makes the service fail still runs out of attempts.
+#: document whose content makes the service fail still runs out of attempts,
+#: UNLESS the failure was an outage of the account (auth or billing, Trov #162:
+#: a 402 from depleted Gemini Prepay credits). That says nothing about the
+#: document, so it defers the same way, the half-open trial's failure included.
 EMBEDDINGS_UNAVAILABLE = "embeddings_unavailable"
 
 
@@ -186,8 +189,10 @@ def index_document(
     # delete path withdrew what was there (#758). The sources this attempt
     # wrote are already in the ledger, so whichever of the two runs second
     # sees the other's effect — the same ordering argument as rag_service's
-    # post-index consent reconcile. A deferred attempt wrote nothing.
-    gone = (outcome.status != SKIPPED and not deferred
+    # post-index consent reconcile. A deferred attempt wrote nothing, unless an
+    # account outage (Trov #162) stopped it after some batches had landed.
+    wrote = not deferred or outcome.chunk_count > 0
+    gone = (outcome.status != SKIPPED and wrote
             and _deleted_since_load(doc_id, row.get("offering_id")))
     if gone == MOVED:
         # A move while this attempt indexed: it wrote to the course the
@@ -574,6 +579,11 @@ def _run(row: dict) -> IndexOutcome:
     best, error = tried
 
     landed = best.upserted if best is not None else 0
+    if error == EMBEDDINGS_UNAVAILABLE:
+        # Trov #162: an account outage (auth, billing) stopped the attempt, so it is
+        # deferred like an open breaker, whatever already landed. No relevance
+        # score: its embed call would only be refused.
+        return IndexOutcome(PARTIAL if landed else FAILED, landed, EMBEDDINGS_UNAVAILABLE)
     if landed:
         _observe_course_relevance(
             doc_id, course_code, user_id, category,
@@ -644,6 +654,10 @@ def _index_with_retries(
             # own calls may have opened it), so another try would only be
             # refused: the attempt ends here, spent, and the sweeper re-drives
             # the document once the breaker closes — no sleep, no hot retry.
+            # Trov #162: an account outage (auth, billing) is not the
+            # document's doing, so that attempt is deferred, not spent.
+            if getattr(result, "embedding_outage", False):
+                error = EMBEDDINGS_UNAVAILABLE
             break
     return best, error
 
