@@ -263,6 +263,55 @@ def test_any_language_but_block_and_json_is_code(language):
     assert parsed.items[0].paragraphs[0].text == f"```{language.lower()}\nx = 1\n```"
 
 
+@pytest.mark.parametrize("language", ["jsonc", "json5", "javascript", "text", "worked_example"])
+def test_a_block_under_the_wrong_language_is_still_a_block(language):
+    """A block the writer mislabelled used to be read as a code sample and
+    shown to the student as the raw JSON it is. A code sample is never
+    rejected, so nothing rewrote it and nothing logged it: the content, not
+    the label, says the fence holds a block."""
+    parsed = parse(f"Before.\n\n{fenced(BLOCKS['worked_example'], language)}\n\nAfter.\n")
+
+    assert kinds(parsed) == ["prose", "worked_example", "prose"]
+    assert parsed.rejected == []
+    assert not any(
+        paragraph.text.lstrip().startswith("```")
+        for item in parsed.items
+        if item.type == "prose"
+        for paragraph in item.paragraphs
+    )
+
+
+def test_a_mislabelled_block_that_does_not_validate_is_rejected_not_shown():
+    """The rewrite path reaches it too, where before it was prose nothing
+    could rewrite."""
+    broken = {**BLOCKS["worked_example"], "steps": []}
+    parsed = parse(f"Before.\n\n{fenced(broken, 'jsonc')}\n")
+
+    assert kinds(parsed) == ["prose"]
+    (rejected,) = parsed.rejected
+    assert (rejected.id, rejected.type) == ("s1-i2", "worked_example")
+
+
+def test_a_four_backtick_block_fence_leaves_no_markup_in_the_prose():
+    body = json.dumps(BLOCKS["formula"])
+    parsed = parse(f"Before.\n\n````block\n{body}\n````\n\nAfter.\n")
+
+    assert kinds(parsed) == ["prose", "formula", "prose"]
+    assert parsed.rejected == []
+    assert [p.text for item in parsed.items if item.type == "prose" for p in item.paragraphs] == [
+        "Before.", "After.",
+    ]
+
+
+def test_a_code_sample_whose_body_is_not_a_block_object_stays_code():
+    """The content rule is narrow: only a JSON object naming a block type."""
+    sample = json.dumps({"type": "config", "retries": 2})
+    parsed = parse(f"```json5\n{sample}\n```\n\n{fenced(BLOCKS['key_terms'])}\n")
+
+    assert kinds(parsed) == ["prose", "key_terms"]
+    assert parsed.items[0].paragraphs[0].text == f"```json5\n{sample}\n```"
+
+
 def test_an_over_long_code_sample_is_dropped_not_cut():
     cap = Paragraph.model_fields["text"].metadata
     longest = "x" * (1200 - len("```python\n\n```"))
