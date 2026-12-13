@@ -8,10 +8,9 @@ name: OCR tests
 # requirements-worker.txt under the lock as constraints), so these tests see
 # the same package set the worker image runs.
 #
-# Manual, plus once a week: the OCR install is about 2 GB and the Docling test
-# downloads its layout models on first use, so this does not gate every PR.
-# Run it by hand (Actions -> OCR tests -> Run workflow) on a branch that
-# changes services/extraction_backends/ or the OCR dependencies.
+# Manual, weekly, and on a PR that touches the OCR code, its tests or its
+# dependencies: the OCR install is about 2 GB and the Docling test downloads
+# its layout models on first use, so this does not gate every PR.
 #
 # Not run here: test_ocr_pipeline.py's three live tests. They call a real
 # model and a live Supabase, are opt-in by RUN_LIVE_OCR_PIPELINE=1, and this
@@ -19,6 +18,17 @@ name: OCR tests
 # file's eight mocked tests run.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ocr-tests.yml'
+      - 'backend/services/extraction_backends/**'
+      - 'backend/services/extraction_service.py'
+      - 'backend/requirements-worker.txt'
+      - 'backend/requirements.lock'
+      - 'backend/scripts/lock_constraints.py'
+      - 'backend/tests/test_docling_integration.py'
+      - 'backend/tests/test_ocr_pipeline.py'
+      - 'backend/tests/test_extraction_backends.py'
   schedule:
     - cron: "17 7 * * 1"  # Mondays 07:17 UTC
 
