@@ -47,26 +47,19 @@ from services.auth_guard import clear_account_state_cache, get_session_user_id, 
 from services.promo_cards import card_code_from, card_cookie_fields
 from services.auth.handoff import clean_binding, mint_handoff, mint_test_handoff, signin_cookie_name
 from services.session_tokens import mint_session, session_cookie_name
-# Re-exports (#118): moved names routes/calendar.py, routes/admin.py, scripts
-# and tests still import from here.
-from services.auth.accounts import _mark_welcomed, _stamp_last_sign_in_for_test, _welcome_due  # noqa: F401
-from services.auth.dev_login import (  # noqa: F401
-    TEST_AUTH_ENVS, TEST_LOGIN_DEFAULT_TTL_SECONDS, TEST_LOGIN_MAX_TTL_SECONDS, _test_auth_enabled,
+# Moved to services/auth/ (#118): the names this module still uses.
+from services.auth.dev_login import (
+    TEST_LOGIN_DEFAULT_TTL_SECONDS, TEST_LOGIN_MAX_TTL_SECONDS, _test_auth_enabled,
 )
-from services.auth.oauth_state import (  # noqa: F401
-    OAUTH_STATE_COOKIE, _OAUTH_COOKIE_MAX_AGE, _OAUTH_FALLBACK_STORE, _REDIRECT_TOKEN_TTL_SECONDS,
-    _clamp_redirect_ttl, _clean_popup_id, _clean_return_to, _consume_oauth_nonce,
+from services.auth.oauth_state import (
+    OAUTH_STATE_COOKIE, _OAUTH_COOKIE_MAX_AGE, _REDIRECT_TOKEN_TTL_SECONDS,
+    _clean_popup_id, _clean_return_to, _consume_oauth_nonce,
     _decode_oauth_cookie, _decode_state, _encode_oauth_cookie, _encode_state,
-    _generate_pkce_pair, _google_client_config, _parse_redirect_ttl, clear_consumed_oauth_nonces,
-    clear_oauth_cookie,
+    _generate_pkce_pair, _google_client_config, clear_oauth_cookie,
 )
-from services.auth.pending import (  # noqa: F401
-    _PENDING_TOKEN_TTL_SECONDS, _mint_pending_token, _pending_token_claims, _pending_token_email,
-)
-from services.auth.signin import _email_verified  # noqa: F401
-from services.auth.waitlist import (  # noqa: F401
-    _mark_waitlist_joined, _pending_standing, _waitlist_entries, _waitlist_entry,
-)
+from services.auth.pending import _mint_pending_token, _pending_token_claims
+from services.auth.signin import _email_verified
+from services.auth.waitlist import _pending_standing, _waitlist_entry
 
 try:
     from google_auth_oauthlib.flow import Flow

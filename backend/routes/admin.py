@@ -58,10 +58,6 @@ from services.feature_flags import clear_feature_flags_cache, clear_user_roles_c
 from services.users_search import paginate_users
 from services.admin.roles import _role_slug
 
-# Moved to services/admin/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.admin.allowlist import _grant_linked_accounts  # noqa: F401  (re-export, #118)
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter()

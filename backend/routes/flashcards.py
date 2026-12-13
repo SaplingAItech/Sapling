@@ -47,10 +47,6 @@ from services.flashcards import (
     update_flashcard_set,
 )
 from services.flashcards.integrity import IntegrityRefused
-from services.flashcards.context import _course_grounding  # noqa: F401  (re-export, #118)
-from services.flashcards.import_flow import (  # noqa: F401  (re-export, #118)
-    MAX_UPLOAD_BYTES as _MAX_UPLOAD_BYTES,
-)
 
 router = APIRouter()
 

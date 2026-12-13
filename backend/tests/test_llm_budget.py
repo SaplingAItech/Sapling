@@ -343,7 +343,7 @@ def _exc() -> LLMBudgetExceeded:
 
 
 def test_the_tutor_json_route_passes_the_429_through():
-    from routes.learn import _agent_turn_or_http_error
+    from services.tutor.turns import _agent_turn_or_http_error
 
     async def turn():
         raise _exc()

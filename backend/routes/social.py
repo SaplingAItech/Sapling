@@ -33,10 +33,6 @@ from services.social import (
     rooms,
 )
 
-# Moved to services/social/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.social.rooms import _live_members, _touch_room  # noqa: F401  (re-export, #118)
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter()

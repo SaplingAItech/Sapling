@@ -1351,9 +1351,10 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
 def test_consume_pending_emits_session_started(sink):
-    import routes.learn as learn
+    from services.tutor.pending import _consume_pending
+    from services.tutor_sessions import PENDING_SESSIONS
 
-    learn.PENDING_SESSIONS["sess-p1"] = {
+    PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",
         "mode": "socratic",
         "topic": "Extremely Private Topic",
@@ -1362,7 +1363,7 @@ def test_consume_pending_emits_session_started(sink):
         "graph_update": {},
     }
     with patch_tutor("table"):
-        learn._consume_pending("sess-p1", "u1")
+        _consume_pending("sess-p1", "u1")
 
     events = _of_type(sink, "session.started")
     assert len(events) == 1

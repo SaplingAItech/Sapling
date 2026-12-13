@@ -32,8 +32,7 @@ from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
 
 # The response models, range scan and day bucketing live in
-# services/admin/analytics/ (#118). `_PAGE` and `_SCAN_CAP` are re-exported so
-# tests that set them across ADMIN_ANALYTICS_MODULES keep working.
+# services/admin/analytics/ (#118).
 from services.admin.analytics.models import (
     Bucket,
     CostPerActiveUser,
@@ -52,14 +51,7 @@ from services.admin.analytics.models import (
     UsageSummary,
     UserUsage,
 )
-from services.admin.analytics.scan import (  # noqa: F401  (re-export, #118)
-    _NOT_SYSTEM,
-    _PAGE,
-    _SCAN_CAP,
-    _as_float,
-    _as_int,
-    _scan_range,
-)
+from services.admin.analytics.scan import _NOT_SYSTEM, _as_float, _as_int, _scan_range
 from services.admin.analytics.series import _cost_series, _count_series
 
 logger = logging.getLogger("sapling.admin_analytics")

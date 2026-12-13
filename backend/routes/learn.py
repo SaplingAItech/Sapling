@@ -21,33 +21,6 @@ from models import StartSessionBody, ChatBody, RenameSessionBody
 from routes._docs import same_doc
 from services.quiz_ask import quoted_question_texts
 
-# ── Re-exports: every name that moved out of this file (#118) ────────────────
-from services.tutor.course import (  # noqa: F401  (re-export, #118)
-    _get_catalog_chunk,
-    _get_course_id_for_topic,
-)
-from services.tutor.messages import (  # noqa: F401  (re-export, #118)
-    _load_message_history,
-    _persisted_turn,
-    _turn_message_id,
-    save_message,
-    save_message_sync,
-)
-from services.tutor.pending import (  # noqa: F401  (re-export, #118)
-    _consume_pending,
-    _consume_pending_off_loop,
-)
-from services.tutor.sessions import _SESSION_COUNT_CONCURRENCY  # noqa: F401  (re-export, #118)
-from services.tutor.turns import (  # noqa: F401  (re-export, #118)
-    _MODEL_TROUBLE_DETAIL,
-    _agent_turn_or_http_error,
-)
-# Names this file imported from the session store under its own aliases.
-from services.tutor_sessions import (  # noqa: F401  (re-export, #118)
-    PENDING_SESSIONS,
-    elapsed_minutes as _elapsed_minutes,
-)
-
 router = APIRouter()
 
 
