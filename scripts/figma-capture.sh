@@ -11,8 +11,6 @@
 #
 # (Derived from scripts/gallery-shots.sh — same showcase stack.)
 #
-# Design: docs/superpowers/specs/2026-09-03-gallery-screenshots-design.md
-#
 #   boot the deterministic local stack in SHOWCASE mode
 #     → overlay the showcase seed
 #     → drive twelve screens with Playwright, writing frontend/public/gallery
