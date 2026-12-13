@@ -9,7 +9,7 @@
  * Once the backend serves these, the journeys can drop `mockMcp` and set the
  * flag with `setFlagDefault("mcp_connect", "on")` (support/db.ts) instead.
  */
-import type { Page, Route } from "@playwright/test";
+import type { APIResponse, Page, Route } from "@playwright/test";
 
 export const SERVER_URL = "https://api.saplinglearn.com/mcp";
 export const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback?code=e2e&state=e2e";
@@ -124,8 +124,19 @@ export async function markNotesFromClaude(page: Page, pending: number): Promise<
     const headers = { ...route.request().headers() };
     delete headers["if-none-match"];
     delete headers["if-modified-since"];
-    const res = await route.fetch({ headers });
-    const body = (await res.json()) as { notes: { id: string }[] };
+    let res: APIResponse;
+    let body: { notes: { id: string }[] };
+    try {
+      res = await route.fetch({ headers });
+      body = (await res.json()) as { notes: { id: string }[] };
+    } catch (error) {
+      // The page dropped this request while it was in flight (the list is
+      // fetched again on mount and the first read is aborted): its response
+      // is disposed, and the read that replaced it is answered by this same
+      // handler. Anything else is a real failure.
+      if (String(error).includes("disposed")) return;
+      throw error;
+    }
     const notes = body.notes.map((n, i) => ({
       ...n,
       source: i < pending ? "mcp" : "app",
