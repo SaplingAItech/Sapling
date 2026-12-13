@@ -568,9 +568,8 @@ def realtime_token(request: Request):
     is unset or unusable (fail closed: never a service-role or anon fallback;
     the room then works over REST only). Any other 503 (e.g. the guard could
     not read the account) is transient and has no such code. ``no-store``: it
-    is a credential. No feature flag: the endpoint stopped reading
-    ``realtime_rls`` with the anon path's removal (the flag stays registered
-    one release for old bundles only; see services/feature_flags.py).
+    is a credential. No feature flag: ``realtime_rls`` stopped gating it
+    when the anon path was removed, and the flag is deleted.
     """
     from db import user_jwt
 

@@ -149,6 +149,7 @@ ruff check .                    # lint, gated in CI against the ruff.toml baseli
 python scripts/lint_ratchet.py  # ruff ASYNC/bugbear/blind-except counted per file against lint_baseline.json; one more in any file fails CI, a fixed one asks for --shrink
 lint-imports                    # import-boundary contracts in .importlinter (#118), gated in CI after ruff
 python scripts/type_ratchet.py  # pyright (basic) against type_baseline.json; a new type error fails CI, a fixed one asks for --shrink (needs node; pyright is hash-locked in scripts/pyright)
+python3 ../scripts/baseline_guard.py --base origin/main  # CI (baseline-guard.yml): no ratchet baseline (backend or frontend) may gain a key or a higher count against the merge base; a deliberate growth needs the `baseline-growth-ok` PR label
 ruff format .                   # formatter — available, not yet CI-gated (see ruff.toml)
 ```
 
