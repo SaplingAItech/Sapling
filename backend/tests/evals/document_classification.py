@@ -526,13 +526,13 @@ CASES += SHAREABILITY_CASES
 # student's: personal_notes. The slide deck and the syllabus are the controls
 # the stricter prompt must not move.
 #
-# These four were added with the prompt change and have NO cassette yet: the
-# session that wrote them had no ANTHROPIC_API_KEY. In replay mode a case
-# without a cassette is left out of the dataset (below) rather than failing the
-# run, so CI keeps gating the recorded cases; record them with
-#     SAPLING_EVAL_MODE=record python tests/evals/document_classification.py
-# (the README's three-run procedure), commit the cassettes and re-run with
-# SAPLING_EVAL_UPDATE_BASELINES=1. From then on they gate like every other case.
+# These four were added with the prompt change and recorded on 2026-12-13 (the
+# README's three-run procedure; run log runs/document_classification_*.jsonl).
+# Their shareability is right in all three runs; the slide deck's category
+# comes back `lecture_notes`, a miss the CategoryEvaluator floor carries. In
+# replay mode a case without a cassette is still left out of the dataset
+# (below) rather than failing the run, so a case added later gates from its
+# first recording.
 AUTHORSHIP_CASES: list[Case[str, str]] = [
     Case(
         name="share_my_notes_from_lecture_7",
