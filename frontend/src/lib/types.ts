@@ -300,6 +300,13 @@ export interface UserProfile {
   majors: string[];
   minors: string[];
   school: string | null;
+  /** The school the student typed (onboarding or Settings), when they are not
+   * at a school Sapling knows. Only on the student's own profile; also what
+   * PATCH /api/profile/{id} takes to change it (null or "" clears it). */
+  school_name?: string | null;
+  /** Own profile only: whether one of the student's courses is from a school
+   *  Sapling lists (`school` may be a typed name). Not sent by every backend yet. */
+  school_listed?: boolean;
   roles: UserRole[];
   featured_achievements: UserAchievement[];
   equipped_cosmetics: EquippedCosmetics;
@@ -388,7 +395,10 @@ export interface GradebookSummary {
 // from GPA math); `credits` is null when the offering doesn't declare any.
 export interface GpaCourseRow {
   course_id: string;
+  /** "" for a course the student typed with no code: show course_name then. */
   course_code: string;
+  /** Not sent by every backend yet; the fallback label when there is no code. */
+  course_name?: string;
   semester: string;
   credits: number | null;
   percent: number | null;
@@ -687,6 +697,11 @@ export interface Note {
   last_summary_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Who wrote it: the app, or Claude through the MCP (flag `mcp_connect`).
+   *  Optional until every backend sends it; absent reads as "app". */
+  source?: 'app' | 'mcp';
+  /** A note Claude saved asks for review (`pending`) until it is kept. */
+  review_state?: 'pending' | 'kept' | null;
 }
 
 // ── Admin analytics (#121) ───────────────────────────────────────────────────

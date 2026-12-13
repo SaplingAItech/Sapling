@@ -249,6 +249,15 @@ def test_event_taxonomy_is_pinned():
         # test_encryption_aad.py.
         "encryption.binding_mismatch",
         "encryption.legacy_refused",
+        # Sapling MCP (services/mcp/events.py). Emit coverage lives in
+        # test_mcp_foundation.py.
+        "mcp.connected",
+        "mcp.disconnected",
+        "mcp.scope_changed",
+        "mcp.tool_called",
+        # Both bug-report paths (services/issue_reports.py); covered in
+        # test_mcp_tools.py.
+        "issue_report.submitted",
     })
 
 

@@ -374,6 +374,7 @@ ZPD_RATING_EVERY_N_CHECKS = 30
 # rows PKG-01 defines above; this block adds the rest.
 CHECK_ITEM_MAX_CHUNKS = 8  # † A6
 CHECK_ITEM_MAX_CONCEPTS_PER_DOC = 10  # † A6; per upload — the backfill is uncapped
+CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC = 5  # A172; per upload to a course the student typed (their own budget)
 CHECK_ITEM_OUTPUT_RETRIES = 2  # A6; mirrors agents/note_concepts.py
 CHECK_HASH_VERSION = "v1"
 CHECK_ITEM_INITIAL_PER_CONCEPT = 9  # † §3.5 = len(FORMATS) x len(DIFFICULTIES)
@@ -795,8 +796,18 @@ ITEM_STATS_MIN_N = 30
 ITEM_STATS_EASY_P = 0.90
 ITEM_STATS_HARD_P = 0.20
 ITEM_STATS_LOW_DISCRIMINATION = 0.20
+# Trov #174 (F2): `suspect_key` — the blind key solve confirms a key agrees
+# with its passages, not that the passages are right, so a wrong key can be
+# stored verified and graded against every student. Its trace in the numbers:
+# few students get it right, with confidence (the Wilson 95% interval's UPPER
+# bound under ITEM_STATS_HARD_P), and the item is not shown to separate
+# stronger from weaker students (no item–rest correlation of at least
+# ITEM_STATS_LOW_DISCRIMINATION from ITEM_STATS_MIN_N students). A warning for
+# staff in the review queue: it never holds the item.
 # The flags, in the order they are listed (the admin page labels each).
-ITEM_STATS_FLAGS = ("too_easy", "too_hard", "low_discrimination", "negative_discrimination")
+ITEM_STATS_FLAGS = (
+    "too_easy", "too_hard", "low_discrimination", "negative_discrimination", "suspect_key",
+)
 
 # ── Check-item alignment (spec §13 A119) ────────────────────────────────────
 # † items per check_items_verify call (agents/check_items_verify.py): one

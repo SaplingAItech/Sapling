@@ -476,6 +476,9 @@ class GuideDetail(GuideCard):
     """One guide, as the reader renders it."""
 
     content: GuideContent
+    #: Trov #176: its check questions count toward mastery (every source is
+    #: course material). False = practice (`services/study_guides/practice.py`).
+    checks_count: bool = True
     due_date: str | None
     use_history: bool
     read_sections: list[str]
@@ -571,3 +574,7 @@ class AnswerResult(BaseModel):
     #: moves mastery.
     counted: bool
     mastery: MasteryChange | None = None
+    #: Trov #176: the guide was written from more than course material (the
+    #: student's own notes or work among its sources), so no answer to it
+    #: moves mastery.
+    practice: bool = False

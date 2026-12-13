@@ -18,6 +18,12 @@
  *    its three panels, a refused control and the leave dialog —
  *    docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
+ *  - connecting Claude (Trov #168, #169; its API fulfilled in the browser,
+ *    support/mcp.ts): Settings > Connected accounts not connected (open, its
+ *    steps shown, collapsed) and connected (the banner, the course picker,
+ *    the Disconnect confirm, collapsed), the consent page (ready, expired,
+ *    signed out) and the notes Claude saved (the banner, the chip and the
+ *    review bar, the From Claude filter, a kept note);
  *  - the learning loop (on for every student): the Tutor home (ChatHome),
  *    New plan's concept grid, a plan session (its plan sidebar), the goal
  *    editor searching its concepts, the
@@ -30,7 +36,13 @@
  *    rated result, a multiple-choice check) and the retention check in its
  *    modal (its entry, opened with nothing eligible); a segment's ungraded
  *    guess (multiple choice, after the check-in) and the worked example's
- *    "why" prompt (spec §13 A138, A139); the calendar.
+ *    "why" prompt (spec §13 A138, A139); the calendar;
+ *  - a school and courses of the student's own: onboarding's school screen
+ *    with "My school isn't listed" and its name field, the courses screen for
+ *    another school (a typed course added) and for Boston University ("Add a
+ *    course that isn't listed" open); the Courses & Semesters hub's "Add your
+ *    own course", beside the catalog and alone (a typed school, routed); the
+ *    upload dialog's "Add "<text>" as your own course".
  *
  * Determinism: function mode (agents/function_handlers_e2e.py) supplies every
  * model's text; scans run with reduced motion and wait for animations to end.
@@ -50,8 +62,9 @@ import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { holdBuilding } from "./support/quizV2";
+import { forceMcpFlag, markNotesFromClaude, mockMcp } from "./support/mcp";
 import { mintStorageState } from "./support/session";
-import { USER_CAPPED, USER_LOOP } from "./support/stack";
+import { USER_ACTIVE, USER_CAPPED, USER_LOOP, USER_NEW } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
@@ -339,6 +352,61 @@ test("settings and a profile", async ({ page }) => {
   await page.goto(`/profile/${USER_SECOND}`);
   await expect(page.getByTestId("profile-add-friend").or(page.getByTestId("profile-friend-status"))).toBeVisible();
   await expectAccessible(page, "profile: another student");
+});
+
+test("connecting Claude: Settings before and after, the consent page and the notes Claude saved", async ({ page, browser }) => {
+  await forceMcpFlag(page);
+  const m = await mockMcp(page);
+  await page.goto("/settings/connections");
+  await expect(page.getByTestId("mcp-server-url")).toBeVisible();
+  await expectAccessible(page, "claude: not connected");
+  await page.getByTestId("mcp-connect").click();
+  await expect(page.getByTestId("mcp-connect-steps")).toBeVisible();
+  await expectAccessible(page, "claude: not connected, steps shown");
+  await page.getByTestId("mcp-collapse").click();
+  await expect(page.getByTestId("mcp-connect-collapsed")).toBeVisible();
+  await expectAccessible(page, "claude: not connected, collapsed");
+
+  m.connected = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByTestId("mcp-connected-banner")).toBeVisible();
+  await expectAccessible(page, "claude: connected");
+  await page.getByTestId("mcp-choose-courses").click();
+  await page.getByTestId("mcp-courses-some").check();
+  await expectAccessible(page, "claude: course picker");
+  await page.getByTestId("mcp-courses-cancel").click();
+  await page.getByTestId("mcp-disconnect").click();
+  await expect(page.getByTestId("mcp-disconnect-dialog")).toBeVisible();
+  await expectAccessible(page, "claude: disconnect confirm");
+  await page.getByTestId("mcp-disconnect-cancel").click();
+  await page.getByTestId("mcp-collapse").click();
+  await expect(page.getByTestId("mcp-card-body")).toBeHidden();
+  await expectAccessible(page, "claude: connected, collapsed");
+
+  await page.goto("/connect/claude?request=req-a11y");
+  await expect(page.getByTestId("mcp-consent-allow")).toBeVisible();
+  await expectAccessible(page, "claude: consent");
+  m.expired.add("req-old");
+  await page.goto("/connect/claude?request=req-old");
+  await expect(page.getByTestId("mcp-consent-expired")).toBeVisible();
+  await expectAccessible(page, "claude: consent, expired");
+
+  const out = await browser.newContext({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
+  const outPage = await out.newPage();
+  await outPage.route("**/api/mcp/oauth/request/*", (route) => route.fulfill({ status: 401, json: { detail: "Not authenticated" } }));
+  await outPage.goto("/connect/claude?request=req-a11y");
+  await expect(outPage.getByTestId("mcp-consent-signed-out")).toBeVisible();
+  await expectAccessible(outPage, "claude: consent, signed out");
+  await out.close();
+
+  await markNotesFromClaude(page, 1);
+  await page.goto("/notetaker");
+  await expect(page.getByTestId("mcp-note-review")).toBeVisible();
+  await expectAccessible(page, "claude: notes, waiting for review");
+  await page.getByTestId("mcp-notes-filter-claude").click();
+  await page.getByTestId("mcp-note-keep").click();
+  await expect(page.getByTestId("mcp-note-kept")).toBeVisible();
+  await expectAccessible(page, "claude: notes, From Claude, kept");
 });
 
 test("quiz: the home, the Advanced panel, a question and a verdict", async ({ page }) => {
@@ -1048,4 +1116,107 @@ test("retention check: opened with nothing eligible yet", async ({ browser }) =>
   } finally {
     await context.close();
   }
+});
+
+// ── A school and courses of the student's own ─────────────────────────────
+
+/** Onboarding from the start to the school screen (onboarding-guided.spec.ts's walk). */
+async function onboardingToSchool(page: Page) {
+  const next = page.getByTestId("onboarding-continue");
+  await page.goto("/onboarding");
+  await expect(page.getByTestId("onboarding-name")).toBeVisible({ timeout: 15_000 });
+  await expect(next).toBeEnabled({ timeout: 15_000 });
+  await next.click();
+  const dob = (part: string) => page.getByTestId(`onboarding-dob-${part}`);
+  await page.getByTestId("onboarding-dob").click();
+  await dob("year").click();
+  await dob("year-2000").click();
+  await dob("month").click();
+  await dob("month-6").click();
+  await dob("day-15").click();
+  await next.click();
+  await expect(page.getByTestId("onboarding-school-bu")).toBeVisible();
+}
+
+test("onboarding: another school, its typed courses, and a course that isn't listed", async ({ browser }) => {
+  const { context, page } = await signIn(browser, USER_NEW, "Rich New");
+  const next = page.getByTestId("onboarding-continue");
+  try {
+    await onboardingToSchool(page);
+    await page.getByTestId("onboarding-school-missing").click();
+    const schoolName = page.getByTestId("onboarding-school-name");
+    await expect(schoolName).toBeFocused();
+    await schoolName.fill("University of Michigan");
+    await expect(next).toBeEnabled();
+    await expectAccessible(page, "onboarding: my school isn't listed, its name");
+
+    await next.click();
+    await page.getByTestId("onboarding-year").click();
+    await page.getByTestId("onboarding-year-junior").click();
+    await next.click();
+    // Another school: no catalog search, the typed-course form open.
+    await expect(page.getByTestId("onboarding-custom-course-name")).toBeVisible();
+    await expect(page.getByTestId("onboarding-course-search")).toHaveCount(0);
+    await page.getByTestId("onboarding-custom-course-code").fill("CHEM 130");
+    await page.getByTestId("onboarding-custom-course-name").fill("General Chemistry");
+    await page.getByTestId("onboarding-custom-course-add").click();
+    await expect(page.getByTestId("onboarding-courses-picked")).toContainText("General Chemistry");
+    await expectAccessible(page, "onboarding: courses at another school, one typed");
+
+    // Back to the school, Boston University this time: the catalog, and the
+    // form behind "Add a course that isn't listed".
+    await page.getByTestId("onboarding-back").click();
+    await page.getByTestId("onboarding-back").click();
+    await page.getByTestId("onboarding-school-bu").click();
+    await next.click();
+    await next.click();
+    await expect(page.getByTestId("onboarding-course-search")).toBeVisible();
+    await page.getByTestId("onboarding-custom-course-toggle").click();
+    await expect(page.getByTestId("onboarding-custom-course-name")).toBeVisible();
+    await expectAccessible(page, "onboarding: courses at Boston University, a course that isn't listed open");
+  } finally {
+    await context.close();
+  }
+});
+
+/** The Courses & Semesters hub, opened from the dashboard (semester-rollover.spec.ts). */
+async function openCoursesHub(page: Page) {
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-course-rows")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("dashboard-courses-manage").click();
+  await expect(page.getByTestId("manage-courses-custom-name")).toBeVisible();
+}
+
+test("courses hub: add your own course, beside the catalog and on its own", async ({ page }) => {
+  await openCoursesHub(page);
+  await expect(page.getByTestId("manage-courses-search")).toBeVisible();
+  await page.getByTestId("manage-courses-custom-name").fill("Directed Study");
+  await expectAccessible(page, "courses hub: add your own course beside the catalog");
+
+  // A student who typed their own school and holds only courses of their
+  // own: their profile and courses are routed (fetched, then changed), and
+  // the hub offers no catalog.
+  await page.route(new RegExp(`/api/profile/${USER_ACTIVE}(\\?.*)?$`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), school_name: "University of Michigan" } });
+  });
+  await page.route(new RegExp(`/api/graph/${USER_ACTIVE}/courses(\\?.*)?$`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.json()) as { courses?: object[] };
+    await route.fulfill({ response, json: { ...body, courses: (body.courses ?? []).map((c) => ({ ...c, custom: true })) } });
+  });
+  await openCoursesHub(page);
+  await expect(page.getByTestId("manage-courses-search")).toHaveCount(0);
+  await expectAccessible(page, "courses hub: add your own course, no catalog");
+});
+
+test("upload dialog: a search with no match offers the text as your own course", async ({ page }) => {
+  await page.goto("/calendar");
+  await page.getByTestId("calendar-import-syllabus").click();
+  await expect(page.getByTestId("upload-modal")).toBeVisible();
+  await page.getByTestId("upload-modal-course-search").fill("Zzyzx Seminar");
+  await expect(page.getByTestId("upload-modal-course-add-own")).toBeVisible({ timeout: 15_000 });
+  await expectAccessible(page, "upload dialog: add as your own course");
 });

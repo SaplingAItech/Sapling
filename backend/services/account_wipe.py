@@ -35,6 +35,11 @@ Deleted (directly, or through the FK cascades noted):
   `learning_account_erase` RPC (service_role holds no DELETE on these two
   append-only records), learning_prequestions and learning_self_explanations.
   learning_evidence_voids goes by cascade from node_mastery_events.
+* last, the courses the student typed (`courses.owner_user_id`,
+  services/custom_courses.py) → their course_offerings, after their
+  course-keyed loop rows (check_items, check_item_reviews, check_item_audits,
+  check_item_draft_failures; A172); no `user_id` column, so not in
+  `WIPED_DIRECTLY`. The account copy keeps the courses it resolved.
 
 Kept: users row, user_profiles, user_settings (its `featured_achievement_ids`
 is emptied, since every achievement it named is gone), user_roles,
@@ -68,7 +73,10 @@ roles caches read tables the wipe keeps), so there is nothing to invalidate.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import datetime, timezone
+
+import httpx
 
 from db.connection import page_all, pg_quote_value, rpc, table
 from services import check_item_service, chunk_visibility
@@ -219,6 +227,15 @@ KEPT_PER_USER: dict[str, str] = {
         "given, so it is kept, and never bundled into another environment's account"
     ),
     "gradescope_credentials": "credentials, managed by the student",
+    "mcp_connections": (
+        "the student's grants to Claude (Sapling MCP): credentials like oauth_tokens, "
+        "managed by the student in Settings; their mcp_tokens go with them by cascade. "
+        "Never bundled: a grant and its tokens belong to the environment that issued them"
+    ),
+    "mcp_auth_codes": (
+        "MCP OAuth authorization requests, minutes-long sign-in state like "
+        "admin_passkey_challenges; never bundled"
+    ),
     "user_cosmetics": "purchased/unlocked cosmetics belong to the account",
     "friendships": "social graph, shared with another student",
     "room_members": "social: study-room membership",
@@ -390,12 +407,64 @@ def _wipe_documents(user_id: str) -> dict[str, int]:
     return counts
 
 
-def wipe_account_data(user_id: str) -> dict[str, int]:
+#: The learning loop's COURSE-keyed rows (spec §13 A172): a typed course's
+#: check items and their staff/drafting bookkeeping. None has a foreign key to
+#: `courses` (20261206174653_learning_system.sql), so no cascade removes them
+#: with the course; items first, then what names them.
+_COURSE_LOOP_TABLES = (
+    "check_items", "check_item_reviews", "check_item_audits", "check_item_draft_failures",
+)
+
+
+def _delete_course_loop_rows(course_id: str) -> None:
+    """Every course-keyed loop row of one of the student's typed courses
+    (theirs alone: drafted from their own material, A172). Raises on a failed
+    delete, so a re-run finishes it."""
+    for name in _COURSE_LOOP_TABLES:
+        table(name).delete(filters={"course_id": f"eq.{course_id}"})
+
+
+def _delete_owned_courses(user_id: str, keep: frozenset[str]) -> int:
+    """The courses the student typed (`courses.owner_user_id`,
+    services/custom_courses.py): study data, so they go, after every row
+    filed under them. Their offerings cascade. `keep` names owned courses the
+    caller is about to fill again (the account copy resolved them before its
+    wipe); their course-keyed loop rows go all the same (`_delete_course_loop_rows`:
+    items never travel, so the copy drafts afresh). A course something still references (another table's FK with no
+    delete action) is kept and logged, never a failed wipe: it stays private
+    to the student, and the account copy reuses it by code and name."""
+    owned = [
+        r["id"] for r in page_all(
+            table("courses"), "id", filters={"owner_user_id": f"eq.{user_id}"}, order="id",
+        )
+        if r.get("id")
+    ]
+    for course_id in owned:
+        _delete_course_loop_rows(course_id)
+    deleted = 0
+    for course_id in (c for c in owned if c not in keep):
+        try:
+            table("courses").delete(
+                filters={"id": f"eq.{course_id}", "owner_user_id": f"eq.{user_id}"},
+            )
+            deleted += 1
+        except httpx.HTTPStatusError as exc:
+            if exc.response is None or exc.response.status_code != 409:
+                raise
+            logger.warning(
+                "[account-wipe] kept owned course %s of %s: still referenced", course_id, user_id,
+            )
+    return deleted
+
+
+def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict[str, int]:
     """Delete `user_id`'s account data and reset its counters; keep the account.
 
     Returns rows deleted per table (directly issued deletes only; FK cascades
     such as assignments or messages are not counted). Raises `ValueError` for
     a blank id and `AccountWipeIncomplete` when a chunk withdrawal failed.
+    ``keep_courses``: owned courses (`courses.owner_user_id`) the wipe leaves
+    standing (the account copy's import, which resolved them already).
     """
     if not isinstance(user_id, str) or not user_id.strip():
         raise ValueError("wipe_account_data needs a non-empty user_id")
@@ -410,6 +479,8 @@ def wipe_account_data(user_id: str) -> dict[str, int]:
     counts.update(_erase_loop_records(user_id))
     for name, key in _USER_TABLES:
         counts[name] = _delete_owned(name, user_id, key)
+    # Last: every row above that is filed under an owned course is gone.
+    counts["courses"] = _delete_owned_courses(user_id, frozenset(keep_courses))
 
     table("users").update(
         dict(_COUNTER_RESET), filters={"id": f"eq.{user_id}"}, prefer_return_minimal=True,

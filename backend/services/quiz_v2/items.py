@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 
+from services import grounding as base_grounding
 from services.quiz_v2 import (
     errors,
     evidence,
@@ -500,6 +501,10 @@ def _commit(
         session_id=found.get("session_id"),
         gate_status=str(meta.get("gate") or "verified"),
         lint_flags=tuple(meta.get("lint_flags") or ()),
+        # Trov #175: only a key written from course material counts. An item
+        # stored without a key source (written before it was recorded) is
+        # unknown, and an unknown answer never counts.
+        key_course_material=base_grounding.provenance.counts_as_evidence(meta.get("key_source")),
         reported=bool(meta.get("reported")),
         revealed=bool(found.get("is_returning")),
         max_rung=hints_used,
