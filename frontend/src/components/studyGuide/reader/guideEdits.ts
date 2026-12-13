@@ -65,14 +65,14 @@ export function toggleRead(readSections: string[], sectionId: string): string[] 
 }
 
 /**
- * A check question was answered. The guide then holds what the server would
- * send for it on the next load: the answer, the question's correct option and
- * the explanation for this pick, and the mastery the answer may have moved.
+ * A check question was answered. The guide then holds the pick the student
+ * just made, the question's correct option, the explanation for that pick and
+ * the mastery the answer may have moved.
  *
- * The server keeps only the first answer, so a later pick comes back
- * uncounted and the guide keeps the first one it holds. Only when it holds
- * none (another tab answered first) is the uncounted pick shown, as the
- * nearest thing to what the server has.
+ * Every pick is shown, including a retry: the server keeps only the FIRST
+ * answer, so a later pick comes back uncounted and carries no mastery change,
+ * but the student still sees the option they just chose and how it was
+ * graded. Mastery moves only when the server sends a change with the pick.
  */
 export function recordAnswer(
   guide: GuideDetail,
@@ -80,7 +80,6 @@ export function recordAnswer(
   optionId: string,
   result: AnswerResult,
 ): GuideDetail {
-  if (!result.counted && guide.answers[blockId]) return guide;
   const explained = result.correct
     ? { explain_correct: result.explanation }
     : { explain_incorrect: result.explanation };

@@ -19,12 +19,32 @@ interface Moved {
   change: MasteryChange;
 }
 
-function Result({ block, answer, moved }: { block: CheckBlock; answer: CheckAnswer; moved: MasteryChange | null }) {
+function Result({
+  block,
+  answer,
+  moved,
+  retried,
+  counts,
+}: {
+  block: CheckBlock;
+  answer: CheckAnswer;
+  moved: MasteryChange | null;
+  /** The pick shown is a retry: graded and explained, but not counted. */
+  retried: boolean;
+  /** Whether this guide's checks move mastery at all (Trov #176). */
+  counts: boolean;
+}) {
   return (
     <div role="status" className={answer.correct ? s.right : s.wrong} data-testid={`guide-check-result-${block.id}`}>
       <span className={s.resultText}>
         <strong>{answer.correct ? "Correct." : "Not quite."}</strong>{" "}
         {answer.correct ? block.explain_correct : block.explain_incorrect}
+        {!answer.correct && <span className={s.retry}>Pick another answer to try again.</span>}
+        {retried && (
+          <span className={s.retry}>
+            {counts ? "Only your first answer counted toward mastery." : "Only your first answer was recorded."}
+          </span>
+        )}
       </span>
       {moved && moved.before !== moved.after && (
         <span className={s.moved}>
@@ -41,6 +61,9 @@ function Result({ block, answer, moved }: { block: CheckBlock; answer: CheckAnsw
  * the guide was written from the student's own notes or work (Trov #176):
  * then every answer is practice.
  *
+ * A wrong answer can be followed by another try: every later pick is graded
+ * and explained the same way, it just no longer moves mastery.
+ *
  * The pick and its explanation are read off the guide, not kept here: a
  * question that is rewritten under the same id starts unanswered.
  */
@@ -50,12 +73,16 @@ export function CheckBlockView({ block }: { block: CheckBlock }) {
   const answer = guide.answers[block.id];
   const [moved, setMoved] = React.useState<Moved | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [retried, setRetried] = React.useState(false);
 
   const pick = async (option: CheckOption) => {
+    // Picking the row already shown is a no-op; any OTHER row is a retry.
+    if (busy || answer?.option_id === option.id) return;
     setBusy(true);
     try {
       const result = await answerCheck(userId, guide.id, block.id, option.id);
-      // An uncounted pick leaves the first answer, and what it moved, shown.
+      // Only the first answer counts; a retry is shown, and says so.
+      setRetried(!result.counted);
       if (result.counted) setMoved(result.mastery && { optionId: option.id, change: result.mastery });
       update(current => recordAnswer(current, block.id, option.id, result));
     } catch {
@@ -105,6 +132,8 @@ export function CheckBlockView({ block }: { block: CheckBlock }) {
             block={block}
             answer={answer}
             moved={moved?.optionId === answer.option_id ? moved.change : null}
+            retried={retried}
+            counts={guide.checks_count !== false}
           />
         )}
       </div>

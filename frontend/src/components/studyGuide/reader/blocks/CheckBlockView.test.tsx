@@ -4,11 +4,13 @@
  * remembers by itself: a question rewritten under the same id is unanswered.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/studyGuide/api", () => ({ answerCheck: vi.fn() }));
 
 import { ToastProvider } from "@/components/ToastProvider";
+import { answerCheck } from "@/lib/studyGuide/api";
 import type { CheckBlock, GuideDetail } from "@/lib/studyGuide/types";
 
 import { ReaderProvider, type Reader } from "../ReaderContext";
@@ -29,14 +31,14 @@ const BLOCK: CheckBlock = {
   concept: "Loops",
 };
 
-function view(guide: GuideDetail, block: CheckBlock) {
+function view(guide: GuideDetail, block: CheckBlock, update: Reader["update"] = () => {}) {
   const reader: Reader = {
     userId: "u1",
     guide,
     mode: "read",
     generating: false,
     rewriting: null,
-    update: () => {},
+    update,
     regenerateBlock: () => {},
     askTutor: async () => {},
     tutorBusy: false,
@@ -74,5 +76,42 @@ describe("the check block", () => {
     expect(screen.queryByTestId("guide-check-result-s1-i8")).not.toBeInTheDocument();
     expect(screen.getByTestId("guide-check-option-s1-i8-b")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("guide-check-option-s1-i8-b")).not.toHaveAccessibleName(/correct answer/);
+  });
+});
+
+describe("a wrong answer", () => {
+  it("invites another try", () => {
+    render(view(fixtureGuide({ answers: { "s1-i8": { option_id: "a", correct: false } } }), BLOCK));
+    expect(screen.getByTestId("guide-check-result-s1-i8")).toHaveTextContent("Pick another answer to try again.");
+  });
+
+  it("leaves every option pickable, so the next pick is graded", async () => {
+    const mocked = vi.mocked(answerCheck);
+    mocked.mockResolvedValue({
+      correct: true,
+      correct_id: "b",
+      explanation: "0, 2, 4 and 6 pass the test.",
+      // The server keeps the first answer: a retry is graded, not counted.
+      counted: false,
+      mastery: null,
+    });
+    const update = vi.fn();
+    const answered = fixtureGuide({ answers: { "s1-i8": { option_id: "a", correct: false } } });
+    render(view(answered, BLOCK, update));
+
+    await userEvent.click(screen.getByTestId("guide-check-option-s1-i8-b"));
+
+    await waitFor(() => expect(mocked).toHaveBeenCalledWith("u1", answered.id, "s1-i8", "b"));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-send the option already shown", async () => {
+    const mocked = vi.mocked(answerCheck);
+    mocked.mockClear();
+    render(view(fixtureGuide({ answers: { "s1-i8": { option_id: "a", correct: false } } }), BLOCK));
+
+    await userEvent.click(screen.getByTestId("guide-check-option-s1-i8-a"));
+
+    expect(mocked).not.toHaveBeenCalled();
   });
 });

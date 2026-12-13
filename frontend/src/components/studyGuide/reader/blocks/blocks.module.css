@@ -205,6 +205,8 @@
 .right { background: var(--sap-100); color: var(--sap-800); }
 .wrong { background: var(--err-soft); color: color-mix(in srgb, var(--err) 80%, var(--ink-900)); }
 .resultText { flex: 1 1 280px; }
+/* The nudge to try again, and the note that a retry is not counted. */
+.retry { display: block; margin-top: var(--sp-2); font-size: var(--fs-sm); opacity: 0.85; }
 .moved { display: inline-flex; align-items: center; gap: var(--sp-4); font-weight: 700; }
 
 /* ── print (Export PDF) ──────────────────────────────────────────────────── */
