@@ -14,19 +14,13 @@ import pytest
 SHIMS = {
     "services.quiz_algebra": "services.quiz.algebra",
     "services.quiz_config": "services.quiz.config",
-    "services.quiz_context_service": "services.quiz.context",
-    "services.quiz_distractors": "services.quiz.distractors",
-    "services.quiz_errors": "services.quiz.errors",
-    "services.quiz_grading": "services.quiz.grading",
     "services.quiz_identity": "services.quiz.identity",
     "services.quiz_repetition": "services.quiz.repetition",
-    "services.quiz_reserve": "services.quiz.reserve",
     "services.quiz_signals": "services.quiz.signals",
     "services.gradescope_jobs": "services.gradescope.jobs",
     "services.gradescope_service": "services.gradescope.client",
     "services.flashcard_import_service": "services.flashcards.importing",
     "services.gradebook_service": "services.gradebook.grades",
-    "services.admin_db_scope": "services.admin.analytics.db_scope",
 }
 
 

@@ -170,7 +170,7 @@ def _stored_questions(row):
     return decrypt_json_column(row["questions_json"], bind=bind("quiz_attempts", "questions_json", row))
 
 
-# ── services/quiz_reserve.py ────────────────────────────────────────────────
+# ── services/quiz/reserve.py ────────────────────────────────────────────────
 
 
 def _lookup(rows, questions):

@@ -18,7 +18,8 @@ Moved out of the route (names unchanged, re-exported by ``routes/quiz.py``):
 - ``submission``: grading, score/mastery writes, ``submit_quiz``.
 - ``plan``: ``quiz_plan``, the learning loop's concept plan (spec §13 A143).
 
-Moved from ``services/quiz_*.py`` (the old paths are aliases of these):
+Moved from ``services/quiz_*.py`` (the old paths of ``algebra``, ``config``,
+``identity``, ``repetition`` and ``signals`` are still aliases of these):
 ``algebra``, ``config``, ``context`` (was ``quiz_context_service``),
 ``distractors``, ``errors``, ``grading``, ``identity``, ``repetition``,
 ``reserve``, ``signals``.
