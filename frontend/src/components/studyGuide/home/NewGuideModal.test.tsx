@@ -312,6 +312,134 @@ describe("materials", () => {
   });
 });
 
+/**
+ * A term's worth of materials is `FILTERS_FROM` or more, so the checklist
+ * carries its toolbar. Listed the way a class sends them: oldest first, and
+ * deliberately neither alphabetical nor grouped by type.
+ */
+const LECTURES: GuideOptions = {
+  scopes: [{ kind: "course", id: null, title: "Whole course", due_date: null, suggested_material_ids: ["d3", "d5"] }],
+  materials: [
+    material("d1", "Syllabus.pdf", "syllabus"),
+    material("d2", "CS330-Lec2-sorting.pdf", "slides"),
+    material("d3", "CS330-Lec10-greedy.pdf", "lecture_notes"),
+    material("d4", "Discussion 3.pdf", "section"),
+    material("d5", "CS330-Lec19-seqalign.pdf", "slides"),
+    material("d6", "Midterm review.pdf", "slides"),
+  ],
+};
+
+describe("finding one material among a term of them", () => {
+  /** The ids of the rows the checklist shows, in the order it shows them. */
+  const shown = () =>
+    screen.getAllByRole("checkbox").map(el => el.getAttribute("data-testid")?.replace("guide-new-material-", ""));
+  const search = () => screen.getByTestId("guide-new-materials-search");
+  const count = () => screen.getByTestId("guide-new-materials-count");
+
+  /** Picks `value` from one of the field's menus (Sort, Show). */
+  async function pickMenu(user: ReturnType<typeof userEvent.setup>, menu: string, value: string) {
+    await user.click(screen.getByTestId(`guide-new-materials-${menu}`));
+    await user.click(screen.getByTestId(`guide-new-materials-${menu}-${value}`));
+  }
+
+  /** The dialog on a class with a term of materials. */
+  const term = () => {
+    mocks.options.mockResolvedValue(LECTURES);
+    return modal();
+  };
+
+  it("leaves a short list alone: three materials need no search", async () => {
+    await modal();
+    expect(shown()).toEqual(["d1", "d2", "d3"]);
+    expect(screen.queryByTestId("guide-new-materials-search")).toBeNull();
+  });
+
+  it("opens in the class's own order, with the search and its menus over it", async () => {
+    await term();
+    expect(shown()).toEqual(["d1", "d2", "d3", "d4", "d5", "d6"]);
+    expect(search()).toHaveValue("");
+    expect(screen.getByTestId("guide-new-materials-sort")).toHaveTextContent(/^SortOldest first$/);
+    expect(screen.getByTestId("guide-new-materials-scope")).toHaveTextContent(/^ShowAll$/);
+  });
+
+  it("searches the file name through its dashes, and the type as words", async () => {
+    const user = await term();
+    await user.type(search(), "lec19");
+    expect(shown()).toEqual(["d5"]);
+    expect(count()).toHaveTextContent("2 of 6 selected · 1 shown");
+
+    await user.clear(search());
+    await user.type(search(), "lecture notes");
+    expect(shown()).toEqual(["d3"]);
+  });
+
+  it("says when nothing matches, and offers the way back", async () => {
+    const user = await term();
+    await user.type(search(), "quantum");
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+    expect(screen.getByTestId("guide-new-materials-empty")).toHaveTextContent("No materials match “quantum”.");
+    await user.click(screen.getByTestId("guide-new-materials-reset"));
+    expect(search()).toHaveValue("");
+    expect(shown()).toHaveLength(6);
+  });
+
+  it("orders by name with the lecture numbers read as numbers, by type, and newest first", async () => {
+    const user = await term();
+    await pickMenu(user, "sort", "name");
+    expect(shown()).toEqual(["d2", "d3", "d5", "d4", "d6", "d1"]);
+    await pickMenu(user, "sort", "name_desc");
+    expect(shown()).toEqual(["d1", "d6", "d4", "d5", "d3", "d2"]);
+    await pickMenu(user, "sort", "type");
+    expect(shown()).toEqual(["d3", "d4", "d2", "d5", "d6", "d1"]);
+    await pickMenu(user, "sort", "recent");
+    expect(shown()).toEqual(["d6", "d5", "d4", "d3", "d2", "d1"]);
+    // Ordering is about what is shown: the request keeps the class's order.
+    await waitFor(() => expect(lastPlanRequest().material_ids).toEqual(["d3", "d5"]));
+  });
+
+  it("shows only the suggested materials, or only the selected ones", async () => {
+    const user = await term();
+    await pickMenu(user, "scope", "suggested");
+    expect(shown()).toEqual(["d3", "d5"]);
+    await pickMenu(user, "scope", "all");
+    await user.click(tile("d1"));
+    await pickMenu(user, "scope", "selected");
+    expect(shown()).toEqual(["d1", "d3", "d5"]);
+  });
+
+  it("narrowed, the quick picks take only the rows on screen", async () => {
+    const user = await term();
+    await user.type(search(), "lec");
+    expect(shown()).toEqual(["d2", "d3", "d5"]);
+    expect(screen.getByTestId("guide-new-materials-all")).toHaveTextContent("All shown");
+
+    // All shown adds to the selection rather than replacing it...
+    await user.click(screen.getByTestId("guide-new-materials-all"));
+    await user.clear(search());
+    expect(selected()).toEqual(["d2", "d3", "d5"]);
+
+    // ...and None shown clears only those rows.
+    await user.type(search(), "lec19");
+    expect(screen.getByTestId("guide-new-materials-none")).toHaveTextContent("None shown");
+    await user.click(screen.getByTestId("guide-new-materials-none"));
+    await user.clear(search());
+    expect(selected()).toEqual(["d2", "d3"]);
+    expect(screen.getByTestId("guide-new-materials-all")).toHaveTextContent(/^All$/);
+  });
+
+  it("starts fresh on the next class: its search is about this one's list", async () => {
+    const user = await term();
+    await user.type(search(), "lec19");
+    expect(shown()).toEqual(["d5"]);
+
+    await user.click(screen.getByTestId("guide-new-class"));
+    await user.click(screen.getByTestId("guide-new-class-option-c2"));
+    await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith("u1", "c2", null));
+    expect(search()).toHaveValue("");
+    expect(shown()).toHaveLength(6);
+  });
+});
+
 describe("quiz history", () => {
   it("is on by default, and the switch turns it off in the request", async () => {
     const user = await modal();

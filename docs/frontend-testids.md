@@ -1358,8 +1358,13 @@ The New study guide dialog on the Study guides page.
 | `guide-new-goal-{goal}` | its options: `practice`, `review`, `exam_prep` |
 | `guide-new-depth` | the Depth toggle (container) |
 | `guide-new-depth-{depth}` | its options: `cram`, `standard`, `deep` |
-| `guide-new-materials-count` | "n of m selected", or the note that the class has no material yet |
-| `guide-new-materials-suggested` / `-all` / `-none` | the three quick picks over the tiles |
+| `guide-new-materials-count` | "n of m selected", plus "· n shown" while the list is narrowed, or the note that the class has no material yet |
+| `guide-new-materials-suggested` / `-all` / `-none` | the three quick picks over the tiles (All / None read "All shown" / "None shown", and take only the rows on screen, while the list is narrowed) |
+| `guide-new-materials-search` | the search over this class's materials (from six materials up) |
+| `guide-new-materials-sort` | its Sort menu; each option is `-{sort}`: `oldest`, `recent`, `name`, `name_desc`, `type` |
+| `guide-new-materials-scope` | its Show menu; each option is `-{scope}`: `all`, `suggested`, `selected` |
+| `guide-new-materials-empty` | why the search or the Show menu left no rows |
+| `guide-new-materials-reset` | "Show all materials", beside that note |
 | `guide-new-material-{documentId}` | one material tile (`aria-pressed`; `aria-disabled` when the cap is reached and it is off) |
 | `guide-new-upload` | the "Add from Library or upload" tile |
 | `guide-new-materials-cap` | the note shown once 30 materials are selected |
