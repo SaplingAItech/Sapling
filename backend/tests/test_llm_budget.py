@@ -372,7 +372,7 @@ def test_the_429_body_carries_code_message_and_reset():
 
 
 def test_quiz_generation_answers_its_daily_limit_code_and_refunds_the_slot(monkeypatch):
-    import routes.quiz as quiz
+    from services.quiz import generation
     from services.quiz.errors import QuizAPIError, QuizErrorCode
     from tests.split_patches import setattr_quiz
 
@@ -386,7 +386,7 @@ def test_quiz_generation_answers_its_daily_limit_code_and_refunds_the_slot(monke
                            use_shared_context=True, model_pref=None,
                            question_format="multiple_choice", num_questions=5)
     with pytest.raises(QuizAPIError) as exc:
-        asyncio.run(quiz._generate_or_502(
+        asyncio.run(generation._generate_or_502(
             body, request_id="rid", course_id="c1", concept_name="limits",
             times_studied=None, count=5, slot=1.5,
         ))

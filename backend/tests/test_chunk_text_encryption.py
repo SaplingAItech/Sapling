@@ -200,7 +200,7 @@ def test_the_quiz_drops_a_catalog_duplicate_after_encryption():
     TEXT. Encryption would break that silently — two ciphertexts of the same
     passage never compare equal — and the only symptom is the course description
     sent to the model twice."""
-    from routes.quiz import BuCodeLookup, _course_material
+    from services.quiz.grounding import BuCodeLookup, _course_material
     from services.rag_service import Retrieval
 
     catalog = "CS 330. Prerequisites: CS 112."

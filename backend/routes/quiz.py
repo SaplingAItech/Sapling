@@ -5,10 +5,9 @@ Split into ``services/quiz/`` in #118. Each handler below is a thin wrapper
 over the same-named function in that package, which holds the handler's body
 verbatim; the wrapper keeps the FastAPI signature and the docstring OpenAPI
 publishes. Every helper, constant and class that used to live in this file
-moved under its old name (``services/quiz/__init__.py`` has the map) and is
-re-exported here, so ``from routes.quiz import _foo`` keeps working. A test
-patch must target the module that LOOKS UP the name now (see
-``tests/split_patches.py``).
+moved under its old name (``services/quiz/__init__.py`` has the map); import
+it from there. A test patch must target the module that LOOKS UP the name
+now (see ``tests/split_patches.py``).
 """
 from fastapi import APIRouter, BackgroundTasks, Request
 
@@ -16,40 +15,6 @@ import services.quiz as quiz_service
 from models import AnswerQuestionBody, GenerateQuizBody, SubmitQuizBody
 from routes._docs import same_doc
 from services.quiz.config import quiz_config_payload
-
-# ── Re-exports: every name that moved out of this file (#118) ────────────────
-from services.quiz.attempts import (  # noqa: F401  (re-export, #118)
-    _attempt_status,
-    _insert_attempt,
-    _sweep_abandoned,
-)
-from services.quiz.generation import (  # noqa: F401  (re-export, #118)
-    _PREF_MODEL_NAMES,
-    _generate_or_502,
-    _quiz_via_agent,
-    _resolve_model_pref,
-)
-from services.quiz.grounding import (  # noqa: F401  (re-export, #118)
-    BuCodeLookup,
-    CourseMaterial,
-    CourseRow,
-    _course_material,
-    _course_row,
-    _log_rag_uncovered,
-    _resolve_bu_code,
-)
-from services.quiz.limits import (  # noqa: F401  (re-export, #118)
-    _daily_spend_exceeded,
-    _refund_generate_slot,
-)
-from services.quiz.submission import PROMPTS_DIR  # noqa: F401  (re-export, #118)
-from services.quiz.wire import (  # noqa: F401  (re-export, #118)
-    _agent_question_to_wire,
-    _is_wire_question,
-    _resolved_difficulty,
-    _strip_answer_key,
-    _validate_wire_question,
-)
 
 router = APIRouter()
 

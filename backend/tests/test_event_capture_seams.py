@@ -985,7 +985,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
         mock.insert.return_value = []
         return mock
 
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
@@ -1032,7 +1032,7 @@ def test_ungrounded_generation_emits_rag_uncovered(sink):
     resolves but has zero indexed chunks — a different problem from a course
     whose material simply didn't match the concept."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1091,7 +1091,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     """The two reasons need different fixes — index the course, versus look
     at why retrieval missed. Collapsing them would waste the signal."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(

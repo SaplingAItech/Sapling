@@ -5,7 +5,7 @@ What used to be ``routes/quiz.py`` (3,148 lines) plus the ten flat
 ``services/quiz_*.py`` modules. The route is now the HTTP surface only; each
 handler's body lives here under the handler's own name.
 
-Moved out of the route (names unchanged, re-exported by ``routes/quiz.py``):
+Moved out of the route (names unchanged):
 
 - ``limits``: daily spend cap and rate-limit refund (#544 F1, #760).
 - ``wire``: the stored/served question shape and its validity checks.
