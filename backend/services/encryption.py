@@ -34,7 +34,10 @@ READS
 * v2, without a binding: the same hard failure. A reader that has not been
   threaded through cannot open v2 data by accident.
 * v1 or plaintext: today's path (AAD None; plaintext comes back raw with a
-  WARNING) while legacy reads are allowed for the binding's table. Once they
+  WARNING) while legacy reads are allowed for the binding's table. A value
+  shaped like v1 ciphertext that does not open (another key, a corrupt row)
+  is not plaintext: the soft helpers read it as ``None``, logged with its
+  traceback, never the raw value (Trov ticket 183). Once they
   are not (``ENCRYPTION_LEGACY_READS=refuse``, or the table in
   ``ENCRYPTION_STRICT_TABLES``), a bound read of anything without the ``enc2:``
   prefix is refused like a mismatch (``encryption.legacy_refused``): that is
@@ -549,6 +552,22 @@ def _refuse_non_string(value: Any, bind_: Binding | None) -> bool:
     return False
 
 
+def _where(bind_: Binding | None) -> str:
+    """``table.column`` for a log line: never the value or the row key."""
+    return f"{bind_.table}.{bind_.column}" if bind_ is not None else "an unbound value"
+
+
+def _v1_shaped(value: str) -> bool:
+    """Strict base64 of at least a nonce and a GCM tag: what a v1 value looks
+    like. Plaintext almost never is (a space, ``@``, ``.`` or a length that is
+    not a multiple of four rules it out), and one that happens to be reads as
+    None, the safe side."""
+    try:
+        return len(base64.b64decode(value, validate=True)) >= _NONCE_BYTES + 16
+    except ValueError:
+        return False
+
+
 def decrypt_if_present(value: Any, *, bind: Binding | None = None) -> str | None:
     if value is None:
         return None
@@ -558,8 +577,18 @@ def decrypt_if_present(value: Any, *, bind: Binding | None = None) -> str | None
         return decrypt(value, bind=bind)
     except EncryptionError:
         return None
-    except Exception as e:
-        logger.warning("decrypt_if_present fallback to raw value: %s", e)
+    except Exception:
+        if _v1_shaped(value):
+            # Ciphertext under another key or a corrupt row: handing it back
+            # would pass ciphertext on as if it were content (Trov ticket 183).
+            logger.warning(
+                "decrypt_if_present: ciphertext in %s does not open, read as None",
+                _where(bind), exc_info=True,
+            )
+            return None
+        # Legacy plaintext, readable while legacy reads are allowed (a refused
+        # read raised LegacyRefused above).
+        logger.warning("decrypt_if_present fallback to legacy plaintext in %s", _where(bind))
         return value
 
 

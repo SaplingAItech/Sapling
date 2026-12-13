@@ -523,11 +523,13 @@ def test_strict_decrypt_refuses_wrong_key_ciphertext(use):
         account_bundle.export_account(UID)
 
 
-def test_soft_decrypt_would_have_shipped_the_ciphertext():
-    """Why the strict path exists: the app's read helper returns a wrong-key
-    value unchanged, which an export would have shipped as 'plaintext'."""
+def test_a_wrong_key_value_neither_ships_nor_passes_silently():
+    """Why the strict path exists: the app's read helper reads a wrong-key
+    value as None (Trov ticket 183; it used to hand it back unchanged, which an export
+    would have shipped as 'plaintext'). The export must not drop it quietly
+    either, so the strict path refuses."""
     ct = enc(KEY_C, "secret")
-    assert encryption.decrypt_if_present(ct) == ct
+    assert encryption.decrypt_if_present(ct) is None
     with pytest.raises(BundleError):
         account_bundle._decrypt_text(ct, "t.c", encryption.bind("notes", "body", "n-1"))
 
