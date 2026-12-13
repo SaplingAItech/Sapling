@@ -272,6 +272,9 @@ function Materials({ guide, loading, onUpload }: { guide: NewGuide; loading: boo
   }
   return (
     <MaterialTiles
+      // Keyed by class: its search and sort are about that class's list, and
+      // start fresh when another class's materials take its place.
+      key={guide.form.courseId}
       materials={guide.materials}
       selected={guide.form.materialIds}
       suggested={guide.form.scope?.suggested_material_ids ?? []}

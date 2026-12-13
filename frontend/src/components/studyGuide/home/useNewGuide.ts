@@ -6,6 +6,7 @@ import { getGuideOptions } from "@/lib/studyGuide/api";
 import type { Depth, Goal, GuideOptions, GuideRequest, MaterialOption, ScopeOption } from "@/lib/studyGuide/types";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 
+import { deselect, selectAlso } from "./materialsModel";
 import {
   DEFAULT_DEPTH,
   DEFAULT_GOAL,
@@ -46,8 +47,11 @@ export interface NewGuide {
   setUseHistory: (on: boolean) => void;
   toggleMaterial: (id: string) => void;
   pickSuggested: () => void;
-  pickAll: () => void;
-  pickNone: () => void;
+  /** Selects `ids` on top of the selection (the checklist's shown rows), or
+   *  replaces it with every material when they are left out. */
+  pickAll: (ids?: string[]) => void;
+  /** Deselects `ids`, or empties the selection when they are left out. */
+  pickNone: (ids?: string[]) => void;
   /** Reads the class's options again. */
   retry: () => void;
   /** After an upload: reads the materials again and selects the new ones. */
@@ -170,8 +174,8 @@ export function useNewGuide({ userId, courses, semester, initialTarget, initialC
     setGoal, setDepth, setUseHistory,
     toggleMaterial: id => setSelected(now => toggleId(now, id)),
     pickSuggested: () => setSelected(suggestedIds(scope, materials)),
-    pickAll: () => setSelected(allIds(materials)),
-    pickNone: () => setSelected([]),
+    pickAll: ids => setSelected(now => (ids ? selectAlso(now, ids, materials) : allIds(materials))),
+    pickNone: ids => setSelected(now => (ids ? deselect(now, ids) : [])),
     // Back to loading: the failure (and its Try again) goes while the class is
     // read again, so one retry is in flight at a time. The effect's request
     // token still drops the answer to any earlier read.
