@@ -44,8 +44,8 @@ from services.gradebook import (
 )
 from services.gradebook import grades as gradebook_service
 # Enrollment resolution + loaders live in services/gradebook/enrollments.py
-# (#118); the old private names stay importable/patchable here.
-from services.gradebook import (  # noqa: F401  (re-export, #118)
+# (#118).
+from services.gradebook import (
     course_meta as _course_meta,
     enrollment_grade as _enrollment_grade,
     load_assignments as _load_assignments,

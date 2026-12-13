@@ -943,7 +943,7 @@ MULTI_CONCEPT_PER_CONCEPT_SESSION = 1
 # A144: the quiz's three difficulty names, easiest first. A difficulty the
 # learner model chooses is the loop's: the band's LOOP_CHECK_DIFFICULTY_BY_BAND
 # level (1-3) names the quiz difficulty at that position, so the quiz targets
-# the level an in-session check would. Equal to services/quiz_config.py's
+# the level an in-session check would. Equal to services/quiz/config.py's
 # CONCRETE_DIFFICULTIES (pinned by test).
 QUIZ_DIFFICULTY_NAMES = ("easy", "medium", "hard")
 # † A144: the misconception keys one planned quiz names to the writing model —

@@ -985,7 +985,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
         mock.insert.return_value = []
         return mock
 
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
@@ -1032,7 +1032,7 @@ def test_ungrounded_generation_emits_rag_uncovered(sink):
     resolves but has zero indexed chunks — a different problem from a course
     whose material simply didn't match the concept."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1091,7 +1091,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     """The two reasons need different fixes — index the course, versus look
     at why retrieval missed. Collapsing them would waste the signal."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1351,9 +1351,10 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
 def test_consume_pending_emits_session_started(sink):
-    import routes.learn as learn
+    from services.tutor.pending import _consume_pending
+    from services.tutor_sessions import PENDING_SESSIONS
 
-    learn.PENDING_SESSIONS["sess-p1"] = {
+    PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",
         "mode": "socratic",
         "topic": "Extremely Private Topic",
@@ -1362,7 +1363,7 @@ def test_consume_pending_emits_session_started(sink):
         "graph_update": {},
     }
     with patch_tutor("table"):
-        learn._consume_pending("sess-p1", "u1")
+        _consume_pending("sess-p1", "u1")
 
     events = _of_type(sink, "session.started")
     assert len(events) == 1

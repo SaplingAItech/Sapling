@@ -5,7 +5,7 @@ POST /submit: grading a claimed attempt, the score/mastery writes, the
 background quiz-context update and the G8 gamification block.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import json
 import logging
