@@ -477,8 +477,8 @@ def _run(row: dict) -> IndexOutcome:
         confidence=row.get("shareability_confidence"),
         screen=screen_from_stored(row.get("share_block_reason"), text),
         # Provenance (grounding audit F6): `_load` reads `*`, so the row
-        # carries `source` once PR #1057's column exists; until then it is
-        # absent and the decision is the pre-provenance one. `mcp` is private.
+        # carries documents.source (20261212223706_mcp_connect.sql). `mcp`
+        # is private.
         source=row.get("source"),
     )
     if visibility == PRIVATE and _feeds_shared_chunks(doc_id):

@@ -689,19 +689,6 @@ def test_the_injection_suite_sends_every_write_tools_input():
     assert mcp_payloads and all(p["note"] in keys and p["path"] == "note_chat" for p in mcp_payloads)
 
 
-def _decide_visibility_takes_source() -> bool:
-    import inspect
-
-    from services import chunk_visibility
-
-    return "source" in inspect.signature(chunk_visibility.decide_visibility).parameters
-
-
-@pytest.mark.xfail(
-    not _decide_visibility_takes_source(), strict=True,
-    reason="the source='mcp' gate is chunk_visibility.decide_visibility(source=), PR #1059; "
-           "this branch only lets the item-source read name the column",
-)
 @pytest.mark.parametrize("path", ["single", "batch"])
 def test_an_mcp_document_is_never_a_check_item_source(monkeypatch, path):
     """MCP spec "Grounding", rule 3: a document Claude wrote is never an item

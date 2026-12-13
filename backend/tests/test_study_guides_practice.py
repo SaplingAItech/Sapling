@@ -67,6 +67,8 @@ def test_every_source_course_material_counts(docs):
     {"shareability_confidence": 0.4},
     {"shareability_confidence": None},
     {"share_block_reason": "student_authored:own_notes"},
+    # a document Claude wrote through the MCP (documents.source)
+    {"source": "mcp"},
 ])
 def test_one_source_that_is_not_course_material_makes_it_practice(docs, bad):
     docs([_doc("d1"), _doc("d2", **bad)])

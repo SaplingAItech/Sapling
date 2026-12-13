@@ -16,6 +16,9 @@
 --                        (the same test as the access rule's own-rows branch);
 --   is_course_material   some LIVE source document of the row is course
 --                        material under the rule the share decision uses:
+--                        made in the app (`documents.source = 'app'`, from
+--                        20261212223706_mcp_connect.sql: a document the MCP
+--                        connector wrote is never course material),
 --                        `shareability = 'course_material'`, its stored
 --                        confidence at or above the share floor
 --                        (`services/chunk_visibility.py::MIN_SHARE_CONFIDENCE`,
@@ -157,7 +160,8 @@ AS $$
     LEFT JOIN LATERAL (
         SELECT
             bool_or(
-                d.shareability = 'course_material'
+                d.source = 'app'
+                AND d.shareability = 'course_material'
                 AND d.shareability_confidence >= 0.6
                 AND coalesce(btrim(d.share_block_reason), '') = ''
             ) AS course_material,

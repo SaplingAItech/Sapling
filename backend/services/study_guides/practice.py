@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 #: What `document_is_course_material` reads. `deleted_at` is NOT read: a
 #: document deleted after the guide was written was what the guide was
 #: written from, and its label then is the one that counts.
-_COLUMNS = "id,shareability,shareability_confidence,share_block_reason"
+_COLUMNS = "id,shareability,shareability_confidence,share_block_reason,source"
 
 
 def document_ids(content: GuideContent) -> list[str]:

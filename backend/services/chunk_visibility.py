@@ -107,13 +107,14 @@ MIN_SHARE_CONFIDENCE = 0.6
 ORIGIN_DOCUMENT = "document"
 ORIGIN_NOTE = "note"
 
-#: `documents.source` / `notes.source` (PR #1057's provenance column): `app`
-#: for everything made in the app, `mcp` for what a student's AI assistant
-#: wrote through the MCP connector. An agent-written recap is exactly the shape
-#: the classifier calls course material, and the MCP spec promises those stay
+#: `documents.source` / `notes.source` (the provenance column of
+#: 20261212223706_mcp_connect.sql, NOT NULL DEFAULT 'app'): `app` for
+#: everything made in the app, `mcp` for what a student's AI assistant wrote
+#: through the MCP connector. An agent-written recap is exactly the shape the
+#: classifier calls course material, and the MCP spec promises those stay
 #: private until the student opts in, so `mcp` is PRIVATE whatever the other
-#: gates say. `None` means the row carries no such column (it is not on main
-#: yet) and keeps the pre-provenance decision. Any other value is unknown, so
+#: gates say. `None` means the caller read no such column (a row read without
+#: it) and keeps the pre-provenance decision. Any other value is unknown, so
 #: PRIVATE.
 SOURCE_APP = "app"
 SOURCE_MCP = "mcp"

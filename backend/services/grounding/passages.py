@@ -119,7 +119,7 @@ def _passage(row: dict, *, max_chars: int | None, kind: str | None = None) -> Pa
 
 
 #: The `documents` columns `provenance.document_source_kind` reads.
-_PROVENANCE_COLUMNS = "id,shareability,shareability_confidence,share_block_reason,deleted_at"
+_PROVENANCE_COLUMNS = "id,shareability,shareability_confidence,share_block_reason,deleted_at,source"
 
 
 def _document_kinds(user_id: str, document_ids: Sequence[str]) -> dict[str, str]:

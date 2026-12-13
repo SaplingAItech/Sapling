@@ -184,6 +184,7 @@ from services.chunk_visibility import (
     COURSE_MATERIAL,
     MIN_SHARE_CONFIDENCE,
     SHARED,
+    SOURCE_APP,
     _share_flags,
     decide_visibility,
 )
@@ -1891,8 +1892,8 @@ def document_is_item_source(row: dict) -> bool:
             shareability=row.get("shareability"),
             confidence=row.get("shareability_confidence"),
             screen=screen,
-            # F6: an MCP-written document is never an item source. Absent
-            # until SOURCE_DOCUMENT_COLUMNS can name `source` (PR #1057).
+            # F6: an MCP-written document is never an item source
+            # (SOURCE_DOCUMENT_COLUMNS names `source`).
             source=row.get("source"),
         )
         == SHARED
@@ -1905,7 +1906,11 @@ def _document_is_course_material_now(row: dict) -> bool:
     the share screen's verdict now (the reason stored at upload, else a fresh
     screen of its text, which applies a rule added since, like the
     student-authorship one). Consent is not asked: whether a classmate who
-    also uploaded the text consents says nothing about who wrote it."""
+    also uploaded the text consents says nothing about who wrote it. A
+    document the MCP connector wrote (`source = 'mcp'`) is never course
+    material (grounding audit F6, the same rule as `document_is_item_source`)."""
+    if row.get("source") not in (None, SOURCE_APP):
+        return False
     if row.get("shareability") != COURSE_MATERIAL:
         return False
     confidence = row.get("shareability_confidence")

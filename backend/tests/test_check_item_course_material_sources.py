@@ -121,6 +121,14 @@ def test_a_low_confidence_or_screened_source_is_not_course_material_now():
         _doc("d", "u", share_block_reason="student_authored:ai_written"))
 
 
+def test_a_source_the_mcp_connector_wrote_is_not_course_material_now():
+    """Grounding audit F6 with Trov #174: a document Claude wrote through the
+    MCP is the student's, whatever its label says (documents.source)."""
+    assert svc._document_is_course_material_now(_doc("d", "u", source="app"))
+    assert not svc._document_is_course_material_now(_doc("d", "u", source="mcp"))
+    assert not svc._document_is_course_material_now(_doc("d", "u", source="other"))
+
+
 # ── 2. the corroboration rule (flag) ────────────────────────────────────────
 
 

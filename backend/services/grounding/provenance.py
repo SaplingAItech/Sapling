@@ -18,6 +18,8 @@ course material: the unknown answer never counts.
 reader that has the document rather than a retrieved chunk (the study guide's
 sources, a scope="documents" read). The SQL in the migration and this function
 are pinned to each other by tests/test_match_course_chunks_provenance.py.
+Neither counts a document the MCP connector wrote (`documents.source = 'mcp'`,
+20261212223706_mcp_connect.sql): it is the student's, like their notes.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from services.chunk_visibility import (
     COMPLETED_WORK,
     COURSE_MATERIAL as COURSE_MATERIAL_SHAREABILITY,
     MIN_SHARE_CONFIDENCE,
+    SOURCE_APP,
 )
 
 #: The course produced it: a key from it may count toward mastery.
@@ -71,10 +74,16 @@ def source_kind(row: Mapping) -> str:
 
 
 def document_is_course_material(row: Mapping) -> bool:
-    """A `documents` row is course material: the stored label, its
-    confidence at or above the share floor, no stored share-screen reason,
-    not deleted. The migration's `is_course_material`, per document."""
+    """A `documents` row is course material: made in the app (`source`, not
+    the MCP connector: a document Claude wrote is the student's, grounding
+    audit F6), the stored label, its confidence at or above the share floor,
+    no stored share-screen reason, not deleted. The migration's
+    `is_course_material`, per document. A row read without `source` keeps
+    the label's answer (`chunk_visibility.decide_visibility` reads it the same
+    way)."""
     if row.get("deleted_at"):
+        return False
+    if row.get("source") not in (None, SOURCE_APP):
         return False
     if row.get("shareability") != COURSE_MATERIAL_SHAREABILITY:
         return False

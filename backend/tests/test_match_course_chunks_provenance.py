@@ -64,6 +64,7 @@ def test_document_is_course_material():
     assert p.document_is_course_material(_doc())
     assert p.document_is_course_material(_doc(shareability_confidence=MIN_SHARE_CONFIDENCE))
     assert p.document_is_course_material(_doc(share_block_reason="  "))
+    assert p.document_is_course_material(_doc(source="app"))
     for bad in (
         _doc(shareability="personal_notes"),
         _doc(shareability="completed_work"),
@@ -73,12 +74,16 @@ def test_document_is_course_material():
         _doc(shareability_confidence=True),
         _doc(share_block_reason="student_authored:own_notes"),
         _doc(deleted_at="2026-12-01T00:00:00Z"),
+        # what the MCP connector wrote is the student's (documents.source)
+        _doc(source="mcp"),
+        _doc(source="unknown"),
         {},
     ):
         assert not p.document_is_course_material(bad), bad
     assert p.document_source_kind(_doc()) == p.COURSE_MATERIAL
     assert p.document_source_kind(_doc(shareability="completed_work")) == p.YOUR_WORK
     assert p.document_source_kind(_doc(shareability="personal_notes")) == p.YOUR_NOTES
+    assert p.document_source_kind(_doc(source="mcp")) == p.YOUR_NOTES
 
 
 def test_key_source():
@@ -101,6 +106,14 @@ def test_key_source():
 # ── the migration ───────────────────────────────────────────────────────────
 
 
+def test_the_provenance_column_exists_before_the_function_reads_it():
+    """`d.source` is 20261212223706_mcp_connect.sql's column: that file must
+    sort (and so apply) before this one."""
+    mcp = MIGRATIONS / "20261212223706_mcp_connect.sql"
+    assert mcp.exists() and mcp.name < MIGRATION.name
+    assert "ALTER TABLE public.documents" in mcp.read_text(encoding="utf-8")
+
+
 def test_the_sql_uses_the_share_floor():
     floors = re.findall(r"shareability_confidence\s*>=\s*([0-9.]+)", _sql())
     assert floors and {float(f) for f in floors} == {MIN_SHARE_CONFIDENCE}
@@ -108,6 +121,7 @@ def test_the_sql_uses_the_share_floor():
 
 def test_the_sql_and_python_rules_name_the_same_conditions():
     sql = _sql()
+    assert "d.source = 'app'" in sql
     assert "d.shareability = 'course_material'" in sql
     assert "coalesce(btrim(d.share_block_reason), '') = ''" in sql
     assert "d.deleted_at IS NULL" in sql

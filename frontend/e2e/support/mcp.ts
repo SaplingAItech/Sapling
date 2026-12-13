@@ -1,7 +1,7 @@
 /**
- * Network-layer stand-ins for connecting Claude (Trov #168, #169) until the
- * backend PR (#1057, `feat/mcp-foundation`) is on the stack (shapes from its
- * routes/mcp.py): the `mcp_connect`
+ * Network-layer stand-ins for connecting Claude (Trov #168, #169), shaped
+ * after backend/routes/mcp.py (the backend ships in the same change; these
+ * journeys have not been moved onto it yet): the `mcp_connect`
  * flag, the /api/mcp/* routes of the shared contract, and the provenance
  * fields on the notes list. Every route is fulfilled in the browser
  * (page.route); nothing reaches the backend for them.
