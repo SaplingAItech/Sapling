@@ -3,7 +3,7 @@ Tests for the Google Calendar OAuth *connect* flow (#61).
 
 The calendar OAuth routes — ``GET /api/calendar/auth-url`` and
 ``GET /api/calendar/callback`` — were dropped during the SQLite→Supabase
-migration, but ``config.GOOGLE_SCOPES`` / ``config.GOOGLE_REDIRECT_URI`` and the
+migration, but ``config.GOOGLE_SCOPES`` and the
 frontend "Connect Google" button (``Calendar.tsx`` → ``calendarAuthUrl``) still
 point at them. With the routes gone, clicking "Connect Google" 404'd, so a user
 could never (re)grant calendar access and ``/sync`` · ``/export`` · ``/import``
@@ -492,3 +492,36 @@ class TestRefreshExpiresAt:
         assert updates, "expected an oauth_tokens update on refresh"
         (args, _kwargs) = updates[-1]
         assert args[0]["expires_at"] is None
+
+
+class TestCalendarRedirectAndHint:
+    """The callback is derived from FRONTEND_URL (no separate env var to drift),
+    and the consent screen preselects the signed-in Google account."""
+
+    def test_the_redirect_uri_is_the_frontend_hosts_callback(self):
+        import config
+        assert config.GOOGLE_CALENDAR_REDIRECT_URI == (
+            config.FRONTEND_URL.strip().rstrip("/") + "/api/calendar/callback")
+
+    def test_auth_url_and_exchange_use_that_redirect_uri(self, monkeypatch):
+        monkeypatch.setattr(cal, "GOOGLE_CALENDAR_REDIRECT_URI",
+                            "https://saplinglearn.com/api/calendar/callback")
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get("/api/calendar/auth-url?user_id=user_a", follow_redirects=False)
+        assert flow.redirect_uri == "https://saplinglearn.com/api/calendar/callback"
+        cfg = cal.Flow.from_client_config.call_args.args[0]
+        assert cfg["web"]["redirect_uris"] == ["https://saplinglearn.com/api/calendar/callback"]
+
+    def test_a_google_sub_id_is_sent_as_login_hint(self, monkeypatch):
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get("/api/calendar/auth-url?user_id=user_102549748344770720078",
+                             follow_redirects=False)
+        kwargs = flow.authorization_url.call_args.kwargs
+        assert kwargs["login_hint"] == "102549748344770720078"
+        assert kwargs["include_granted_scopes"] == "true"
+
+    @pytest.mark.parametrize("uid", ["user_a", "legacy-id", "user_", "user_12ab"])
+    def test_any_other_id_shape_sends_no_hint(self, monkeypatch, uid):
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get(f"/api/calendar/auth-url?user_id={uid}", follow_redirects=False)
+        assert "login_hint" not in flow.authorization_url.call_args.kwargs

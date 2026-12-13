@@ -18,3 +18,8 @@ class DocumentError(Exception):
 
 class ConceptScanFailed(DocumentError):
     """Writing the scanned concepts to the graph failed (500)."""
+
+
+class MoveUnavailable(DocumentError):
+    """A course move could not take the document's chunks out of the course
+    it is leaving; nothing was written, and trying again finishes it (503)."""

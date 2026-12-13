@@ -9,6 +9,7 @@ ratchet, #118); calendar.py includes this router, so it keeps the
 
 import hmac as _hmac
 import html
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,8 +17,8 @@ from fastapi import Request as FastAPIRequest
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from config import (
+    GOOGLE_CALENDAR_REDIRECT_URI,
     GOOGLE_CLIENT_ID,
-    GOOGLE_REDIRECT_URI,
     GOOGLE_SCOPES,
     FRONTEND_URL,
     SECURE_COOKIES,
@@ -58,7 +59,7 @@ router = APIRouter()
 # (onboarding's Connect step, the Calendar page). It asks for GOOGLE_SCOPES and
 # lands the tokens in `oauth_tokens` only when the grant covers all of them. It
 # was dropped in the SQLite→Supabase migration (#61) even though
-# config.GOOGLE_SCOPES / GOOGLE_REDIRECT_URI and the frontend "Connect Google"
+# config.GOOGLE_SCOPES and the frontend "Connect Google"
 # button still target it.
 #
 # `oauth_tokens` therefore holds a row only for a grant that reaches the
@@ -87,12 +88,25 @@ def _has_stored_refresh_token(user_id: str) -> bool:
     return bool(rows and rows[0].get("refresh_token"))
 
 
+_GOOGLE_SUB_RE = re.compile(r"[0-9]{1,64}")
+
+
+def _login_hint(user_id: str) -> str | None:
+    """The Google account to preselect on the consent screen. A Sapling user id
+    is ``user_<google sub>`` (services/auth/signin.py) and Google takes a sub as
+    ``login_hint``, so the student skips the account picker and lands on the
+    account they signed in with. Any other id shape gets no hint (Google then
+    shows its picker, as before); never a DB read."""
+    sub = user_id[len("user_"):] if user_id.startswith("user_") else ""
+    return sub if _GOOGLE_SUB_RE.fullmatch(sub) else None
+
+
 def _calendar_client_config() -> dict:
     """Sign-in client config, re-pointed at the calendar redirect URI. The
     consent flow and the token exchange must use the SAME redirect_uri or Google
     rejects the code, so both routes go through this."""
     cfg = _google_client_config()
-    cfg["web"]["redirect_uris"] = [GOOGLE_REDIRECT_URI]
+    cfg["web"]["redirect_uris"] = [GOOGLE_CALENDAR_REDIRECT_URI]
     return cfg
 
 
@@ -122,14 +136,19 @@ def calendar_auth_url(
     nonce = secrets.token_urlsafe(32)
 
     flow = Flow.from_client_config(_calendar_client_config(), scopes=GOOGLE_SCOPES)
-    flow.redirect_uri = GOOGLE_REDIRECT_URI
+    flow.redirect_uri = GOOGLE_CALENDAR_REDIRECT_URI
+    extra = {}
+    hint = _login_hint(user_id)
+    if hint:
+        extra["login_hint"] = hint  # skip the account picker: the signed-in account
     auth_url, _ = flow.authorization_url(
         prompt="consent",             # force a refresh_token even on re-consent
         access_type="offline",        # so long-lived sync survives token expiry
-        include_granted_scopes="true",
+        include_granted_scopes="true",  # add calendar to the sign-in grant
         state=_encode_state({"action": "calendar", "n": nonce}),
         code_challenge=code_challenge,
         code_challenge_method="S256",
+        **extra,
     )
 
     cookie = {"n": nonce, "cv": code_verifier, "uid": user_id}
@@ -266,7 +285,7 @@ def calendar_callback(
     # "Scope has changed" on either, which failed every connect as
     # oauth_exchange_failed. The granted set is checked below instead.
     flow = Flow.from_client_config(_calendar_client_config(), scopes=None)
-    flow.redirect_uri = GOOGLE_REDIRECT_URI
+    flow.redirect_uri = GOOGLE_CALENDAR_REDIRECT_URI
     try:
         flow.fetch_token(code=code, code_verifier=cookie_payload.get("cv"))
     except Exception:  # noqa: BLE001 — any token-exchange failure (oauthlib raises many types) is reported as oauth_exchange_failed

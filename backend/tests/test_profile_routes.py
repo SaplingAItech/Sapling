@@ -588,8 +588,10 @@ class TestUpdateSettingsVisibility:
         return table_side_effect, captured
 
     def test_school_tier_is_accepted(self):
+        # for a student with a listed school (one without: tests/test_typed_course_parity.py)
         table_side_effect, captured = self._tables()
-        with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+        with _mock_self(), patch_profile_table(side_effect=table_side_effect), \
+                patch("routes.profile.listed_school", return_value="bu"):
             r = client.patch(
                 f"/api/profile/{USER_ID}/settings", json={"profile_visibility": "school"}
             )
@@ -1308,6 +1310,7 @@ class TestGetUserOr404SelectColumns:
         "user_id", "name", "first_name", "last_name", "username", "avatar_url",
         "bio", "location", "website", "year", "majors", "minors",
         "learning_style", "created_at", "updated_at",
+        "school_name",  # 20261212032606_custom_school_courses
     }
 
     def test_select_columns_all_exist_on_their_table_schema(self):

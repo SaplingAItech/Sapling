@@ -202,7 +202,8 @@ def _cols(table: str, columns: dict[str, str], **kw: Any) -> list[ColumnSpec]:
 ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Identity.
     ColumnSpec("users", "email"),
-    *_cols("user_profiles", {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location")},
+    *_cols("user_profiles",
+           {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location", "school_name")},
            key=("user_id",), pk=("user_id",)),
     *_cols("oauth_tokens", {"access_token": TEXT, "refresh_token": TEXT},
            key=("user_id",), pk=("user_id",)),
@@ -238,6 +239,8 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Feedback.
     *_cols("feedback", {"comment": TEXT, "topic": TEXT}),
     *_cols("issue_reports", {"topic": TEXT, "description": TEXT}),
+    # The MCP report_bug tool's structured fields (20261212231958), a JSON object.
+    ColumnSpec("issue_reports", "details", JSON),
     # Quizzes.
     *_cols("quiz_attempts", {"questions_json": JSON, "answers_json": JSON}),
     ColumnSpec("quiz_context", "context_json", JSON, key=("user_id", "concept_node_id"),

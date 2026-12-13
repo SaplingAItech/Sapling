@@ -21,7 +21,7 @@ import { sproutConcepts } from "@/lib/upload/sprout";
 import { doingFor } from "@/lib/upload/stages";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
-import { FMT, FMT_FALLBACK, courseLabel } from "./libraryModel";
+import { FMT, FMT_FALLBACK, courseLabel, courseLabelWithName } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MenuScrim } from "./primitives";
 import type { UploadRow } from "./useUploadQueue";
 import { cn } from "@/lib/cn";
@@ -148,7 +148,7 @@ function CoursePicker({
         <span className="font-sans text-base text-text-muted">Course</span>
         {hint && (
           <span className="text-md text-brand-forest font-semibold">
-            Sapling suggests {courseLabel(hint)} · {hint.course_name}
+            Sapling suggests {courseLabelWithName(hint)}
           </span>
         )}
       </div>
@@ -167,7 +167,9 @@ function CoursePicker({
               <span className={cn("w-2.5 h-2.5 rounded-[50%] box-border shrink-0", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />
               <span className="flex-1 min-w-0">
                 <span className="block text-[15px] font-bold text-ink-800">{courseLabel(c)}</span>
-                <span className="block text-md text-text-muted whitespace-nowrap overflow-hidden text-ellipsis">{c.course_name}</span>
+                {courseLabel(c) !== c.course_name && (
+                  <span className="block text-md text-text-muted whitespace-nowrap overflow-hidden text-ellipsis">{c.course_name}</span>
+                )}
               </span>
               {on && <Glyph name="check" size={14} fill="#445D22" />}
             </button>

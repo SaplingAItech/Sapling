@@ -142,6 +142,7 @@ source_modules =
     services.grounding
     services.journal
     services.loop
+    services.mcp
     services.profile
     services.quiz
     services.social
@@ -160,6 +161,7 @@ forbidden_modules =
     services.grounding.*
     services.journal.*
     services.loop.*
+    services.mcp.*
     services.profile.*
     services.quiz.*
     services.social.*

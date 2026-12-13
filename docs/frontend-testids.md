@@ -120,6 +120,8 @@ renders the element.
 | Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the list: due block, chart, set rows, mix bar, Make cards; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
 | Achievements | `achievements` (see note below) | `frontend/src/components/screens/Achievements.tsx` (tab bar, showcase) + `frontend/src/components/screens/achievements/HeroCard.tsx` (level/XP hero) + `LeaderboardTab.tsx` + `ActivityTab.tsx` — the `/achievements` screen added across Tasks 13–14, testids added with the Task 17 E2E journey |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI result when the crisis screen fired, inline in a conversation or in its dialog — docs/safety/crisis-support.md) |
+| Connected accounts cards | `gradescope`, `gcal` | `frontend/src/components/connections/*.tsx`: the shared `ConnectionCard.tsx` every account on `/settings/connections` is drawn with (testids from its `idBase`), `GradescopeCard.tsx` and `GoogleCalendarCard.tsx`, mounted by `screens/ConnectedAccounts.tsx` |
+| Connecting Claude | `mcp` (+ `notes-row-*`) | `frontend/src/components/mcp/*.tsx` (Trov #168, #169; flag `mcp_connect`): the Claude section of `/settings/connections` (`ClaudeSection.tsx` over `ClaudeConnectCard.tsx`, `ClaudeConnectedCard.tsx`, `ClaudeDialogs.tsx`), the consent page `/connect/claude` (`ClaudeConsent.tsx`), and the Notes review pieces (`NotesFromClaude.tsx`, mounted by the notetaker page) |
 
 Two surfaces do **not** carry their testids in the screen file named by the
 route:
@@ -201,10 +203,9 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-blocked` / `onboarding-blocked-title` | the under-13 panel and its focused title |
 | `onboarding-blocked-sign-out` | the under-13 panel's "Sign out" |
 | `onboarding-school-bu` | the Boston University tile |
-| `onboarding-school-missing` | "My school isn't listed" (`aria-expanded`) |
-| `onboarding-school-missing-panel` | its answer: open to BU for now, the beta list, sign out |
-| `onboarding-beta-link` | "Join the beta list" (to the landing's `#newsletter`) |
-| `onboarding-school-sign-out` | the school panel's "Sign out" |
+| `onboarding-school-missing` | "My school isn't listed" (`aria-pressed`): picks another school and reveals the name field |
+| `onboarding-school-name` | "Your school's name" (focused when revealed); Next needs it non-empty. Saved as `school_name` |
+| `onboarding-school-name-note` | the line under it: the student types their own courses, private to them |
 | `onboarding-year-${year}` | one year choice (`freshman` … `other`) |
 | `onboarding-course-search` | course search field (Enter adds the top result) |
 | `onboarding-course-result-${course.id}` | one course search result |
@@ -212,7 +213,12 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-course-search-error` / `onboarding-course-search-retry` | a failed search's message and its "Try again" |
 | `onboarding-course-search-empty` | "No courses match" (a search that worked and found nothing) |
 | `onboarding-course-search-status` | visually hidden live line with each search's outcome |
-| `onboarding-courses-later` | "My courses aren't listed — I'll add them later" (`aria-pressed`); saves no courses |
+| `onboarding-custom-course-toggle` | "Add a course that isn't listed" (`aria-expanded`), a Boston University student's way to the typed-course form (another school's student has the form open and no catalog search) |
+| `onboarding-custom-course-code` / `onboarding-custom-course-name` / `onboarding-custom-course-add` | the typed-course form (`components/CustomCourseForm.tsx`): code (optional), name, Add (Enter in either field adds). A typed course joins the picked list with a "Private" chip and an id `custom:<code>/<name>` (each part lowercased and URI-encoded); the save sends it in `custom_courses`, not `course_ids` |
+| `onboarding-custom-course-status` | the form's live line ("Added …", "You've added … already") |
+| `onboarding-courses-full` | live line under the add controls, empty until the picked list holds 20 courses (catalog and typed together): then it says so, unpicked results and the form's Add are disabled, and removing still works |
+| `onboarding-custom-course-private-note` | another school's note: courses added are private to the student |
+| `onboarding-courses-later` | "I'll add my courses later" (`aria-pressed`); saves no courses |
 | `onboarding-courses-later-note` | where to add them afterwards |
 | `onboarding-legal-body` | the Terms / Privacy document (scrollable region) |
 | `onboarding-legal-updated` | its "Last updated" date (the version accepted) |
@@ -253,6 +259,7 @@ With flag `guided_onboarding` on, the two explainer screens ("Your notes become 
 | `upload-modal-folder-input` | the hidden `webkitdirectory` input (use `setInputFiles(dir)`) |
 | `upload-modal-course-search` | "+ Add a course" search input |
 | `upload-modal-course-result-{courseId}` | a course search result |
+| `upload-modal-course-add-own` | "Add "<typed text>" as your own course", offered once the search for the typed text came back empty; makes a private course named by the text (`POST /api/graph/{uid}/courses/custom`) |
 | `upload-modal-file-row-{idx}` | a queued file row |
 | `upload-modal-file-remove-{idx}` | remove that row |
 | `upload-modal-file-reanalyze-{idx}` | "Re-analyze" (processed rows) |
@@ -700,6 +707,8 @@ never collide in the DOM.
 | `social-room-name` | active room title in the header |
 | `social-invite-copy` | invite-code copy chip in the header |
 | `social-directory-open` | sidebar "Browse directory" |
+| `social-directory-unlisted-school` | the Directory's empty state for a student whose school Sapling doesn't list (typed at onboarding, no listed-school course; `components/social/SchoolDirectory.tsx`): classmates show up once the school is on Sapling, and rooms and invite links still work |
+| `social-friends-unlisted-school` | the same note under "No friends yet." in the Friends panel |
 | `social-directory-search` | directory search input |
 | `social-chat-messages` | chat scroll log (the "messages render here" container) |
 | `social-chat-message-{messageId}` | one message row (server UUID suffix) |
@@ -738,6 +747,10 @@ never collide in the DOM.
 | `dashboard-course-row` | a course row button inside the key (click: zoom to the course, again to zoom out); carries `data-course-id` |
 | `dashboard-course-code` | a course row's code/name label inside the key — repeated per course with **no suffix** (deliberate deviation from the suffix rule above: journeys select a row by seeded content, `getByTestId(…).filter({ hasText })`, so no per-row identity is exposed) |
 | `dashboard-courses-manage` | the "Manage →" link in the "Courses" header of the course list (right column's mastery card) that opens the Courses & Semesters hub (the hub's own semester tabs are plain text buttons — journeys select them by role/name, e.g. "All semesters" / "Fall 2025") |
+| `manage-courses-search` / `manage-courses-add-term` | the Courses & Semesters hub's catalog search and its "Adding to <term>" line (`ManageCoursesModal.tsx`) |
+| `manage-courses-custom-code` / `manage-courses-custom-name` / `manage-courses-custom-credits` / `manage-courses-custom-add` / `manage-courses-custom-status` | the hub's "Add your own course" form (`components/CustomCourseForm.tsx`; "Add course"): a private course, `POST /api/graph/{uid}/courses/custom` into the add term, with optional credits (a whole number, 1 to 12; anything else is said in the status line and nothing is sent). An own course's row reads "Private to you", and any course's row its credits |
+| `manage-courses-edit-${courseId}` | an own course's "Edit" (`aria-expanded`), opening its inline editor `manage-courses-editor-${courseId}` (`components/OwnCourseEditor.tsx`); closing it puts focus back here |
+| `manage-courses-edit-code` / `manage-courses-edit-name` / `manage-courses-edit-credits` / `manage-courses-edit-description` / `manage-courses-edit-add` / `manage-courses-edit-cancel` / `manage-courses-edit-status` | the editor's fields (the description is a textarea, at most 1000 characters, described by "The tutor uses this to understand your course."), "Save", "Cancel" (Escape too) and live line: sends only what changed (`PATCH /api/graph/{uid}/courses/{id}/custom`; emptied credits or description = null); a 409 `course_exists` reads "You already have a course with that code and name." |
 | `dashboard-resume-{sessionId}` | Today's plan session item — deep-links to `/learn?resume={sessionId}` (#164), suffixed with the session's own id per the stable-domain-id rule |
 | `dashboard-today-column` / `dashboard-streak` / `dashboard-plan` / `dashboard-mastery` | the sidebar layout's right column and its three cards (`dashboard/TodayColumn.tsx`) |
 | `dashboard-plan-progress` | the plan's "N of M done today" line |
@@ -1703,8 +1716,9 @@ no analytics).
 | --- | --- |
 | `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `plan` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
+| `settings-school-name` | Profile's "School" field (`components/settings/SchoolField.tsx`): the school the student typed, saved on blur as `school_name` through `PATCH /api/profile/{id}` (emptied = null); a school that comes from the student's courses is its placeholder |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
-| `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
+| `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`). A student whose school Sapling doesn't list has no `settings-visibility-school` (unless already set), and the row's help says why; a 422 `no_listed_school` is said in words |
 | `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |
 | `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
 | `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |
@@ -1754,6 +1768,64 @@ written in the spec.
 | `crisis-support-resource-{id}` | one resource; `id` is the payload's (`lifeline_988`, `crisis_text_line`, `campus_counseling`, `emergency`, `international`) |
 | `crisis-support-action` | one tappable way to reach a resource (`tel:`, `sms:` or `https:` link; repeated) |
 | `crisis-support-dismiss` | "Back to studying": closes the dialog (or, on the loop's start, starts a fresh session) |
+
+### `mcp`
+
+Connecting Claude (Trov #168, #169). Everything except the consent page is
+hidden while flag `mcp_connect` is off. The journeys are `e2e/mcp-connect.spec.ts`.
+
+| testid | element |
+| --- | --- |
+| `mcp-loading` / `mcp-error` / `mcp-retry` | the Claude card while its connection is read; the failed-read card and its "Try again" |
+| `mcp-card` | the card before Claude is connected (root) |
+| `mcp-collapse` | the header's "Collapse" / "Expand" (`aria-expanded`, `aria-controls="mcp-card-body"`), on both cards; the choice is remembered per student and per state |
+| `mcp-card-body` | the collapsible body (also its DOM id), kept in the DOM with `hidden` while collapsed |
+| `mcp-status` | the header's status (`ui/StatusDot`): "Not connected" / "Connected" |
+| `mcp-connect-collapsed` | the header's small "Connect", only while collapsed: opens the card and does what `mcp-connect` does |
+| `mcp-connect` | "Connect Claude": copies the server URL and shows the steps |
+| `mcp-how-it-works` / `mcp-connect-steps` | "How it works" (`aria-expanded`) and the three steps it shows |
+| `mcp-server-url` / `mcp-copy-url` | the server URL from `GET /api/mcp/connection` and its "Copy" ("Copied" after) |
+| `mcp-connected` | the card once connected (root) |
+| `mcp-connected-banner` | "Claude is connected." banner, once per connection on the first visit within a day of connecting |
+| `mcp-summary` | "Since … · Last used … · All courses" |
+| `mcp-scope-${key}` | an ability's switch, `key` = `notes` / `files` / `deadlines` / `bugs`; saves at once, rolls back if the PATCH fails |
+| `mcp-choose-courses` | "Choose courses", opens `mcp-courses-dialog` |
+| `mcp-courses-dialog` / `mcp-courses-all` / `mcp-courses-some` / `mcp-courses-pick-${courseId}` / `mcp-courses-save` / `mcp-courses-cancel` | the course picker: its form, the two choices, a course's checkbox, Save, Cancel |
+| `mcp-disconnect` | "Disconnect", opens `mcp-disconnect-dialog` |
+| `mcp-disconnect-dialog` / `mcp-disconnect-confirm` / `mcp-disconnect-cancel` / `mcp-disconnect-error` | the confirm dialog, its buttons, and the reason a disconnect failed |
+| `mcp-activity` / `mcp-week-counts` / `mcp-activity-empty` | Recent activity, its "This week: …" line, and the line shown when there is none |
+| `mcp-activity-row-${i}` / `mcp-activity-open-${i}` | one activity row by position, and its "Open" (only when the row has an in-app link) |
+| `mcp-consent` | the `/connect/claude` page root |
+| `mcp-consent-title` / `mcp-consent-account` / `mcp-consent-not-you` | the question, "Signed in as …", and "Not you?" (signs out) |
+| `mcp-consent-allow` / `mcp-consent-cancel` / `mcp-consent-decide-error` | Allow, Cancel, and why a decision failed (a 429 says to wait a minute) |
+| `mcp-consent-redirect-host` | "You'll go back to {redirect_host}." under the buttons |
+| `mcp-consent-loading` / `mcp-consent-expired` / `mcp-consent-signed-out` / `mcp-consent-error` | the card's other states; `mcp-consent-sign-in` (stashes this page for `/auth/callback` to resume, then signs in) and `mcp-consent-retry` are their buttons |
+| `mcp-notes-filter` | the notetaker list's "All notes / From Claude" filter (`ui/Toggle`); options `mcp-notes-filter-all` / `mcp-notes-filter-claude` |
+| `mcp-notes-banner` / `mcp-notes-keep-all` | "Claude added N notes." and its "Keep all" |
+| `mcp-note-chip-${noteId}` | the "From Claude" chip on a row whose note waits for review |
+| `mcp-note-review` / `mcp-note-keep` / `mcp-note-remove` | the bar on an open note that waits for review; Remove is the notetaker's delete |
+| `mcp-note-kept` | "From Claude · Kept …", where focus goes after Keep |
+| `notes-row-${noteId}` | a row of the notetaker list (`NotetakerPanes.tsx`); the open one has `aria-current="true"` |
+
+### `gradescope` / `gcal`
+
+The other two cards on `/settings/connections`, under "Course tools", drawn
+with the shared `components/connections/ConnectionCard.tsx` (whose ids come
+from `idBase`: `${idBase}-status`, `${idBase}-collapse`, `${idBase}-card-body`,
+`${idBase}-name`). Each card's open or collapsed state is remembered per
+student in localStorage.
+
+| testid | element |
+| --- | --- |
+| `gradescope-card` / `gcal-card` | the card roots |
+| `gradescope-status` / `gcal-status` | the status (`ui/StatusDot`, `data-tone` ok / off / attention): "Checking…", "Connected", "Not connected", "Sign in again" and "Sync failed" (Gradescope), "Couldn't check status" |
+| `gradescope-collapse` / `gcal-collapse` | Collapse / Expand |
+| `gradescope-card-body` / `gcal-card-body` | the bodies (hidden while collapsed) |
+| `gradescope-connect` / `gradescope-reconnect` / `gradescope-sync` / `gradescope-disconnect` | the Gradescope actions (the footer's, or the header's quick action while collapsed): Connect and Reconnect open the existing sync modal, Sync now is the existing matching-course sync |
+| `gradescope-sync-summary` / `gradescope-sync-problem` | the last sync's summary (`role="status"`) and a failed attempt's line |
+| `gradescope-linked-courses` | the "Linked courses" list (connected only): each of the student's courses, "Linked" or "Not linked" |
+| `gcal-connect` / `gcal-connect-collapsed` | "Connect Google Calendar" (footer) and the header's "Connect" while collapsed: the Calendar page's consent flow |
+| `gcal-open` | "Open Calendar", once connected |
 
 ## Enforcement
 

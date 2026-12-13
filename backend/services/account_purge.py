@@ -101,6 +101,12 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     # reopened stub must register its own.
     ("admin_passkeys", "user_id"),
     ("admin_passkey_challenges", "user_id"),
+    # Sapling MCP grants (their tokens go by cascade) and open authorization
+    # requests: credentials the wipe keeps. What Claude saved stays as the
+    # student's own rows until the wipe above; mcp_connection_id on them is
+    # nulled by the foreign key.
+    ("mcp_auth_codes", "user_id"),
+    ("mcp_connections", "user_id"),
     # The AI plan (tier + limit override): admin-set account configuration
     # the wipe keeps; a reopened stub starts on Free like any new account.
     ("user_ai_plans", "user_id"),

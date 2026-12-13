@@ -604,8 +604,10 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
 #: capped student's spend and due card), M8's min_mistake_contributors, the
 #: active student's finished Tutor plan (seed_plans), the two sessions rows
 #: without the dead `name` column (main), and the CS101 syllabus's three
-#: concepts (a study guide is written as the outline planned from them).
-BASELINE_DIGEST = "e737bef34cc90cd7744c30eaaff1fb54afe81eebff95a1573647ed51dc3c41c4"
+#: concepts (a study guide is written as the outline planned from them), and
+#: that syllabus's stored share decision, course_material at 0.9 (Trov #176:
+#: the CS101 guide's check questions count only from course material).
+BASELINE_DIGEST = "46a6a40e0d6b9649314f50cc0de8156c76618b6d5c8e8de1a0a8f66dba4431bc"
 
 #: Stamped from the clock on every seed, by design (seed_learning_loop: the
 #: capped student's spend and due card must be "today" on every run), so the

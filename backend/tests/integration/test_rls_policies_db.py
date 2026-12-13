@@ -70,6 +70,9 @@ BUCKETS: dict[str, frozenset[str]] = {
         "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
         "promo_cards", "promo_card_claims",  # 20261210224323_promo_cards.sql
         "admin_passkeys", "admin_passkey_challenges",  # 20261211111855_admin_passkeys.sql
+        # 20261212223706_mcp_connect.sql: OAuth clients, grants, tokens and codes
+        # are read and written only by the backend (services/mcp/).
+        "mcp_clients", "mcp_connections", "mcp_tokens", "mcp_auth_codes",
         "journal_articles",  # 20261210040046_journal_articles.sql (public reads go through the backend)
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)

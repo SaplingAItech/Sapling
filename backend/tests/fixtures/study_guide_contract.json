@@ -215,5 +215,6 @@
   "read_sections": ["s2"],
   "answers": {},
   "feedback": null,
-  "mastery": {"Loops": "struggling", "Functions": "learning", "Variables": "mastered"}
+  "mastery": {"Loops": "struggling", "Functions": "learning", "Variables": "mastered"},
+  "checks_count": true
 }
