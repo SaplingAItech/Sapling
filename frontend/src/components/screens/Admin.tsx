@@ -40,16 +40,18 @@ import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
 import { AiPlansTab } from "./admin/AiPlansTab";
 import { PromosTab } from "./admin/PromosTab";
+import { JournalTab } from "./admin/JournalTab";
+import { HeadRow } from "./admin/HeadRow";
 import { AiUsageDialog } from "./admin/AiUsageDialog";
 import { TierChip } from "./admin/TierChip";
 import { adminErrorMessage } from "@/lib/adminErrors";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "promos" | "flags" | "passkeys" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "promos" | "journal" | "flags" | "passkeys" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
 
 /** What each tab draws (function declarations below, hoisted). */
 const TAB_BODIES: Record<Tab, React.ComponentType> = {
   users: UsersTab, allowlist: AllowlistTab, email: EmailBroadcastsTab, roles: RolesTab, plans: AiPlansTab,
-  promos: PromosTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki, cosmetics: CosmeticsTab,
+  promos: PromosTab, journal: JournalTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki, cosmetics: CosmeticsTab,
   analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
 };
 
@@ -68,17 +70,6 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 /** Plain integer, no grouping: the summaries read "1234 users", as before. */
 const plainCount = (v: number) => String(Math.round(v));
-
-/** The admin's table head cells. */
-function HeadRow({ cols }: { cols: string[] }) {
-  return (
-    <thead>
-      <tr className={s.theadRow}>
-        {cols.map(h => <th key={h} className={s.th}>{h}</th>)}
-      </tr>
-    </thead>
-  );
-}
 
 /** Prev/Next under a paged table. */
 function Pager({ page, totalPages, onPage, children }: {
