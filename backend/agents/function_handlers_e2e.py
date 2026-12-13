@@ -325,11 +325,19 @@ def _e2e_planned(prompt: str) -> dict:
 # route itself performs the graph merge and persistence.
 
 E2E_DOC_CATEGORY = "lecture_notes"
-# #630: the handler must answer the shareability field too. Lecture notes are
-# the course's material, so this keeps the lane's uploads SHARED — which is what
-# the pre-#630 lane did, so no spec assertion moves. (Nothing is actually
-# indexed in function mode: embedding is disabled below the seam per #439.)
+# #630: the handler must answer the shareability field too. The lane's fixture
+# stands for the INSTRUCTOR's lecture notes, which are the course's material,
+# so this keeps the lane's uploads SHARED — which is what the pre-#630 lane
+# did, so no spec assertion moves. (Nothing is actually indexed in function
+# mode: embedding is disabled below the seam per #439.)
 E2E_DOC_SHAREABILITY = "course_material"
+# Trov #173: who wrote a document decides course_material, not what it covers.
+# An upload whose text says a student (or an AI tool, for them) wrote it is
+# answered `personal_notes`, as the real classifier is told to, so a lane that
+# uploads "my notes from lecture 7" exercises the private path. The trigger is
+# the share screen's own STUDENT_AUTHORED rules: one deterministic definition.
+E2E_DOC_STUDENT_SHAREABILITY = "personal_notes"
+E2E_DOC_STUDENT_RATIONALE = "Scripted E2E classification: the student's own notes."
 E2E_DOC_HEADLINE = "Deterministic E2E lecture notes on gradient descent."
 # Asserted (as a substring, rendered + decrypted-readback) by
 # frontend/e2e/upload.spec.ts. Keep the literals in sync.
@@ -373,16 +381,35 @@ def _structured_output(args: dict) -> FunctionModelHandler:
     return handler
 
 
-register_function_handler(
-    "classifier",
-    _structured_output({
-        "category": E2E_DOC_CATEGORY,
-        "is_syllabus": False,
-        "confidence": 0.95,
-        "shareability": E2E_DOC_SHAREABILITY,
-        "rationale": "Scripted E2E classification: narrative notes, no schedule.",
-    }),
-)
+_E2E_CLASSIFICATION = {
+    "category": E2E_DOC_CATEGORY,
+    "is_syllabus": False,
+    "confidence": 0.95,
+    "shareability": E2E_DOC_SHAREABILITY,
+    "rationale": "Scripted E2E classification: the instructor's narrative notes, no schedule.",
+}
+
+
+def _student_authored(text: str) -> bool:
+    """The share screen's STUDENT_AUTHORED rules fire on the upload's text
+    (the wrapped prompt: the envelope's own markers are not those rules)."""
+    from services.share_screen import student_authorship
+
+    return student_authorship(text) is not None
+
+
+def _classifier_handler(messages, info) -> ModelResponse:
+    """The scripted classification, or `personal_notes` for a document that
+    says a student or an AI tool wrote it (Trov #173)."""
+    args = dict(_E2E_CLASSIFICATION)
+    if _student_authored(_last_user_prompt_text(messages)):
+        args.update(
+            shareability=E2E_DOC_STUDENT_SHAREABILITY, rationale=E2E_DOC_STUDENT_RATIONALE,
+        )
+    return ModelResponse(parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=args)])
+
+
+register_function_handler("classifier", _classifier_handler)
 register_function_handler(
     "summary",
     _structured_output({

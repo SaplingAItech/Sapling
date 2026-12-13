@@ -120,6 +120,8 @@ renders the element.
 | Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the list: due block, chart, set rows, mix bar, Make cards; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
 | Achievements | `achievements` (see note below) | `frontend/src/components/screens/Achievements.tsx` (tab bar, showcase) + `frontend/src/components/screens/achievements/HeroCard.tsx` (level/XP hero) + `LeaderboardTab.tsx` + `ActivityTab.tsx` — the `/achievements` screen added across Tasks 13–14, testids added with the Task 17 E2E journey |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI result when the crisis screen fired, inline in a conversation or in its dialog — docs/safety/crisis-support.md) |
+| Connected accounts cards | `gradescope`, `gcal` | `frontend/src/components/connections/*.tsx`: the shared `ConnectionCard.tsx` every account on `/settings/connections` is drawn with (testids from its `idBase`), `GradescopeCard.tsx` and `GoogleCalendarCard.tsx`, mounted by `screens/ConnectedAccounts.tsx` |
+| Connecting Claude | `mcp` (+ `notes-row-*`) | `frontend/src/components/mcp/*.tsx` (Trov #168, #169; flag `mcp_connect`): the Claude section of `/settings/connections` (`ClaudeSection.tsx` over `ClaudeConnectCard.tsx`, `ClaudeConnectedCard.tsx`, `ClaudeDialogs.tsx`), the consent page `/connect/claude` (`ClaudeConsent.tsx`), and the Notes review pieces (`NotesFromClaude.tsx`, mounted by the notetaker page) |
 
 Two surfaces do **not** carry their testids in the screen file named by the
 route:
@@ -1766,6 +1768,64 @@ written in the spec.
 | `crisis-support-resource-{id}` | one resource; `id` is the payload's (`lifeline_988`, `crisis_text_line`, `campus_counseling`, `emergency`, `international`) |
 | `crisis-support-action` | one tappable way to reach a resource (`tel:`, `sms:` or `https:` link; repeated) |
 | `crisis-support-dismiss` | "Back to studying": closes the dialog (or, on the loop's start, starts a fresh session) |
+
+### `mcp`
+
+Connecting Claude (Trov #168, #169). Everything except the consent page is
+hidden while flag `mcp_connect` is off. The journeys are `e2e/mcp-connect.spec.ts`.
+
+| testid | element |
+| --- | --- |
+| `mcp-loading` / `mcp-error` / `mcp-retry` | the Claude card while its connection is read; the failed-read card and its "Try again" |
+| `mcp-card` | the card before Claude is connected (root) |
+| `mcp-collapse` | the header's "Collapse" / "Expand" (`aria-expanded`, `aria-controls="mcp-card-body"`), on both cards; the choice is remembered per student and per state |
+| `mcp-card-body` | the collapsible body (also its DOM id), kept in the DOM with `hidden` while collapsed |
+| `mcp-status` | the header's status (`ui/StatusDot`): "Not connected" / "Connected" |
+| `mcp-connect-collapsed` | the header's small "Connect", only while collapsed: opens the card and does what `mcp-connect` does |
+| `mcp-connect` | "Connect Claude": copies the server URL and shows the steps |
+| `mcp-how-it-works` / `mcp-connect-steps` | "How it works" (`aria-expanded`) and the three steps it shows |
+| `mcp-server-url` / `mcp-copy-url` | the server URL from `GET /api/mcp/connection` and its "Copy" ("Copied" after) |
+| `mcp-connected` | the card once connected (root) |
+| `mcp-connected-banner` | "Claude is connected." banner, once per connection on the first visit within a day of connecting |
+| `mcp-summary` | "Since … · Last used … · All courses" |
+| `mcp-scope-${key}` | an ability's switch, `key` = `notes` / `files` / `deadlines` / `bugs`; saves at once, rolls back if the PATCH fails |
+| `mcp-choose-courses` | "Choose courses", opens `mcp-courses-dialog` |
+| `mcp-courses-dialog` / `mcp-courses-all` / `mcp-courses-some` / `mcp-courses-pick-${courseId}` / `mcp-courses-save` / `mcp-courses-cancel` | the course picker: its form, the two choices, a course's checkbox, Save, Cancel |
+| `mcp-disconnect` | "Disconnect", opens `mcp-disconnect-dialog` |
+| `mcp-disconnect-dialog` / `mcp-disconnect-confirm` / `mcp-disconnect-cancel` / `mcp-disconnect-error` | the confirm dialog, its buttons, and the reason a disconnect failed |
+| `mcp-activity` / `mcp-week-counts` / `mcp-activity-empty` | Recent activity, its "This week: …" line, and the line shown when there is none |
+| `mcp-activity-row-${i}` / `mcp-activity-open-${i}` | one activity row by position, and its "Open" (only when the row has an in-app link) |
+| `mcp-consent` | the `/connect/claude` page root |
+| `mcp-consent-title` / `mcp-consent-account` / `mcp-consent-not-you` | the question, "Signed in as …", and "Not you?" (signs out) |
+| `mcp-consent-allow` / `mcp-consent-cancel` / `mcp-consent-decide-error` | Allow, Cancel, and why a decision failed (a 429 says to wait a minute) |
+| `mcp-consent-redirect-host` | "You'll go back to {redirect_host}." under the buttons |
+| `mcp-consent-loading` / `mcp-consent-expired` / `mcp-consent-signed-out` / `mcp-consent-error` | the card's other states; `mcp-consent-sign-in` (stashes this page for `/auth/callback` to resume, then signs in) and `mcp-consent-retry` are their buttons |
+| `mcp-notes-filter` | the notetaker list's "All notes / From Claude" filter (`ui/Toggle`); options `mcp-notes-filter-all` / `mcp-notes-filter-claude` |
+| `mcp-notes-banner` / `mcp-notes-keep-all` | "Claude added N notes." and its "Keep all" |
+| `mcp-note-chip-${noteId}` | the "From Claude" chip on a row whose note waits for review |
+| `mcp-note-review` / `mcp-note-keep` / `mcp-note-remove` | the bar on an open note that waits for review; Remove is the notetaker's delete |
+| `mcp-note-kept` | "From Claude · Kept …", where focus goes after Keep |
+| `notes-row-${noteId}` | a row of the notetaker list (`NotetakerPanes.tsx`); the open one has `aria-current="true"` |
+
+### `gradescope` / `gcal`
+
+The other two cards on `/settings/connections`, under "Course tools", drawn
+with the shared `components/connections/ConnectionCard.tsx` (whose ids come
+from `idBase`: `${idBase}-status`, `${idBase}-collapse`, `${idBase}-card-body`,
+`${idBase}-name`). Each card's open or collapsed state is remembered per
+student in localStorage.
+
+| testid | element |
+| --- | --- |
+| `gradescope-card` / `gcal-card` | the card roots |
+| `gradescope-status` / `gcal-status` | the status (`ui/StatusDot`, `data-tone` ok / off / attention): "Checking…", "Connected", "Not connected", "Sign in again" and "Sync failed" (Gradescope), "Couldn't check status" |
+| `gradescope-collapse` / `gcal-collapse` | Collapse / Expand |
+| `gradescope-card-body` / `gcal-card-body` | the bodies (hidden while collapsed) |
+| `gradescope-connect` / `gradescope-reconnect` / `gradescope-sync` / `gradescope-disconnect` | the Gradescope actions (the footer's, or the header's quick action while collapsed): Connect and Reconnect open the existing sync modal, Sync now is the existing matching-course sync |
+| `gradescope-sync-summary` / `gradescope-sync-problem` | the last sync's summary (`role="status"`) and a failed attempt's line |
+| `gradescope-linked-courses` | the "Linked courses" list (connected only): each of the student's courses, "Linked" or "Not linked" |
+| `gcal-connect` / `gcal-connect-collapsed` | "Connect Google Calendar" (footer) and the header's "Connect" while collapsed: the Calendar page's consent flow |
+| `gcal-open` | "Open Calendar", once connected |
 
 ## Enforcement
 

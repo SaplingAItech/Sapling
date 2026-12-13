@@ -52,7 +52,8 @@ checked or computed is done before `wipe_account_data`, and a failure after it
 converges on re-run, because every import starts with that wipe. Row ids are
 preserved — the target's copies of them were just wiped.
 
-Never copied: OAuth tokens, roles, social (rooms/friendships), telemetry
+Never copied: OAuth tokens, Sapling MCP grants (`mcp_connections`, `mcp_auth_codes`;
+the copied rows keep their provenance but not `mcp_connection_id`), roles, social (rooms/friendships), telemetry
 (events/llm_usage), feedback/issue reports, gradescope links (credentials do not
 move), cosmetics (`equipped_*`/`featured_*` ids), `avatar_url` (storage buckets
 differ), `course_chunks`, `check_items`, in-flight staging (`document_uploads`,
@@ -512,6 +513,18 @@ _DOCUMENT_INDEX_RESET = {
 
 # A generation run holding a guide on the source holds nothing here.
 _GUIDE_CLAIM_RESET = {"generating_at": None}
+
+# Sapling MCP provenance (20261212223706_mcp_connect.sql): which connection
+# made a row. Connections never travel (they are credentials of the source
+# environment, like oauth_tokens), so the copy keeps that the row came from
+# Claude (`source` / `origin`, `review_state`) and drops which grant made it;
+# the target's foreign key to mcp_connections would refuse it otherwise.
+_MCP_CONNECTION_TABLES = ("notes", "documents", "assignments")
+
+
+def _drop_mcp_connection(name: str, out: dict) -> None:
+    if name in _MCP_CONNECTION_TABLES and out.get("mcp_connection_id") is not None:
+        out["mcp_connection_id"] = None
 
 _IN_CHUNK = 50  # ids per `in.(…)` filter — keeps the query string bounded
 _INSERT_CHUNK = 200
@@ -977,6 +990,7 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
         out["index_status"] = "skipped" if out.get("deleted_at") else "pending"
     if name == "study_guides" and out.get("generating_at") is not None:
         out.update(_GUIDE_CLAIM_RESET)
+    _drop_mcp_connection(name, out)
     for column, kind in ENCRYPTED.get(name, {}).items():
         if column in out:
             # Sealed AFTER the remaps: the binding names the target cell.

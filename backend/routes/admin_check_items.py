@@ -413,8 +413,11 @@ _STATS_EVIDENCE_COLUMNS = (
 #: The most evidence rows one statistics read scans (admin analytics' scan cap).
 STATS_SCAN_CAP = 100_000
 #: The data flags, worst first: a negative item–rest correlation is the
-#: classic sign of a wrong key, an item almost nobody gets right the next.
-_FLAG_SEVERITY = ("negative_discrimination", "too_hard", "low_discrimination", "too_easy")
+#: classic sign of a wrong key, then a key the numbers suspect (Trov #174),
+#: then an item almost nobody gets right.
+_FLAG_SEVERITY = (
+    "negative_discrimination", "suspect_key", "too_hard", "low_discrimination", "too_easy",
+)
 assert set(_FLAG_SEVERITY) == set(ITEM_STATS_FLAGS)
 
 

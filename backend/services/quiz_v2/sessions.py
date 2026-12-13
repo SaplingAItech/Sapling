@@ -38,6 +38,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from services import grounding as base_grounding
 from services.quiz_v2 import (
     catalog,
     checking,
@@ -944,6 +945,11 @@ def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
                     "usefulness": result.usefulness,
                     "gate": candidate.gate_status,
                     "evidence_eligible": result.evidence_eligible,
+                    # Trov #175: what the key was written from. Only course
+                    # material counts (`items._commit` reads it); an item
+                    # with no source decided is ungrounded, never counted.
+                    "key_source": ((source.key_source if source else None)
+                                   or base_grounding.provenance.KEY_UNGROUNDED),
                     # §16.5: the "Why this question?" popover. Stored rather
                     # than recomputed at read time, because the signals it
                     # was judged on are the ones that existed when it was

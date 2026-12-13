@@ -18,6 +18,12 @@
  *    its three panels, a refused control and the leave dialog —
  *    docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
+ *  - connecting Claude (Trov #168, #169; its API fulfilled in the browser,
+ *    support/mcp.ts): Settings > Connected accounts not connected (open, its
+ *    steps shown, collapsed) and connected (the banner, the course picker,
+ *    the Disconnect confirm, collapsed), the consent page (ready, expired,
+ *    signed out) and the notes Claude saved (the banner, the chip and the
+ *    review bar, the From Claude filter, a kept note);
  *  - the learning loop (on for every student): the Tutor home (ChatHome),
  *    New plan's concept grid, a plan session (its plan sidebar), the goal
  *    editor searching its concepts, the
@@ -56,6 +62,7 @@ import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { holdBuilding } from "./support/quizV2";
+import { forceMcpFlag, markNotesFromClaude, mockMcp } from "./support/mcp";
 import { mintStorageState } from "./support/session";
 import { USER_ACTIVE, USER_CAPPED, USER_LOOP, USER_NEW } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
@@ -345,6 +352,61 @@ test("settings and a profile", async ({ page }) => {
   await page.goto(`/profile/${USER_SECOND}`);
   await expect(page.getByTestId("profile-add-friend").or(page.getByTestId("profile-friend-status"))).toBeVisible();
   await expectAccessible(page, "profile: another student");
+});
+
+test("connecting Claude: Settings before and after, the consent page and the notes Claude saved", async ({ page, browser }) => {
+  await forceMcpFlag(page);
+  const m = await mockMcp(page);
+  await page.goto("/settings/connections");
+  await expect(page.getByTestId("mcp-server-url")).toBeVisible();
+  await expectAccessible(page, "claude: not connected");
+  await page.getByTestId("mcp-connect").click();
+  await expect(page.getByTestId("mcp-connect-steps")).toBeVisible();
+  await expectAccessible(page, "claude: not connected, steps shown");
+  await page.getByTestId("mcp-collapse").click();
+  await expect(page.getByTestId("mcp-connect-collapsed")).toBeVisible();
+  await expectAccessible(page, "claude: not connected, collapsed");
+
+  m.connected = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByTestId("mcp-connected-banner")).toBeVisible();
+  await expectAccessible(page, "claude: connected");
+  await page.getByTestId("mcp-choose-courses").click();
+  await page.getByTestId("mcp-courses-some").check();
+  await expectAccessible(page, "claude: course picker");
+  await page.getByTestId("mcp-courses-cancel").click();
+  await page.getByTestId("mcp-disconnect").click();
+  await expect(page.getByTestId("mcp-disconnect-dialog")).toBeVisible();
+  await expectAccessible(page, "claude: disconnect confirm");
+  await page.getByTestId("mcp-disconnect-cancel").click();
+  await page.getByTestId("mcp-collapse").click();
+  await expect(page.getByTestId("mcp-card-body")).toBeHidden();
+  await expectAccessible(page, "claude: connected, collapsed");
+
+  await page.goto("/connect/claude?request=req-a11y");
+  await expect(page.getByTestId("mcp-consent-allow")).toBeVisible();
+  await expectAccessible(page, "claude: consent");
+  m.expired.add("req-old");
+  await page.goto("/connect/claude?request=req-old");
+  await expect(page.getByTestId("mcp-consent-expired")).toBeVisible();
+  await expectAccessible(page, "claude: consent, expired");
+
+  const out = await browser.newContext({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
+  const outPage = await out.newPage();
+  await outPage.route("**/api/mcp/oauth/request/*", (route) => route.fulfill({ status: 401, json: { detail: "Not authenticated" } }));
+  await outPage.goto("/connect/claude?request=req-a11y");
+  await expect(outPage.getByTestId("mcp-consent-signed-out")).toBeVisible();
+  await expectAccessible(outPage, "claude: consent, signed out");
+  await out.close();
+
+  await markNotesFromClaude(page, 1);
+  await page.goto("/notetaker");
+  await expect(page.getByTestId("mcp-note-review")).toBeVisible();
+  await expectAccessible(page, "claude: notes, waiting for review");
+  await page.getByTestId("mcp-notes-filter-claude").click();
+  await page.getByTestId("mcp-note-keep").click();
+  await expect(page.getByTestId("mcp-note-kept")).toBeVisible();
+  await expectAccessible(page, "claude: notes, From Claude, kept");
 });
 
 test("quiz: the home, the Advanced panel, a question and a verdict", async ({ page }) => {

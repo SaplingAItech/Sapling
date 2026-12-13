@@ -2538,6 +2538,8 @@ def _doc(**over):
         "shareability": "course_material",
         "shareability_confidence": 0.9,
         "extracted_text": encrypt_if_present("plain body"),
+        # documents.source, named by SOURCE_DOCUMENT_COLUMNS (NOT NULL DEFAULT 'app').
+        "source": "app",
         **over,
     }
 
@@ -3134,7 +3136,7 @@ class TestItemSources:
             # fresh screen of the extracted text); a clean text passes
             dv.assert_called_once_with(
                 "u1", shareability="course_material", confidence=0.9, screen=ANY,
-                private_course=False,
+                private_course=False, source="app",
             )
             assert not dv.call_args.kwargs["screen"].blocked
             assert svc.document_is_item_source(_doc(shareability="completed_work")) is False

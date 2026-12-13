@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from config import APP_ENV, FRONTEND_URL, MAX_AVATAR_SIZE, PORT, STORAGE_BUCKET, validate_config
 from services.cors_origins import allowed_origins as cors_allowed_origins
@@ -61,6 +62,9 @@ from routes.journal import router as journal_router
 from routes.internal_metrics import router as internal_metrics_router
 from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
+from routes.mcp import router as mcp_router
+from routes.mcp_oauth import router as mcp_oauth_router
+from routes.mcp_server import McpEndpoint
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
@@ -689,6 +693,19 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
+# Sapling MCP (Trov #163/#164, services/mcp/; all 404 while `mcp_connect` is
+# off). /api/mcp: the session routes (Settings' connection card, the OAuth
+# authorization endpoint and the consent page's read/decision), user-scoped;
+# the mcp_* tables are service-only and services/mcp/store.py runs as service.
+app.include_router(mcp_router,         prefix="/api/mcp")
+# The public OAuth server Claude calls (discovery, registration, token): no
+# session; mcp_* are service-only.
+app.include_router(mcp_oauth_router, prefix="", dependencies=_SVC)
+# The MCP server itself: bearer MCP tokens only (never a session cookie), the
+# tools run as the student (services/mcp/gate.py stamps db_user_scope enforce).
+app.router.routes.append(
+    Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
+)
 
 
 @app.get("/api/health")

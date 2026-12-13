@@ -697,6 +697,11 @@ export interface Note {
   last_summary_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Who wrote it: the app, or Claude through the MCP (flag `mcp_connect`).
+   *  Optional until every backend sends it; absent reads as "app". */
+  source?: 'app' | 'mcp';
+  /** A note Claude saved asks for review (`pending`) until it is kept. */
+  review_state?: 'pending' | 'kept' | null;
 }
 
 // ── Admin analytics (#121) ───────────────────────────────────────────────────

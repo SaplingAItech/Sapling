@@ -97,6 +97,28 @@ SHAREABILITY_VALUES = (COURSE_MATERIAL, PERSONAL_NOTES, COMPLETED_WORK)
 #: this into a measured decision-seam parameter.
 MIN_SHARE_CONFIDENCE = 0.6
 
+#: What kind of text is being indexed (`decide_visibility(origin=)`), which is
+#: a different question from what the classifier says it looks like. Only an
+#: uploaded document can ever be shared. A note is the student's own writing:
+#: "student notes from a lecture" reads to the classifier as course material,
+#: and the share screen looks for steering, not authorship, so neither gate
+#: would hold it (grounding audit F6; issue #483 would index notes). Any other
+#: value is an unknown answer, so PRIVATE.
+ORIGIN_DOCUMENT = "document"
+ORIGIN_NOTE = "note"
+
+#: `documents.source` / `notes.source` (the provenance column of
+#: 20261212223706_mcp_connect.sql, NOT NULL DEFAULT 'app'): `app` for
+#: everything made in the app, `mcp` for what a student's AI assistant wrote
+#: through the MCP connector. An agent-written recap is exactly the shape the
+#: classifier calls course material, and the MCP spec promises those stay
+#: private until the student opts in, so `mcp` is PRIVATE whatever the other
+#: gates say. `None` means the caller read no such column (a row read without
+#: it) and keeps the pre-provenance decision. Any other value is unknown, so
+#: PRIVATE.
+SOURCE_APP = "app"
+SOURCE_MCP = "mcp"
+
 #: Ids per `in.(…)` filter. PostgREST takes the filter in the query string, so
 #: an unbounded list becomes an unbounded URL and a student with thousands of
 #: chunks would get a 414 instead of a paged read. 50 because these are quoted
@@ -160,14 +182,22 @@ def decide_visibility(
     confidence: float | None,
     screen: ShareScreen | None,
     private_course: bool = False,
+    origin: str = ORIGIN_DOCUMENT,
+    source: str | None = None,
 ) -> str:
     """Whether a new upload may join the shared course pool.
 
+    Provenance comes first and is not a gate the classifier can argue with:
+    note-derived text (`origin=ORIGIN_NOTE`) and anything the MCP connector
+    wrote (`source=SOURCE_MCP`) are PRIVATE, whatever the share setting, the
+    classifier or the screen would say (grounding audit F6). The defaults are
+    an uploaded document of unknown provenance.
+
     ``private_course``: the document is filed under a course a student typed
     themselves (services/custom_courses.py). Such a course has no class and
-    no pool, so its chunks are PRIVATE whatever the three gates below say.
+    no pool, so its chunks are PRIVATE whatever the gates below say.
 
-    Three independent gates, and ALL must pass (#630 on top of #629):
+    Then three independent gates, and ALL must pass (#630 on top of #629):
 
     1. Is this document the course's to share? Only `course_material` is —
        `completed_work` is the student's own answers, and serving those to a
@@ -192,6 +222,22 @@ def decide_visibility(
     corpus reach and is repaired by a re-index; a wrongly-shared one has
     already been served to the class and cannot be recalled.
     """
+    if origin != ORIGIN_DOCUMENT:
+        # Notes, and any origin this module does not know: the student's own
+        # writing is never class material.
+        logger.info(
+            "[RAG] %s content by %s is never shared — indexing PRIVATE (F6)",
+            "note" if origin == ORIGIN_NOTE else "unknown-origin", user_id,
+        )
+        return PRIVATE
+    if source is not None and source != SOURCE_APP:
+        # `mcp`, and any provenance value outside the column's CHECK.
+        logger.info(
+            "[RAG] %s-sourced upload by %s is never shared — indexing "
+            "PRIVATE (F6)",
+            "mcp" if source == SOURCE_MCP else "unknown", user_id,
+        )
+        return PRIVATE
     if private_course:
         return PRIVATE
     if screen is None:

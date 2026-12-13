@@ -239,6 +239,8 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Feedback.
     *_cols("feedback", {"comment": TEXT, "topic": TEXT}),
     *_cols("issue_reports", {"topic": TEXT, "description": TEXT}),
+    # The MCP report_bug tool's structured fields (20261212231958), a JSON object.
+    ColumnSpec("issue_reports", "details", JSON),
     # Quizzes.
     *_cols("quiz_attempts", {"questions_json": JSON, "answers_json": JSON}),
     ColumnSpec("quiz_context", "context_json", JSON, key=("user_id", "concept_node_id"),

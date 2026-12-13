@@ -67,7 +67,9 @@ quiz.evidence_excluded        system    quiz_id, concept_node_id, question_hash,
                                         mastery evidence for an item-flaw code (spec §13 A132)
                                         or, with quiz_item_gates, for a question its gate did
                                         not verify (excluded_by then holds the gate's codes,
-                                        A145); codes and ids only, never the item's text
+                                        A145), or for a key not written from course material
+                                        alone (`key_not_course_material` / `key_ungrounded`,
+                                        Trov #175); codes and ids only, never the item's text
 quiz_v2.session_created       quiz      session_id, length, preset, types, concepts, entry
                                         (logged BEFORE generation, so a session that
                                         never became ready is still counted)
@@ -103,7 +105,9 @@ study_guide.generated         usage     guide_id, mode (resume | update | regene
                                         sections, sections_written, sections_failed
 study_guide.block_regenerated usage     guide_id, block_type
 study_guide.check_answered    usage     guide_id, block_id, correct, counted (false = a
-                                        repeat answer, which moves no mastery)
+                                        repeat answer, which moves no mastery), practice
+                                        (true = the guide is not from course material
+                                        alone, so no answer moves mastery, Trov #176)
 study_guide.saved             usage     guide_id (a guide became saved to the Library;
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
@@ -284,6 +288,20 @@ decision.made                 system    feature, backend (who answered: jev | fl
                                         honoured), tutor_model (resolved model name) and
                                         model_pref_requested (the raw request field).
                                         ADR 0027 / #640 / #642.
+mcp.connected                 audit     connection_id, client_id, replaced (bool: a live
+                                        connection was revoked by this one): a student allowed
+                                        Claude on the consent page and the code was redeemed
+                                        (services/mcp/); never the client's self-chosen name
+mcp.disconnected              audit     connection_id, reason (user | replaced | code_reuse |
+                                        refresh_reuse)
+mcp.scope_changed             audit     connection_id, scopes (the four switches, booleans),
+                                        all_courses (bool), course_count
+mcp.tool_called               usage     connection_id, tool, ok, latency_ms, error_code (an enum,
+                                        never a message); never the arguments or the result
+issue_report.submitted        usage     report_id, source (app | mcp), screenshots (count); an
+                                        MCP report adds connection_id, severity, environment,
+                                        client (enums). Never the report's text
+                                        (services/issue_reports.py)
 ============================  ========  =====================================================
 
 Note on the two ``rag.*`` error rows (#482): they are ``category="error"``, but
@@ -615,6 +633,13 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     #   reads were turned off for that table (plaintext injection).
     "encryption.binding_mismatch",
     "encryption.legacy_refused",
+    # Sapling MCP (Trov #163/#164, services/mcp/events.py): ids, enums,
+    # booleans and counts only, never a note, a title or a tool argument.
+    "mcp.connected",
+    "mcp.disconnected",
+    "mcp.scope_changed",
+    "mcp.tool_called",
+    "issue_report.submitted",
 })
 
 #: Category for rows the SERVER emits about a request (e.g. decision.made, one
