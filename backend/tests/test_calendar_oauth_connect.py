@@ -250,12 +250,46 @@ class TestCalendarCallback:
         assert r.headers["location"].endswith("/calendar?calendar_error=access_denied")
         assert "evil" not in r.headers["location"]
 
-    def test_a_failure_with_no_cookie_lands_on_calendar(self, monkeypatch):
+    def test_no_cookie_gets_a_plain_page_not_a_redirect(self, monkeypatch):
+        """Safe Browsing flagged the callback (2026-12-12): with no connect in
+        progress it redirected a signed-out visitor to the app's Google
+        sign-in. Now it answers with a plain page: no redirect, no form."""
         _mock_flow(monkeypatch)
         client = TestClient(_app)
         state = auth_module._encode_state({"action": "calendar", "n": "whatever"})
+        for url in (
+            "/api/calendar/callback",
+            f"/api/calendar/callback?code=xyz&state={state}",
+            "/api/calendar/callback?error=access_denied",
+        ):
+            r = client.get(url, follow_redirects=False)
+            assert r.status_code == 400
+            assert "location" not in r.headers
+            assert r.headers["content-type"].startswith("text/html")
+            assert "<form" not in r.text.lower()
+            assert r.headers["x-robots-tag"] == "noindex, nofollow"
+            assert r.headers["referrer-policy"] == "no-referrer"
+            assert r.headers["cache-control"] == "no-store"
+
+    def test_a_forged_cookie_is_no_cookie(self, monkeypatch):
+        """A cookie that fails its signature decodes to nothing: the same plain page."""
+        _mock_flow(monkeypatch)
+        client = TestClient(_app)
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, "not-a-signed-cookie")
+        r = client.get("/api/calendar/callback?code=xyz&state=abc", follow_redirects=False)
+        assert r.status_code == 400
+        assert "location" not in r.headers
+
+    def test_every_redirect_carries_the_quiet_headers(self, monkeypatch):
+        _mock_flow(monkeypatch)
+        self._upserts(monkeypatch)
+        client = TestClient(_app)
+        state = self._initiate(client)
         r = client.get(f"/api/calendar/callback?code=xyz&state={state}", follow_redirects=False)
-        assert r.headers["location"].endswith("/calendar?calendar_error=invalid_state")
+        assert r.headers["location"].endswith("/calendar?connected=true")
+        assert r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert r.headers["referrer-policy"] == "no-referrer"
+        assert r.headers["cache-control"] == "no-store"
 
     def test_a_replayed_state_is_refused_and_writes_nothing(self, monkeypatch):
         """Each state nonce is honoured once, as at sign-in (#756): within the
@@ -371,8 +405,8 @@ class TestCalendarCallback:
             f"/api/calendar/callback?code=xyz&state={state}",
             follow_redirects=False,
         )
-        assert r.status_code in (302, 307)
-        assert "connected=true" not in r.headers["location"]
+        assert r.status_code == 400
+        assert "location" not in r.headers
         fake_table.return_value.upsert.assert_not_called()
 
     def test_google_error_param_rejected_no_token_write(self, monkeypatch):

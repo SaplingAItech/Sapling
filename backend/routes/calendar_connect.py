@@ -8,12 +8,13 @@ ratchet, #118); calendar.py includes this router, so it keeps the
 """
 
 import hmac as _hmac
+import html
 import re
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import Request as FastAPIRequest
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from config import (
     GOOGLE_CALENDAR_REDIRECT_URI,
@@ -169,6 +170,46 @@ def calendar_auth_url(
     return resp
 
 
+#: Headers on every callback answer. The callback is an OAuth endpoint, not a
+#: page: keep it out of search results and caches, and never send its ?code=
+#: on as a Referer.
+_CALLBACK_HEADERS = {
+    "X-Robots-Tag": "noindex, nofollow",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+_NO_CONNECT_PAGE = (
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"robots\" content=\"noindex, nofollow\">"
+    "<title>Sapling</title></head><body>"
+    "<p>This address finishes connecting Google Calendar to Sapling. It only works "
+    "right after you choose Connect Google Calendar in Sapling.</p>"
+    "<p><a href=\"{home}\">Go to Sapling</a></p>"
+    "</body></html>"
+)
+
+
+def _quiet(resp):
+    resp.headers.update(_CALLBACK_HEADERS)
+    return resp
+
+
+def _no_connect_in_progress() -> HTMLResponse:
+    """The callback hit with no connect in progress in this browser.
+
+    Google Safe Browsing flagged this URL as deceptive (2026-12-12): its
+    crawler arrives with no state cookie, and the old answer redirected it to
+    /calendar, which for a signed-out visitor is the Google sign-in screen. An
+    OAuth callback that lands a stranger on a Google sign-in is the shape of a
+    credential-phishing page. So a callback with no cookie now gets a plain
+    page with no form and no automatic redirect; a real connect always carries
+    the cookie set by /auth-url, so nothing changes for a student."""
+    home = FRONTEND_URL.strip().rstrip("/") or "/"
+    return _quiet(HTMLResponse(_NO_CONNECT_PAGE.format(home=html.escape(home, quote=True)),
+                               status_code=400))
+
+
 # #115: Google's redirect carries no session; the user comes from the signed
 # state cookie -> service role under db_user_scope.
 @router.get("/callback", dependencies=[Depends(service_route)])
@@ -185,16 +226,21 @@ def calendar_callback(
     ``CALENDAR_NEXT_PATHS``; default /calendar), with ``connected=true`` or
     ``calendar_error=<code>``: a failed connect keeps onboarding's hand-off
     (``next=/settings/connections`` for Gradescope), and /calendar may be hidden
-    (``hide_calendar``)."""
+    (``hide_calendar``). With no state cookie at all there is no connect to
+    finish, and the answer is a plain 400 page (``_no_connect_in_progress``)."""
     cookie_payload = _decode_oauth_cookie(
         request.cookies.get(CALENDAR_OAUTH_STATE_COOKIE), key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
     )
-    landing = (
-        _clean_calendar_next(cookie_payload.get("next")) if cookie_payload else None
-    ) or _CALENDAR_DEFAULT_NEXT
+    if not cookie_payload:
+        # No connect in progress in this browser: a crawler, a shared or
+        # bookmarked link, or a cookie past its 10 minutes. Answer here with a
+        # plain page instead of redirecting into the app's sign-in (see
+        # _no_connect_in_progress).
+        return _no_connect_in_progress()
+    landing = _clean_calendar_next(cookie_payload.get("next")) or _CALENDAR_DEFAULT_NEXT
 
     def _finish(query: str) -> RedirectResponse:
-        resp = RedirectResponse(f"{FRONTEND_URL}{landing}?{query}")
+        resp = _quiet(RedirectResponse(f"{FRONTEND_URL}{landing}?{query}"))
         resp.set_cookie(
             key=CALENDAR_OAUTH_STATE_COOKIE,
             value="",
@@ -218,11 +264,10 @@ def calendar_callback(
     # the user_id is read from that cookie (not a request param) so tokens can
     # only ever bind to the session that initiated the connect.
     state_nonce = (_decode_state(state) or {}).get("n") if state else None
-    cookie_nonce = cookie_payload.get("n") if cookie_payload else None
-    user_id = cookie_payload.get("uid") if cookie_payload else None
+    cookie_nonce = cookie_payload.get("n")
+    user_id = cookie_payload.get("uid")
     if (
-        not cookie_payload
-        or not cookie_nonce
+        not cookie_nonce
         or not state_nonce
         or not user_id
         or not _hmac.compare_digest(str(state_nonce), str(cookie_nonce))
