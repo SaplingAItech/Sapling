@@ -465,7 +465,7 @@ class GenerateQuizBody(BaseModel):
     question_format: Literal["multiple_choice", "short_answer", "numeric", "symbolic", "mixed"] = "multiple_choice"
     user_id: Id = "user_andres"
     concept_node_id: Id
-    # Bounds come from services/quiz_config.py — the same constants
+    # Bounds come from services/quiz/config.py — the same constants
     # GET /api/quiz/config serves, so the client can't offer a value
     # this model rejects (#540 A2).
     num_questions: int = Field(default=5, ge=QUIZ_MIN_QUESTIONS, le=QUIZ_MAX_QUESTIONS)
@@ -494,7 +494,7 @@ class GenerateQuizBody(BaseModel):
     # `quiz_responses` rows, so the client only has to name the attempt.
     source_attempt_id: Optional[Id] = None
     # Optional override for that derivation: the identities
-    # (`services/quiz_identity.py::question_hash`) to re-serve. Hashes are
+    # (`services/quiz/identity.py::question_hash`) to re-serve. Hashes are
     # internal — the client projection strips them — so nothing sends this
     # today; it exists for a caller that has already decided which items it
     # wants back. Validated against the source attempt (anything that

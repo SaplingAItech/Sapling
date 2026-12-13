@@ -2,7 +2,7 @@
 §13 A2, A17, A22, A23).
 
 Pure: imports nothing from agents/, db/, services/. The hash normalization is
-a deliberate copy of services/quiz_identity.py's idea, versioned separately —
+a deliberate copy of services/quiz/identity.py's idea, versioned separately —
 the two identities must be able to change independently. Items are course
 assets keyed on (course_id, concept_key); the concept_key rule itself lives in
 services/graph_service._normalize_concept and is applied by the service.

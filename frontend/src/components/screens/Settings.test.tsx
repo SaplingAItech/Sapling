@@ -109,6 +109,8 @@ function profile(overrides: Partial<UserProfile> = {}): UserProfile {
 beforeEach(() => {
   window.localStorage.clear();
   resetOwnSchoolNameCache();
+  // The open section lives in the address now; start every test on Profile.
+  window.history.replaceState(null, "", "/settings");
 });
 
 afterEach(() => {

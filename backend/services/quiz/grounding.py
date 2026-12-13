@@ -7,7 +7,7 @@ generator reads from), the E8 uncovered report and the E6 do-not-repeat
 block.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 from typing import NamedTuple
