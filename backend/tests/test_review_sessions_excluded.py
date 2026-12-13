@@ -84,7 +84,7 @@ def test_resume_never_reopens_a_review_session(monkeypatch):
 
 
 def test_quiz_tutor_signal_excludes_review_sessions(monkeypatch):
-    from services import quiz_signals
+    from services.quiz import signals as quiz_signals
 
     spy = _Spy()
     monkeypatch.setattr(quiz_signals, "table", spy)

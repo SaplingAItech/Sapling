@@ -373,7 +373,7 @@ class TestQuestionHash:
     def test_not_the_quiz_identity(self):
         """A deliberate copy of quiz_identity's normalization, versioned apart."""
         from learning.checks import normalize, question_hash
-        from services import quiz_identity
+        from services.quiz import identity as quiz_identity
 
         assert normalize("  A\tB  ") == quiz_identity.normalize_text("  A\tB  ") == "a b"
         assert question_hash("What is x?") != quiz_identity.question_hash("What is x?", [])

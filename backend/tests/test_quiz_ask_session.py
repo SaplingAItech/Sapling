@@ -85,7 +85,7 @@ def test_the_question_is_resolved_from_the_owned_attempt_row():
 
 def test_a_question_without_a_stored_hash_gets_the_recomputed_identity():
     from services.quiz_ask import resolve_quiz_ask
-    from services.quiz_identity import wire_question_hash
+    from services.quiz.identity import wire_question_hash
 
     q = {"id": 1, "question": "What is X?", "options": [{"label": "A", "text": "x"}, {"label": "B", "text": "y"}]}
     with patch("services.quiz_ask.table", side_effect=_tables(questions=[q])):

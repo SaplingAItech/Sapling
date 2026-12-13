@@ -629,7 +629,7 @@ class TestLearningLoopEvidencePath:
         assert tables == expected
 
     def test_submits_one_evidence_per_question(self):
-        from services.quiz_identity import question_hash
+        from services.quiz.identity import question_hash
 
         apply_mock = MagicMock(return_value=[
             {"before": 0.5, "after": 0.58},
