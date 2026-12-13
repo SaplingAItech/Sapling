@@ -397,7 +397,7 @@ describe("the check block", () => {
     expect(within(block("s1-i8")).queryByText("Counts toward mastery")).not.toBeInTheDocument();
   });
 
-  it("shows the nudge for a wrong pick, and keeps that first answer when another is picked", async () => {
+  it("shows the nudge for a wrong pick, and grades the retry that follows it", async () => {
     mocks.answerCheck.mockResolvedValueOnce(answer({ correct: false })).mockResolvedValueOnce(
       // Only the first answer counts: the server keeps it, and says this one did not.
       answer({ correct: true, explanation: "0, 2, 4 and 6 pass the test.", counted: false }),
@@ -412,16 +412,19 @@ describe("the check block", () => {
     expect(mocks.answerCheck).toHaveBeenCalledWith("u1", GUIDE_ID, "s1-i8", "a");
     const result = await screen.findByTestId("guide-check-result-s1-i8");
     expect(result).toHaveTextContent("Not quite. Count the values of i that pass the test.");
+    expect(result).toHaveTextContent("Pick another answer to try again.");
     expect(screen.getByTestId("guide-check-option-s1-i8-a")).toHaveAccessibleName(/your answer, incorrect/);
 
     await user.click(screen.getByTestId("guide-check-option-s1-i8-b"));
 
-    // What shows is what a reload will show: the first answer.
+    // The retry is graded and shown; it just no longer counts toward mastery.
     await waitFor(() => expect(mocks.answerCheck).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("guide-check-option-s1-i8-b")).toBeEnabled());
-    expect(screen.getByTestId("guide-check-result-s1-i8")).toHaveTextContent("Not quite. Count the values of i that pass the test.");
-    expect(screen.getByTestId("guide-check-option-s1-i8-a")).toHaveAccessibleName(/your answer, incorrect/);
-    expect(screen.getByTestId("guide-check-option-s1-i8-b")).not.toHaveAccessibleName(/correct answer/);
+    const retried = screen.getByTestId("guide-check-result-s1-i8");
+    expect(retried).toHaveTextContent("Correct. 0, 2, 4 and 6 pass the test.");
+    expect(retried).toHaveTextContent("Only your first answer counted toward mastery.");
+    expect(screen.getByTestId("guide-check-option-s1-i8-b")).toHaveAccessibleName(/correct answer/);
+    expect(screen.getByTestId("guide-check-option-s1-i8-a")).not.toHaveAccessibleName(/your answer, incorrect/);
   });
 
   it("shows the mastery a first answer moved, everywhere the guide shows it", async () => {
