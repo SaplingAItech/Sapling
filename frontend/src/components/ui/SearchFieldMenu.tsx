@@ -18,6 +18,14 @@ import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from ".
  * menu is `ui/Menu` (Radix), so Arrow keys, Enter, Esc and focus return are
  * Radix's. Separate two of them with `SearchFieldDivider`.
  *
+ * `size` sizes the panel as well as the trigger. `ui/Menu`'s own rows are
+ * finger-sized (44px, 14px text, a 210px panel) because it is an ACTIONS
+ * menu; at `sm` — a toolbar or table field, where the whole control is 36px
+ * tall — that panel reads as a dialog dropped under a chip. So `sm` opens
+ * the compact picker instead, on `CustomSelect`'s row metrics (`SELECT_OPTION`),
+ * which is the house look for a single-choice list this size. `md`/`lg` keep
+ * the finger-sized rows.
+ *
  * An option may carry a colour `swatch` (a 9px square before its label, also
  * shown on the trigger while it is the choice; `"none"` draws an empty one,
  * for an "All" row in a coloured list) and a `count` (muted, after the label),
@@ -49,6 +57,20 @@ const TRIGGER = {
   lg: "h-10 px-2.5 gap-2 text-base",
 } as const;
 
+/** The panel each size opens: the compact picker at `sm` (`SELECT_OPTION`'s
+ *  own padding, gap and rounding: `py-[7px] px-2.5 rounded-sm gap-1.5`, and
+ *  its 12px `sm` font), `ui/Menu`'s own (`width`/`item` left out, so its
+ *  defaults stand) at `md` and `lg`. */
+const PANEL = {
+  sm: {
+    width: "w-auto min-w-40 max-w-70 p-1",
+    item: "min-h-0 gap-1.5 px-2.5 py-1.75 text-sm font-normal",
+    check: 12,
+  },
+  md: { width: undefined, item: undefined, check: 14 },
+  lg: { width: undefined, item: undefined, check: 14 },
+} as const;
+
 export function SearchFieldMenu<V extends string>({
   label,
   value,
@@ -59,6 +81,7 @@ export function SearchFieldMenu<V extends string>({
 }: SearchFieldMenuProps<V>) {
   const chosen = options.find((o) => o.value === value);
   const current = chosen?.label ?? value;
+  const panel = PANEL[size];
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -85,19 +108,22 @@ export function SearchFieldMenu<V extends string>({
           </span>
         </button>
       </MenuTrigger>
-      <MenuContent label={label} align="end">
+      <MenuContent label={label} align="end" width={panel.width} sideOffset={size === "sm" ? 4 : undefined}>
         <MenuRadioGroup value={value} onValueChange={(v) => onChange(v as V)}>
           {options.map((o) => (
             <MenuRadioItem
               key={o.value}
               value={o.value}
               data-testid={testid ? `${testid}-${o.value}` : undefined}
-              check={<Icon name="check" size={14} />}
+              className={panel.item}
+              check={<Icon name="check" size={panel.check} />}
             >
-              <span className="flex flex-1 items-center gap-2.5 min-w-0">
+              <span className={cn("flex flex-1 items-center min-w-0", size === "sm" ? "gap-2" : "gap-2.5")}>
                 {o.swatch !== undefined && <Swatch color={o.swatch} />}
                 <span className="flex-1">{o.label}</span>
-                {o.count !== undefined && <span className="font-normal text-md text-text-muted tabular-nums">{o.count}</span>}
+                {o.count !== undefined && (
+                  <span className={cn("font-normal text-text-muted tabular-nums", size === "sm" ? "text-sm" : "text-md")}>{o.count}</span>
+                )}
               </span>
             </MenuRadioItem>
           ))}

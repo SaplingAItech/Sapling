@@ -5,6 +5,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { SearchFieldMenu } from "./SearchFieldMenu";
+import { SELECT_OPTION } from "@/components/CustomSelect";
+import { twStyle } from "@/test-utils/twStyle";
 
 const SORTS = [
   { value: "recent", label: "Most recent" },
@@ -66,5 +68,25 @@ describe("the menu from the keyboard", () => {
     await user.click(screen.getByRole("button", { name: "After the menu" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("at size sm", () => {
+  it("opens the compact picker on CustomSelect's row metrics, not ui/Menu's finger-sized rows", async () => {
+    const user = userEvent.setup();
+    render(
+      <SearchFieldMenu label="Sort" size="sm" testid="guides-sort" value="recent" options={SORTS} onChange={() => {}} />,
+    );
+    await user.click(button());
+    const row = item("recent");
+    const probe = document.createElement("div");
+    probe.className = SELECT_OPTION;
+    const want = twStyle(probe);
+    const got = twStyle(row);
+    expect(got.paddingTop).toBe(want.paddingTop);
+    expect(got.paddingLeft).toBe(want.paddingLeft);
+    expect(got.borderRadius).toBe(want.borderRadius);
+    // ui/Menu's own rows are 44px and finger-sized; the compact picker is not.
+    expect(got.minHeight).not.toBe("44px");
   });
 });
