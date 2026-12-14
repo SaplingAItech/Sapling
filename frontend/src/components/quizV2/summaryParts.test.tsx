@@ -51,12 +51,12 @@ function entries(marks: AnswerMark[], round: "main" | "retry" = "main"): AnswerE
 it("labels every square with its number, its mark and its question", () => {
   render(<AnswerSquares marks={entries(["correct", "partial", "wrong", "unanswered"])} />);
   const said = (n: number) => screen.getByTestId(`quiz-v2-square-${n}`);
-  expect(said(1)).toHaveAccessibleName("Question 1: right — Prompt 1");
-  expect(said(2)).toHaveAccessibleName("Question 2: partly right — Prompt 2");
-  expect(said(3)).toHaveAccessibleName("Question 3: wrong — Prompt 3");
-  expect(said(4)).toHaveAccessibleName("Question 4: not answered — Prompt 4");
+  expect(said(1)).toHaveAccessibleName("Question 1 – Right — Prompt 1");
+  expect(said(2)).toHaveAccessibleName("Question 2 – Partly right — Prompt 2");
+  expect(said(3)).toHaveAccessibleName("Question 3 – Wrong — Prompt 3");
+  expect(said(4)).toHaveAccessibleName("Question 4 – Not answered — Prompt 4");
   // The same words on hover, for a pointer.
-  expect(said(2)).toHaveAttribute("title", "Question 2: partly right — Prompt 2");
+  expect(said(2)).toHaveAttribute("title", "Question 2 – Partly right — Prompt 2");
 });
 
 it("is a drawing with no way to open a question, and a row of buttons with one", () => {
@@ -113,7 +113,7 @@ it("keeps the retry round on its own side of a divider", () => {
   // Those are second attempts at questions already counted; blending them
   // would let the quiz mark its own homework.
   render(<AnswerSquares marks={entries(["wrong", "correct"])} retryMarks={entries(["correct"], "retry")} />);
-  expect(screen.getByTestId("quiz-v2-square-retry-1")).toHaveAccessibleName("Retry 1: right — Prompt 1");
+  expect(screen.getByTestId("quiz-v2-square-retry-1")).toHaveAccessibleName("Retry 1 – Right — Prompt 1");
   expect(screen.getByTestId("quiz-v2-squares").children).toHaveLength(4); // 2 + divider + 1
 });
 

@@ -68,11 +68,14 @@ export const MARK_FILL: Record<AnswerMark, string> = {
  *  first-time right answer. */
 export const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
 
+/** The verdict as a label reads it: a capital, because it opens the phrase
+ *  after the dash ("Question 3 - Partly right") and is read as a name for
+ *  the result rather than as part of a sentence. */
 export const SQUARE_WORD: Record<AnswerMark, string> = {
-  correct: "right",
-  partial: "partly right",
-  wrong: "wrong",
-  unanswered: "not answered",
+  correct: "Right",
+  partial: "Partly right",
+  wrong: "Wrong",
+  unanswered: "Not answered",
 };
 
 /**
@@ -136,7 +139,7 @@ export function AnswerSquares({
 /** "Question 3: wrong", and the question itself when it has a name. */
 function labelOf(entry: AnswerEntry): string {
   const where = `${entry.round === "retry" ? "Retry " : "Question "}${entry.n}`;
-  const said = `${where}: ${SQUARE_WORD[entry.mark]}`;
+  const said = `${where} – ${SQUARE_WORD[entry.mark]}`;
   return entry.name ? `${said} — ${entry.name}` : said;
 }
 
@@ -192,7 +195,7 @@ function Square({
       content={
         <span className="flex flex-col gap-0.5">
           <span className="font-semibold">
-            {retry ? "Retry" : "Question"} {n} · {SQUARE_WORD[mark]}
+            {retry ? "Retry" : "Question"} {n} – {SQUARE_WORD[mark]}
           </span>
           {name && <span className="max-w-60 text-pretty">{name}</span>}
         </span>

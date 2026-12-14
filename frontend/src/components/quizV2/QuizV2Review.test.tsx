@@ -173,9 +173,9 @@ it("brings the progress bar back: every question, in its own result colour", () 
   expect(screen.getByTestId("quiz-v2-review-count")).toHaveTextContent("3/12");
   // Each segment says which question it is and how it went.
   expect(screen.getByTestId("quiz-v2-review-step-3")).toHaveAccessibleName(
-    /Question 3: wrong/,
+    /Question 3 – Wrong/,
   );
-  expect(screen.getByTestId("quiz-v2-review-step-1")).toHaveAccessibleName(/Question 1: right/);
+  expect(screen.getByTestId("quiz-v2-review-step-1")).toHaveAccessibleName(/Question 1 – Right/);
   // The one being read is the current one, said to a screen reader too.
   expect(screen.getByTestId("quiz-v2-review-step-3")).toHaveAttribute("aria-current", "true");
   expect(screen.getByTestId("quiz-v2-review-step-1")).not.toHaveAttribute("aria-current");

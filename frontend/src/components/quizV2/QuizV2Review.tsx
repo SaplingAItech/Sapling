@@ -281,7 +281,7 @@ function ReviewProgress({
       <span className="flex min-w-0 flex-1 items-center gap-1">
         {entries.map((row, i) => {
           const where = `${row.round === "retry" ? "Retry" : "Question"} ${row.n}`;
-          const said = `${where}: ${SQUARE_WORD[row.mark]}`;
+          const said = `${where} – ${SQUARE_WORD[row.mark]}`;
           return (
             // `Tooltip` wraps its child in an anchor span of its own, and
             // that span — not the button — is the row's flex child. Without
@@ -292,7 +292,7 @@ function ReviewProgress({
               content={
                 <span className="flex flex-col gap-0.5">
                   <span className="font-semibold">
-                    {where} · {SQUARE_WORD[row.mark]}
+                    {where} – {SQUARE_WORD[row.mark]}
                   </span>
                   {row.name && <span className="max-w-60 text-pretty">{row.name}</span>}
                 </span>
