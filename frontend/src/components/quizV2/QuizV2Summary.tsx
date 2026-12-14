@@ -79,6 +79,24 @@ export function QuizV2Summary({
   const row = open?.round === "retry" ? retries : main;
   const shown: AnswerEntry | null = open ? (row[open.at] ?? null) : null;
 
+  // A reopened question REPLACES the summary in the frame's column rather
+  // than floating over it: it is the quiz's own question page again, under
+  // the same top bar, and its own link brings the results back. A dialog
+  // would have made the question a smaller copy of the page it came from.
+  if (shown) {
+    return (
+      <QuizV2Review
+        entry={shown}
+        total={row.length}
+        typeName={typeName?.(shown.item.type)}
+        onClose={() => setOpen(null)}
+        onStep={(delta) =>
+          setOpen((at) => (at && row[at.at + delta] ? { round: at.round, at: at.at + delta } : at))
+        }
+      />
+    );
+  }
+
   return (
     <motion.div
       className="flex flex-col gap-6"
@@ -169,23 +187,6 @@ export function QuizV2Summary({
             Run it again
           </Raised>
         </div>
-      )}
-
-      {/* The question a square opened, over the summary rather than
-          instead of it: the student came here to read their result, and
-          a question they looked at should give it back. */}
-      {shown && (
-        <QuizV2Review
-          entry={shown}
-          total={row.length}
-          typeName={typeName?.(shown.item.type)}
-          onClose={() => setOpen(null)}
-          onStep={(delta) =>
-            setOpen((at) =>
-              at && row[at.at + delta] ? { round: at.round, at: at.at + delta } : at,
-            )
-          }
-        />
       )}
     </motion.div>
   );

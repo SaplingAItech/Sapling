@@ -64,7 +64,7 @@ function entry(over: Partial<AnswerEntry> = {}): AnswerEntry {
 
 it("names the question by its place in the quiz, and draws it as it was asked", () => {
   render(<QuizV2Review entry={entry()} total={12} onClose={() => undefined} typeName="Multiple choice" />);
-  expect(screen.getByText("Question 3 of 12")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-review-place")).toHaveTextContent("Question 3 of 12");
   expect(screen.getByTestId("quiz-v2-review-prompt")).toHaveTextContent(
     "During which phase do homologous chromosomes pair up?",
   );
@@ -120,11 +120,21 @@ it("draws the question on the session's own card, so it reads as the question", 
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
-it("closes back to the results from its own key, not only the panel's Close", () => {
+it("comes back to the results from its own link, and from Escape", () => {
   const closed = vi.fn();
   render(<QuizV2Review entry={entry()} total={12} onClose={closed} />);
   fireEvent.click(screen.getByTestId("quiz-v2-review-back"));
   expect(closed).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(closed).toHaveBeenCalledTimes(2);
+});
+
+it("stands in the column as a screen, with no dialog over the results", () => {
+  // It IS the question page again, not a smaller copy floating above one.
+  render(<QuizV2Review entry={entry()} total={12} onClose={() => undefined} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // And the question takes focus, as a new question does in the session.
+  expect(document.activeElement).toBe(screen.getByTestId("quiz-v2-review-question"));
 });
 
 it("walks the row, and offers no step past either end", () => {
@@ -156,5 +166,5 @@ it("says a retry is a retry, so a second look is never read as a first answer", 
       onClose={() => undefined}
     />,
   );
-  expect(screen.getByText("Retry 1 of 2")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-review-place")).toHaveTextContent("Retry 1 of 2");
 });

@@ -3,6 +3,12 @@
 /**
  * One question, reopened from the summary (spec §9.5).
  *
+ * It is a SCREEN, not a dialog over the results: it stands in the session
+ * frame's own column, in the place the summary was, so a reopened question
+ * is the quiz's question page again — the same top bar, the same column,
+ * the same card — rather than a smaller copy of one floating above it. The
+ * way back is a link at the top, where the quiz's own back links are.
+ *
  * The squares already say WHICH questions went wrong. A student looking at
  * a red square wants the next thing — what the question was, what they
  * answered, and why it was not right — and until now the only way back to
@@ -36,13 +42,14 @@
  * show.
  */
 
+import { motion } from "framer-motion";
 import React from "react";
 
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { PanelModal } from "@/components/ui/PanelModal";
 import { cn } from "@/lib/cn";
+import { useMotionPresets } from "@/lib/motion";
 import type { QuizV2AnswerResult, QuizV2Item, QuizV2Response } from "@/lib/quizV2/types";
 
 import { Feedback } from "./Feedback";
@@ -101,111 +108,137 @@ export interface QuizV2ReviewProps {
 
 export function QuizV2Review({ entry, total, onClose, onStep, typeName }: QuizV2ReviewProps) {
   const { item, response, n, round } = entry;
+  const m = useMotionPresets();
   const result = React.useMemo(() => resultOf(item, response), [item, response]);
   const { Component, ownStem } = rendererFor(item.type);
   // The same rule as the session's: a type that places its own stem is not
   // given a second one above it.
   const stem = ownStem ? "" : String(item.payload?.stem ?? "").trim();
+  const place = `${round === "retry" ? "Retry" : "Question"} ${n} of ${total}`;
 
-  // Left and right walk the row, as they do in any list of cards. Bound to
-  // the panel rather than the window: the modal holds focus, so nothing
-  // else is listening.
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (!onStep) return;
-    if (event.key === "ArrowLeft") onStep(-1);
-    if (event.key === "ArrowRight") onStep(1);
-  };
+  /**
+   * The question takes focus, as it does in the session (A135).
+   *
+   * Keyed on the question, so stepping along the row lands a keyboard user
+   * on the new question rather than leaving them where the last one's
+   * footer was.
+   */
+  const heading = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    heading.current?.focus();
+  }, [entry]);
+
+  // Escape goes back to the results and the arrows walk the row — the keys
+  // this screen would have if it were a dialog, kept now that it is not.
+  // On the window, because this is a page: nothing here holds focus.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") return onClose();
+      if (!onStep) return;
+      if (event.key === "ArrowLeft") onStep(-1);
+      if (event.key === "ArrowRight") onStep(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, onStep]);
 
   return (
-    <PanelModal
-      label={`${round === "retry" ? "Retry" : "Question"} ${n} of ${total}`}
-      onClose={onClose}
+    <motion.div
+      className="flex flex-col gap-4"
+      data-testid="quiz-v2-review"
+      data-round={round}
+      initial={m.fadeUp.initial}
+      animate={m.fadeUp.animate}
+      transition={m.fadeUp.transition}
     >
-      <div
-        className="flex flex-col gap-4 p-5"
-        onKeyDown={onKeyDown}
-        data-testid="quiz-v2-review"
-        data-round={round}
+      {/* The way back, and where in the quiz this is. A link at the top of
+          the column, like every other back link in the app: the frame's own
+          exit in the bar above still leaves the quiz, and these are not the
+          same journey. */}
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="link" onClick={onClose} data-testid="quiz-v2-review-back">
+          ← Back to results
+        </Button>
+        <span className="label-micro" data-testid="quiz-v2-review-place">
+          {place}
+        </span>
+      </div>
+
+      {/* The question card, as the session draws it: the same surface, the
+          same stack, the same prompt. What is NOT here is everything a
+          student would act with — How sure, Hint, Skip, Check, Try again,
+          the how-to and the study-guide drawer. The quiz is over; an answer
+          control on a finished question either does nothing or promises
+          something it cannot give. */}
+      <section
+        ref={heading}
+        tabIndex={-1}
+        aria-label={`${place}, your answer`}
+        className={cn(CARD, "gap-5 outline-none")}
+        data-testid="quiz-v2-review-question"
       >
-        {/* The question card, as the session draws it: the same surface,
-            the same stack, the same prompt. What is NOT here is everything
-            a student would act with — How sure, Hint, Skip, Check, Try
-            again, the how-to and the study-guide drawer. The quiz is over;
-            an answer control on a finished question either does nothing or
-            promises something it cannot give. */}
-        <section
-          aria-label={`${round === "retry" ? "Retry" : "Question"} ${n}, your answer`}
-          className={cn(CARD, "gap-5")}
-          data-testid="quiz-v2-review-question"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            {typeName && (
-              <p className="label-micro m-0" data-testid="quiz-v2-review-type">
-                {typeName}
-              </p>
-            )}
-            {item.is_returning === true && (
-              // §9.2: it was skipped and came back. Said here too, or the
-              // question reads as one that was simply asked twice.
-              <Chip variant="info" icon={<Icon name="clock" size={12} />} data-testid="quiz-v2-review-returning">
-                Skipped earlier
-              </Chip>
-            )}
-          </div>
-          <h3
-            // The question card's own prompt (`QuizV2Session`): the serif
-            // at 18px/600, so a reopened question reads as the question.
-            className="m-0 font-serif text-xl leading-[1.4] font-semibold text-pretty text-text [overflow-wrap:anywhere]"
-            data-testid="quiz-v2-review-prompt"
-          >
-            {String(item.payload?.prompt ?? "")}
-          </h3>
-
-          <StemBox text={stem} />
-
-          {/* The student's own answer, marked, with the key beside it. */}
-          <Component
-            // `?? {}`: every renderer reads fields off the payload, and a
-            // question that arrived without one is a missing drawing, never
-            // a screen that will not open.
-            payload={item.payload ?? {}}
-            draft={response?.answer ?? null}
-            onDraft={() => undefined}
-            locked
-            result={{
-              outcome: result.outcome,
-              parts: partMarks(result.feedback.parts),
-              key: result.key,
-            }}
-          />
-        </section>
-
-        {/* The verdict under the question, where the session's sticky bar
-            puts it, and the same banner on every question: right, wrong,
-            partly and never-answered all get one, so stepping through the
-            quiz never leaves a question explaining itself and the next one
-            silent. */}
-        <Feedback
-          result={result}
-          attemptNumber={response?.attempt ?? 1}
-          isRetry={round === "retry"}
-        />
-
-        {/* The way out and the way along, in the footer's own order: the
-            opt-out first, the step keys last. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <Button variant="ghost" onClick={onClose} data-testid="quiz-v2-review-back">
-            Back to results
-          </Button>
-          {onStep && (
-            <div className="ml-auto flex items-center gap-2">
-              <Step label="Previous" delta={-1} n={n} total={total} onStep={onStep} />
-              <Step label="Next" delta={1} n={n} total={total} onStep={onStep} />
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {typeName && (
+            <p className="label-micro m-0" data-testid="quiz-v2-review-type">
+              {typeName}
+            </p>
+          )}
+          {item.is_returning === true && (
+            // §9.2: it was skipped and came back. Said here too, or the
+            // question reads as one that was simply asked twice.
+            <Chip variant="info" icon={<Icon name="clock" size={12} />} data-testid="quiz-v2-review-returning">
+              Skipped earlier
+            </Chip>
           )}
         </div>
-      </div>
-    </PanelModal>
+        <h3
+          // The question card's own prompt (`QuizV2Session`): the serif at
+          // 18px/600, so a reopened question reads as the question.
+          className="m-0 font-serif text-xl leading-[1.4] font-semibold text-pretty text-text [overflow-wrap:anywhere]"
+          data-testid="quiz-v2-review-prompt"
+        >
+          {String(item.payload?.prompt ?? "")}
+        </h3>
+
+        <StemBox text={stem} />
+
+        {/* The student's own answer, marked, with the key beside it. */}
+        <Component
+          // `?? {}`: every renderer reads fields off the payload, and a
+          // question that arrived without one is a missing drawing, never a
+          // screen that will not open.
+          payload={item.payload ?? {}}
+          draft={response?.answer ?? null}
+          onDraft={() => undefined}
+          locked
+          result={{
+            outcome: result.outcome,
+            parts: partMarks(result.feedback.parts),
+            key: result.key,
+          }}
+        />
+      </section>
+
+      {/* The verdict under the question, where the session's sticky bar
+          puts it, and the same banner on every question: right, wrong,
+          partly and never-answered all get one, so stepping through the
+          quiz never leaves a question explaining itself and the next one
+          silent. */}
+      <Feedback
+        result={result}
+        attemptNumber={response?.attempt ?? 1}
+        isRetry={round === "retry"}
+      />
+
+      {/* The row the session's action bar would hold, in the session's own
+          order: the opt-out first, the step keys last. */}
+      {onStep && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Step label="Previous" delta={-1} n={n} total={total} onStep={onStep} />
+          <Step label="Next" delta={1} n={n} total={total} onStep={onStep} />
+        </div>
+      )}
+    </motion.div>
   );
 }
 

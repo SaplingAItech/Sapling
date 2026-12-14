@@ -223,16 +223,19 @@ it("opens the question a square stands for, and gives it back its number", () =>
   render(<QuizV2Summary items={ITEMS} />);
   fireEvent.click(screen.getByTestId("quiz-v2-square-2"));
   expect(screen.getByTestId("quiz-v2-review")).toHaveAttribute("data-round", "main");
-  expect(screen.getByText("Question 2 of 3")).toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText("Close"));
+  expect(screen.getByTestId("quiz-v2-review-place")).toHaveTextContent("Question 2 of 3");
+  // It took the summary's place in the column rather than covering it.
+  expect(screen.queryByTestId("quiz-v2-summary")).toBeNull();
+  fireEvent.click(screen.getByTestId("quiz-v2-review-back"));
   expect(screen.queryByTestId("quiz-v2-review")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-summary")).toBeInTheDocument();
 });
 
 it("counts a retry square in the retry round, not among the questions", () => {
   render(<QuizV2Summary items={ITEMS} />);
   fireEvent.click(screen.getByTestId("quiz-v2-square-retry-1"));
   expect(screen.getByTestId("quiz-v2-review")).toHaveAttribute("data-round", "retry");
-  expect(screen.getByText("Retry 1 of 1")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-review-place")).toHaveTextContent("Retry 1 of 1");
 });
 
 it("offers the next steps the backend decided this result earns", () => {
