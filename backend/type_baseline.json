@@ -56,7 +56,6 @@
   "routes/study_guide.py::reportArgumentType": 1,
   "services/academics.py::reportArgumentType": 1,
   "services/account_bundle.py::reportArgumentType": 12,
-  "services/account_seed/seeder.py::reportArgumentType": 1,
   "services/account_summary.py::reportArgumentType": 1,
   "services/account_wipe.py::reportArgumentType": 1,
   "services/account_wipe.py::reportCallIssue": 1,
