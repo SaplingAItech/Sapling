@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -24,6 +25,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -90,21 +92,21 @@ EK125 = Course(
     ],
     assignments=[
         Assignment(title="HW 1: Variables, Vectors and the Command Window", category="Homework", type="homework",
-                   due_offset_days=10, points_possible=20, points_earned=20),
+                   due_in_days=-51, points_possible=20, points_earned=20),
         Assignment(title="HW 2: Selection Statements and a Menu-Driven Script", category="Homework", type="homework",
-                   due_offset_days=24, points_possible=20, points_earned=19),
+                   due_in_days=-37, points_possible=20, points_earned=19),
         Assignment(title="HW 3: Loops and Vectorizing Code", category="Homework", type="homework",
-                   due_offset_days=38, points_possible=20, points_earned=18),
+                   due_in_days=-23, points_possible=20, points_earned=18),
         Assignment(title="Exam 1", category="Exams", type="exam",
-                   due_offset_days=50, points_possible=100, points_earned=93, is_midterm=True),
+                   due_in_days=-11, points_possible=100, points_earned=93, is_midterm=True),
         Assignment(title="HW 4: Cell Arrays and Structs", category="Homework", type="homework",
-                   due_offset_days=70, points_possible=20),
+                   due_in_days=9, points_possible=20),
         Assignment(title="HW 5: File I/O and Sensor Data Processing", category="Homework", type="homework",
-                   due_offset_days=84, points_possible=20),
+                   due_in_days=23, points_possible=20),
         Assignment(title="Final Project: Projectile Trajectory Simulator", category="Final Project", type="project",
-                   due_offset_days=98, points_possible=100),
+                   due_in_days=37, points_possible=100),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=112, points_possible=100),
+                   due_in_days=51, points_possible=100),
     ],
     notes=[
         Note(
@@ -243,16 +245,28 @@ EK125 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Difference between * and .*", back="* is matrix multiplication (inner dimensions must agree); .* multiplies element by element (same size or compatible)."),
-        Flashcard(front="linspace(0, 1, 5)", back="[0 0.25 0.5 0.75 1] — five evenly spaced points including both endpoints."),
-        Flashcard(front="c(2) vs c{2} for a cell array c", back="c(2) returns a 1x1 cell; c{2} returns the contents of that cell."),
-        Flashcard(front="Count the negative values in vector x", back="sum(x < 0) — the logical mask is summed as 0s and 1s."),
-        Flashcard(front="Why preallocate with zeros()?", back="Growing an array inside a loop reallocates memory every iteration; preallocating is much faster."),
-        Flashcard(front="Anonymous function for f(x) = x^2 + 3x", back="f = @(x) x.^2 + 3*x;"),
-        Flashcard(front="What does nargin return?", back="The number of input arguments the caller actually passed to the function."),
-        Flashcard(front="Two parts every recursive function needs", back="A base case that stops the recursion, and a recursive call on a smaller problem."),
+        Flashcard(concept="Element-wise Operators", front="Difference between * and .*", back="* is matrix multiplication (inner dimensions must agree); .* multiplies element by element (same size or compatible)."),
+        Flashcard(concept="Vectors and Matrices", front="linspace(0, 1, 5)", back="[0 0.25 0.5 0.75 1] — five evenly spaced points including both endpoints."),
+        Flashcard(concept="Cell Arrays and Structures", front="c(2) vs c{2} for a cell array c", back="c(2) returns a 1x1 cell; c{2} returns the contents of that cell."),
+        Flashcard(concept="Logical Indexing", front="Count the negative values in vector x", back="sum(x < 0) — the logical mask is summed as 0s and 1s."),
+        Flashcard(concept="Loops", front="Why preallocate with zeros()?", back="Growing an array inside a loop reallocates memory every iteration; preallocating is much faster."),
+        Flashcard(concept="User-Defined Functions", front="Anonymous function for f(x) = x^2 + 3x", back="f = @(x) x.^2 + 3*x;"),
+        Flashcard(concept="User-Defined Functions", front="What does nargin return?", back="The number of input arguments the caller actually passed to the function."),
+        Flashcard(concept="Recursion", front="Two parts every recursive function needs", back="A base case that stops the recursion, and a recursive call on a smaller problem."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Recursion", "Cell Arrays and Structures", "Logical Indexing", "User-Defined Functions", "Loops"],
+                exam="Final Exam", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Recursion", "Cell Arrays and Structures"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="Arrays and plots", concepts=["Vectors and Matrices", "Element-wise Operators", "Logical Indexing", "Plotting and Visualization"]),
+        Unit(name="Control flow and functions", concepts=["Selection Statements", "Loops", "User-Defined Functions", "Recursion"]),
+        Unit(name="Data and files", concepts=["Cell Arrays and Structures", "File Input and Output"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview="Exam 1 covers weeks 1–6: arrays, operators, selection, loops and functions. Part A is "
                  "tracing code by hand (what does this print?); Part B is writing short scripts and "
                  "functions on paper, so practise without MATLAB's autocomplete.",
@@ -286,7 +300,7 @@ EK125 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Cell Arrays and Structures", difficulty="medium", days_ago=3, correct=[1, 3],
+            concept="Cell Arrays and Structures", difficulty="medium", days_ago=0, state="open", correct=[1, 3],
             questions=[
                 QuizQuestion(question="c = {'steel', 200}; What is class(c(1))?",
                              options=["cell", "char", "double", "string"],
@@ -308,6 +322,7 @@ EK125 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="Logical indexing instead of loops",
         topic="Logical Indexing",
         mode="socratic",
@@ -393,21 +408,21 @@ EK301 = Course(
     ],
     assignments=[
         Assignment(title="HW 1: Force Vectors in 2D and 3D", category="Homework", type="homework",
-                   due_offset_days=9, points_possible=30, points_earned=28),
+                   due_in_days=-67, points_possible=30, points_earned=28),
         Assignment(title="HW 2: Particle Equilibrium and FBDs", category="Homework", type="homework",
-                   due_offset_days=21, points_possible=30, points_earned=26),
+                   due_in_days=-55, points_possible=30, points_earned=26),
         Assignment(title="HW 3: Moments, Couples and Equivalent Systems", category="Homework", type="homework",
-                   due_offset_days=35, points_possible=30, points_earned=22),
+                   due_in_days=-41, points_possible=30, points_earned=22),
         Assignment(title="Midterm Exam: Particles and Rigid Bodies", category="Exams", type="exam",
-                   due_offset_days=48, points_possible=100, points_earned=71, is_midterm=True),
+                   due_in_days=-28, points_possible=100, points_earned=71, is_midterm=True),
         Assignment(title="HW 4: Method of Joints and Sections", category="Homework", type="homework",
-                   due_offset_days=62, points_possible=30, points_earned=19),
+                   due_in_days=-14, points_possible=30, points_earned=19),
         Assignment(title="Truss Analysis Project: Design Report", category="Truss Project", type="project",
-                   due_offset_days=85, points_possible=100),
+                   due_in_days=9, points_possible=100),
         Assignment(title="HW 5: Distributed Loads and Friction", category="Homework", type="homework",
-                   due_offset_days=94, points_possible=30),
+                   due_in_days=18, points_possible=30),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=110, points_possible=100),
+                   due_in_days=34, points_possible=100),
     ],
     notes=[
         Note(
@@ -535,17 +550,28 @@ EK301 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Reactions at a pin, a roller and a fixed support (2D)", back="Pin: 2 forces. Roller: 1 force normal to the surface. Fixed: 2 forces + 1 couple moment."),
-        Flashcard(front="Moment of a force (vector form)", back="M_O = r × F, where r runs from O to any point on the line of action of F."),
-        Flashcard(front="Varignon's theorem", back="The moment of a force about a point equals the sum of the moments of its components about that point."),
-        Flashcard(front="Equilibrium equations for a 2D rigid body", back="ΣFx = 0, ΣFy = 0, ΣM_O = 0 — three independent equations."),
-        Flashcard(front="Zero-force member rule (two members)", back="If only two non-collinear members meet at an unloaded joint, both carry zero force."),
-        Flashcard(front="Method of sections: max unknown members per cut", back="Three — one for each 2D equilibrium equation."),
-        Flashcard(front="Resultant of a triangular distributed load", back="Magnitude = ½ w₀ L, acting at L/3 from the large end (2L/3 from the zero end)."),
-        Flashcard(front="Static friction condition", back="F ≤ μs N; at impending motion F = μs N."),
-        Flashcard(front="Parallel-axis theorem", back="I = I_c + A d², where d is the distance from the centroidal axis."),
+        Flashcard(concept="Rigid Body Equilibrium", front="Reactions at a pin, a roller and a fixed support (2D)", back="Pin: 2 forces. Roller: 1 force normal to the surface. Fixed: 2 forces + 1 couple moment."),
+        Flashcard(concept="Moments and Couples", front="Moment of a force (vector form)", back="M_O = r × F, where r runs from O to any point on the line of action of F."),
+        Flashcard(concept="Moments and Couples", front="Varignon's theorem", back="The moment of a force about a point equals the sum of the moments of its components about that point."),
+        Flashcard(concept="Rigid Body Equilibrium", front="Equilibrium equations for a 2D rigid body", back="ΣFx = 0, ΣFy = 0, ΣM_O = 0 — three independent equations."),
+        Flashcard(concept="Method of Joints", front="Zero-force member rule (two members)", back="If only two non-collinear members meet at an unloaded joint, both carry zero force."),
+        Flashcard(concept="Method of Sections", front="Method of sections: max unknown members per cut", back="Three — one for each 2D equilibrium equation."),
+        Flashcard(concept="Distributed Loads", front="Resultant of a triangular distributed load", back="Magnitude = ½ w₀ L, acting at L/3 from the large end (2L/3 from the zero end)."),
+        Flashcard(concept="Friction", front="Static friction condition", back="F ≤ μs N; at impending motion F = μs N."),
+        Flashcard(concept="Centroids and Moments of Inertia", front="Parallel-axis theorem", back="I = I_c + A d², where d is the distance from the centroidal axis."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Centroids and Moments of Inertia", "Friction", "Method of Sections", "Distributed Loads", "Method of Joints"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Forces and particles", concepts=["Force Vectors", "Free-Body Diagrams", "Particle Equilibrium"]),
+        Unit(name="Rigid bodies", concepts=["Moments and Couples", "Rigid Body Equilibrium", "Distributed Loads"]),
+        Unit(name="Trusses", concepts=["Method of Joints", "Method of Sections"]),
+        Unit(name="Friction and section properties", concepts=["Friction", "Centroids and Moments of Inertia"]),
     ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview="The midterm covers weeks 1–6: force vectors, particle equilibrium, moments and rigid "
                  "body equilibrium. Every problem starts from a free-body diagram, and FBDs are graded "
                  "separately — a correct FBD earns partial credit even if the algebra goes wrong.",
@@ -582,7 +608,7 @@ EK301 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Method of Joints", difficulty="hard", days_ago=8, correct=[1],
+            concept="Method of Joints", difficulty="hard", days_ago=8, state="abandoned", correct=[1],
             questions=[
                 QuizQuestion(question="At an unloaded joint, members AB and AC are collinear and AD is not. The force in AD is:",
                              options=["Zero", "Equal to AB", "Equal to AB + AC", "Cannot be determined"],
@@ -601,6 +627,7 @@ EK301 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Method of sections on a Pratt truss",
         topic="Method of Sections",
         mode="socratic",
@@ -685,19 +712,19 @@ MA225 = Course(
     ],
     assignments=[
         Assignment(title="WeBWorK 1: Vectors, Dot and Cross Products", category="WeBWorK Homework", type="homework",
-                   due_offset_days=8, points_possible=20, points_earned=20),
+                   due_in_days=-54, points_possible=20, points_earned=20),
         Assignment(title="WeBWorK 3: Partial Derivatives and Tangent Planes", category="WeBWorK Homework", type="homework",
-                   due_offset_days=27, points_possible=20, points_earned=18),
+                   due_in_days=-35, points_possible=20, points_earned=18),
         Assignment(title="Quiz 2: Chain Rule and Gradient", category="Quizzes", type="quiz",
-                   due_offset_days=34, points_possible=10, points_earned=7),
+                   due_in_days=-28, points_possible=10, points_earned=7),
         Assignment(title="WeBWorK 5: Lagrange Multipliers", category="WeBWorK Homework", type="homework",
-                   due_offset_days=55, points_possible=20, points_earned=14),
+                   due_in_days=-7, points_possible=20, points_earned=14),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=68, points_possible=100, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="WeBWorK 8: Triple Integrals", category="WeBWorK Homework", type="homework",
-                   due_offset_days=88, points_possible=20),
+                   due_in_days=26, points_possible=20),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=113, points_possible=100),
+                   due_in_days=51, points_possible=100),
     ],
     notes=[
         Note(
@@ -812,16 +839,26 @@ MA225 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Angle between vectors u and v", back="cos θ = (u·v) / (|u||v|)"),
-        Flashcard(front="Normal vector to the plane 2x − y + 3z = 7", back="⟨2, −1, 3⟩"),
-        Flashcard(front="Directional derivative D_u f", back="∇f · u, where u is a UNIT vector."),
-        Flashcard(front="Direction and rate of steepest ascent", back="Direction of ∇f; rate equals |∇f|."),
-        Flashcard(front="Lagrange multiplier condition", back="∇f = λ∇g together with the constraint g(x, y) = k."),
-        Flashcard(front="Polar area element", back="dA = r dr dθ"),
-        Flashcard(front="Second derivative test discriminant", back="D = fxx fyy − (fxy)². D > 0 and fxx > 0 -> local min; D > 0 and fxx < 0 -> local max; D < 0 -> saddle."),
-        Flashcard(front="Spherical volume element", back="dV = ρ² sin φ dρ dφ dθ"),
+        Flashcard(concept="Dot and Cross Products", front="Angle between vectors u and v", back="cos θ = (u·v) / (|u||v|)"),
+        Flashcard(concept="Lines and Planes in Space", front="Normal vector to the plane 2x − y + 3z = 7", back="⟨2, −1, 3⟩"),
+        Flashcard(concept="Gradient and Directional Derivatives", front="Directional derivative D_u f", back="∇f · u, where u is a UNIT vector."),
+        Flashcard(concept="Gradient and Directional Derivatives", front="Direction and rate of steepest ascent", back="Direction of ∇f; rate equals |∇f|."),
+        Flashcard(concept="Lagrange Multipliers", front="Lagrange multiplier condition", back="∇f = λ∇g together with the constraint g(x, y) = k."),
+        Flashcard(concept="Double Integrals in Polar Coordinates", front="Polar area element", back="dA = r dr dθ"),
+        Flashcard(concept="Partial Derivatives", front="Second derivative test discriminant", back="D = fxx fyy − (fxy)². D > 0 and fxx > 0 -> local min; D > 0 and fxx < 0 -> local max; D < 0 -> saddle."),
+        Flashcard(concept="Triple Integrals", front="Spherical volume element", back="dV = ρ² sin φ dρ dφ dθ"),
+    ],
+    card_sets=[
+        CardSet(name="Midterm Exam review", concepts=["Triple Integrals", "Double Integrals in Polar Coordinates", "Lagrange Multipliers", "Gradient and Directional Derivatives", "Partial Derivatives"],
+                exam="Midterm Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Vectors and geometry", concepts=["Dot and Cross Products", "Lines and Planes in Space"]),
+        Unit(name="Differential calculus", concepts=["Partial Derivatives", "Gradient and Directional Derivatives", "Multivariable Chain Rule", "Lagrange Multipliers"]),
+        Unit(name="Integration", concepts=["Double Integrals", "Double Integrals in Polar Coordinates", "Triple Integrals", "Line Integrals and Green's Theorem"]),
     ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview="The midterm covers Stewart 12.1–15.4: vectors and planes, partial derivatives through "
                  "Lagrange multipliers, and double integrals including polar. The second half is where "
                  "your quiz and WeBWorK scores dipped, so weight your review toward optimisation and "
@@ -878,6 +915,7 @@ MA225 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Lagrange multipliers: the open box",
         topic="Lagrange Multipliers",
         mode="expository",
@@ -962,19 +1000,19 @@ PY211 = Course(
     ],
     assignments=[
         Assignment(title="Mastering Physics HW 2: Projectile Motion", category="Mastering Physics", type="homework",
-                   due_offset_days=13, points_possible=20, points_earned=19),
+                   due_in_days=-48, points_possible=20, points_earned=19),
         Assignment(title="Lab 2: Measuring g with a Picket Fence", category="Labs", type="project",
-                   due_offset_days=20, points_possible=20, points_earned=18),
+                   due_in_days=-41, points_possible=20, points_earned=18),
         Assignment(title="Mastering Physics HW 5: Newton's Laws and Friction", category="Mastering Physics", type="homework",
-                   due_offset_days=36, points_possible=20, points_earned=17),
+                   due_in_days=-25, points_possible=20, points_earned=17),
         Assignment(title="Midterm Exam 1", category="Exams", type="exam",
-                   due_offset_days=46, points_possible=100, points_earned=86, is_midterm=True),
+                   due_in_days=-15, points_possible=100, points_earned=86, is_midterm=True),
         Assignment(title="Lab 5: Ballistic Pendulum", category="Labs", type="project",
-                   due_offset_days=70, points_possible=20),
+                   due_in_days=9, points_possible=20),
         Assignment(title="Mastering Physics HW 8: Momentum and Collisions", category="Mastering Physics", type="homework",
-                   due_offset_days=80, points_possible=20),
+                   due_in_days=19, points_possible=20),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=111, points_possible=100),
+                   due_in_days=50, points_possible=100),
     ],
     notes=[
         Note(
@@ -1099,16 +1137,27 @@ PY211 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Constant-acceleration equation without time", back="v² = v₀² + 2aΔx"),
-        Flashcard(front="Range on level ground", back="R = v₀² sin 2θ / g; maximum at 45°."),
-        Flashcard(front="Acceleration of a block sliding down an incline with friction", back="a = g(sin θ − μk cos θ)"),
-        Flashcard(front="Centripetal acceleration", back="a_c = v²/r, directed toward the centre of the circle."),
-        Flashcard(front="Work-energy theorem", back="W_net = ΔK = ½mv_f² − ½mv_i²"),
-        Flashcard(front="Impulse", back="J = FΔt = Δp — the change in momentum."),
-        Flashcard(front="Perfectly inelastic collision final velocity", back="v_f = (m₁v₁ + m₂v₂) / (m₁ + m₂); kinetic energy is not conserved."),
-        Flashcard(front="Newton's third law pair for a book on a table", back="Earth pulls the book down; the book pulls Earth up. (The normal force is NOT the pair of gravity.)"),
+        Flashcard(concept="One-Dimensional Kinematics", front="Constant-acceleration equation without time", back="v² = v₀² + 2aΔx"),
+        Flashcard(concept="Projectile Motion", front="Range on level ground", back="R = v₀² sin 2θ / g; maximum at 45°."),
+        Flashcard(concept="Friction and Inclined Planes", front="Acceleration of a block sliding down an incline with friction", back="a = g(sin θ − μk cos θ)"),
+        Flashcard(concept="Uniform Circular Motion", front="Centripetal acceleration", back="a_c = v²/r, directed toward the centre of the circle."),
+        Flashcard(concept="Work-Energy Theorem", front="Work-energy theorem", back="W_net = ΔK = ½mv_f² − ½mv_i²"),
+        Flashcard(concept="Momentum and Collisions", front="Impulse", back="J = FΔt = Δp — the change in momentum."),
+        Flashcard(concept="Momentum and Collisions", front="Perfectly inelastic collision final velocity", back="v_f = (m₁v₁ + m₂v₂) / (m₁ + m₂); kinetic energy is not conserved."),
+        Flashcard(concept="Newton's Laws of Motion", front="Newton's third law pair for a book on a table", back="Earth pulls the book down; the book pulls Earth up. (The normal force is NOT the pair of gravity.)"),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Momentum and Collisions", "Work-Energy Theorem", "Uniform Circular Motion", "Friction and Inclined Planes", "Newton's Laws of Motion"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Kinematics", concepts=["One-Dimensional Kinematics", "Projectile Motion"]),
+        Unit(name="Dynamics", concepts=["Newton's Laws of Motion", "Friction and Inclined Planes", "Uniform Circular Motion"]),
+        Unit(name="Energy and momentum", concepts=["Work-Energy Theorem", "Conservation of Energy", "Momentum and Collisions"]),
+        Unit(name="Rotation and oscillation", concepts=["Rotational Dynamics", "Simple Harmonic Motion"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview="Midterm 1 covers chapters 2–6: kinematics, projectiles, Newton's laws, friction and "
                  "circular motion. Expect four multi-part problems plus conceptual multiple choice; a "
                  "formula sheet is provided, so focus on setting up force diagrams and choosing axes.",
@@ -1167,6 +1216,7 @@ PY211 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="Ballistic pendulum prep",
         topic="Momentum and Collisions",
         mode="socratic",
