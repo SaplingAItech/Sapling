@@ -23,7 +23,7 @@
     "services/account_bundle.py::_probe_columns::select": 1,
     "services/account_bundle.py::_probe_columns::table": 1,
     "services/account_bundle.py::_write_account::payload": 3,
-    "services/account_seed/seeder.py::_insert_all::payload": 1,
+    "services/account_seed/seeder.py::seed_account::payload": 1,
     "services/achievement_service.py::_count_rows::filters": 1,
     "services/admin/analytics/learning_loop.py::_MultiItemsRead.select_with_count::splat": 1,
     "services/admin/analytics/learning_loop.py::_multi_concept::table": 1,

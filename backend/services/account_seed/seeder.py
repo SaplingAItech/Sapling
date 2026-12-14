@@ -557,16 +557,6 @@ def _prepare(user_id: str, major: str, today: date) -> tuple[MajorPack, str, dat
     return pack, term["id"], date.fromisoformat(str(term["start_date"])[:10])
 
 
-def _insert_all(rows: dict[str, list[dict]], stage: StageReporter) -> dict[str, int]:
-    created: dict[str, int] = {}
-    for name in INSERT_ORDER:
-        stage(_STAGE_OF_TABLE.get(name, "study"))
-        if rows[name]:
-            table(name).insert(rows[name])
-            created[name] = len(rows[name])
-    return created
-
-
 def _finish_account(user_id: str, pack: MajorPack, rows: dict[str, list[dict]], today: date) -> None:
     total_xp = sum(r["amount"] for r in rows["xp_events"])
     table("users").update(
@@ -627,7 +617,11 @@ def seed_account(
     # account's study data wholesale, so this is the same act as the rest.
     rows = build_rows(user_id, pack, resolved, term_start=term_start, today=today, now=now)
     created = {"courses": made_courses} if made_courses else {}
-    created |= _insert_all(rows, stage)
+    for name in INSERT_ORDER:
+        stage(_STAGE_OF_TABLE.get(name, "study"))
+        if rows[name]:
+            table(name).insert(rows[name])
+            created[name] = len(rows[name])
     created |= _write_outlines(user_id, rows, resolved)
 
     stage("finish")
