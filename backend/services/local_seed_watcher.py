@@ -429,7 +429,7 @@ def _reseed_worker(user_id: str, source: str) -> None:
             _runs.pop(user_id, None)
 
 
-def start_reseed(user_id: str, source: str) -> dict:
+def start_reseed(user_id: str, source: object) -> dict:
     """Fill the caller's own account again from ``source`` on a worker thread;
     returns ``{"state": "seeding", "source"}`` at once. LOCAL ONLY (the route
     checks first). ``local_demo`` wipes the study data, then writes the rich
@@ -441,6 +441,7 @@ def start_reseed(user_id: str, source: str) -> dict:
     account operation in this process). Synchronous: one users read.
     """
     if not isinstance(source, str) or source not in known_sources():
+        # Anything the request body held: only a known key is ever used.
         raise UnknownSource(f"unknown seed source {source!r}")
     if _account(user_id) is None:
         raise NotSeedable(f"account {user_id} is not one the local seed fills")
