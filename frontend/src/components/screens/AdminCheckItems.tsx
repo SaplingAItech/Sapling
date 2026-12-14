@@ -36,7 +36,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TopBar } from "../TopBar";
-import { AdminReauthBanner } from "./admin/AdminReauthBanner";
+import { AdminPageHeader } from "./admin/AdminPageHeader";
 import { useToast } from "../ToastProvider";
 import { useAdminGate } from "./admin/useAdminGate";
 import { CheckItemsPageSkeleton, QueueSkeleton } from "./admin/AdminPageSkeletons";
@@ -145,7 +145,7 @@ export function AdminCheckItems() {
   if (gate === "denied") {
     return (
       <div>
-        <TopBar breadcrumb="Admin" title="Check-item review" subtitle="Staff only" />
+        <TopBar title="Check-item review" subtitle="Staff only" />
         <div className={s.denied}>
           You don&apos;t have admin access.
         </div>
@@ -162,13 +162,10 @@ function ReviewBody() {
   const [switched, setSwitched] = React.useState(false);
   return (
     <div>
-      <TopBar
-        breadcrumb="Admin"
+      <AdminPageHeader
         title="Check-item review"
         subtitle="Learning-loop questions the linter flagged, a key check held or students reported"
-        actions={<span className="chip chip--err">Staff only</span>}
       />
-      <AdminReauthBanner />
       <div role="tablist" className={s.tabs}>
         {VIEWS.map((v) => (
           <button

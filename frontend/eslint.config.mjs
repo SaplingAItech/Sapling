@@ -369,6 +369,8 @@ const eslintConfig = [
       // New files, no baselined backlog.
       "src/components/screens/admin/AllowlistTab.tsx",
       "src/components/screens/admin/EmailBroadcasts.tsx",
+      // The admin console's home (a card per admin surface) and the link back to it.
+      "src/components/screens/admin/AdminHome.tsx",
       // Admin "Journal" tab (the /news articles). New files, no baselined backlog.
       "src/components/screens/admin/JournalTab.tsx",
       "src/components/screens/admin/JournalEditorDialog.tsx",

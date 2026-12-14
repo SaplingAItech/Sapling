@@ -55,12 +55,9 @@ export function JournalTab() {
   return (
     <div className="flex flex-col gap-6" data-testid="admin-journal">
       <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="text-lg font-semibold m-0">Journal</h2>
-          <p className="text-sm text-text-dim mt-1 mb-0">
-            The articles on /news. A draft is visible only here; a published one is on the public site at once.
-          </p>
-        </div>
+        <p className="text-sm text-text-dim m-0">
+          The articles on /news. A draft is visible only here; a published one is on the public site at once.
+        </p>
         <Button variant="primary" disabled={!articles} onClick={() => setEditor({ kind: "new" })}
           data-testid="admin-journal-new">
           New article
