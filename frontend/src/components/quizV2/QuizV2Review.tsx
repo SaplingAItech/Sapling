@@ -292,7 +292,7 @@ function ReviewProgress({
               content={
                 <span className="flex flex-col gap-0.5">
                   <span className="font-semibold">
-                    {where} \u00b7 {SQUARE_WORD[row.mark]}
+                    {where} · {SQUARE_WORD[row.mark]}
                   </span>
                   {row.name && <span className="max-w-60 text-pretty">{row.name}</span>}
                 </span>
@@ -300,7 +300,7 @@ function ReviewProgress({
             >
               <button
                 type="button"
-                aria-label={row.name ? `${said} \u2014 ${row.name}` : said}
+                aria-label={row.name ? `${said} — ${row.name}` : said}
                 aria-current={i === at ? "true" : undefined}
                 onClick={() => onJump(i)}
                 // The segment is 6px of ink; the BUTTON is 24px tall, so it
@@ -361,7 +361,7 @@ function Step({
       onClick={() => onJump(to)}
       data-testid={`quiz-v2-review-${label.toLowerCase()}`}
     >
-      {to < at ? `\u2190 ${label}` : `${label} \u2192`}
+      {to < at ? `← ${label}` : `${label} →`}
     </Button>
   );
 }
