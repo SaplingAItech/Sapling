@@ -49,7 +49,7 @@ test.use({
 async function openLanding(page: Page, size: Size = PHONE): Promise<void> {
   await page.setViewportSize(size);
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator('h1[aria-label="Sapling"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(2_500);
 }
 
@@ -148,7 +148,7 @@ const SHORT: Size[] = [
 for (const size of SHORT) {
   test(`${size.width} by ${size.height}: the wordmark stops short of Sign In`, async ({ page }) => {
     await openLanding(page, size);
-    const mark = (await page.locator('h1[aria-label="Sapling"]').boundingBox())!;
+    const mark = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
     const signIn = (await page.getByTestId("signin-trigger").boundingBox())!;
     const sameRow = mark.y < signIn.y + signIn.height && signIn.y < mark.y + mark.height;
     if (sameRow) expect(mark.x + mark.width).toBeLessThanOrEqual(signIn.x - 16);

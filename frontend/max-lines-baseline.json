@@ -3,8 +3,8 @@
   "max-lines": {
     "src/components/Gradebook/GradescopeSyncModal.tsx": 1013,
     "src/components/graph/KnowledgeGraph2D.tsx": 1313,
-    "src/components/screens/Admin.tsx": 1048,
-    "src/components/screens/AdminAnalytics.tsx": 898,
+    "src/components/screens/Admin.tsx": 1031,
+    "src/components/screens/AdminAnalytics.tsx": 892,
     "src/components/screens/Gradebook/Course.tsx": 1166,
     "src/components/screens/Social.tsx": 1413,
     "src/lib/graph/radialLayout.ts": 1022

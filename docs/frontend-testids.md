@@ -109,9 +109,10 @@ renders the element.
 | Admin feedback | `adminfb` | `frontend/src/components/screens/Admin.tsx` (the `feedback` tab — decrypted-server-side feedback + issue-report review, #520) |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI turn when the crisis screen fired, inline or in its dialog — docs/safety/crisis-support.md) |
 | Admin users | `admin-user` (+ `admin-users-summary`) | `frontend/src/components/screens/Admin.tsx` (the `users` tab — people with access, and the "Remove access" confirm that sends one back to the Allowlist) |
-| Admin feature flags | `flag` (+ `admin-tab-*`) | `frontend/src/components/screens/admin/FeatureFlags.tsx` + `FlagPanel.tsx` (the `flags` tab — grouped list with a Visible/Hidden switch per flag, and a right-hand panel for rollout, per-user/per-role overrides, and a per-student check; #620/ADR 0029). The tab-bar buttons across every Admin tab carry `admin-tab-{tab}` (added with this surface, tagged directly in `Admin.tsx`). |
+| Admin feature flags | `flag` (+ `admin-card-*`, `admin-section-*`, `admin-back`, `admin-home`) | `frontend/src/components/screens/admin/FeatureFlags.tsx` + `FlagPanel.tsx` (the `flags` tab — grouped list with a Visible/Hidden switch per flag, and a right-hand panel for rollout, per-user/per-role overrides, and a per-student check; #620/ADR 0029). It is opened from the console home's `admin-card-flags` (see `admin-card-*` below). |
 | Admin account tools | `admin-account` | `frontend/src/components/screens/admin/AccountToolsDialog.tsx` (the per-account dialog opened from Admin → Users: environment badge, seed-by-major, wipe, copy to/from the peer environment; each action opens a review of what will be deleted, with counts, behind a typed email confirmation) |
 | Admin AI plans | `admin-ai` (+ `admin-user-ai-*`) | `frontend/src/components/screens/admin/AiPlansTab.tsx` (the `plans` tab — the Free / Plus / Pro tier cards with their daily dollar limits, and the top spenders by window) + `AiUsageDialog.tsx` (one student's AI usage and plan, opened from a spender row or from Admin → Users) |
+| Admin journal | `admin-journal` | `frontend/src/components/screens/admin/JournalTab.tsx` (the Journal section: every /news article, drafts marked, with a publish switch, Edit and Delete) + `JournalEditorDialog.tsx` (write or change an article; "Paste JSON" loads one in the wire shape) + `JournalBlocksEditor.tsx` (the body as a list of heading, paragraph, list and image blocks) |
 | Admin allowlist | `allowlist` | `frontend/src/components/screens/admin/AllowlistTab.tsx` (the `allowlist` tab: waitlist with status filters, row selection + bulk approve behind a confirm dialog, per-row "you're in" invite status) |
 | Admin email | `email` | `frontend/src/components/screens/admin/EmailBroadcasts.tsx` (the `email` tab: compose + preview, audience picker with live counts, test send, typed-confirmation broadcast, history) |
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
@@ -901,19 +902,29 @@ file entered the lint block new, so there is no baselined backlog.
 | `admin-audit-status-{itemId}` | the key's status when audited (`Key verified` / `Key held` / `Key unverified`) |
 | `admin-audit-{verdict}-{itemId}` | a verdict button (`correct` / `wrong` / `ambiguous`), `aria-pressed` on the recorded one; "wrong" and "ambiguous" hold the item, "correct" confirms its key |
 
-### `admin-tab-*` / `flag`
+### `admin-card-*` / `flag`
 
-Added with the #620 feature-flags admin UI (ADR 0029). `admin-tab-{tab}` is
-on every button in `Admin.tsx`'s tab bar (one per `Tab` value — `users`,
-`allowlist`, `email`, `roles`, `flags`, `achievements`, `cosmetics`,
-`analytics`, `audit`, `feedback`); Task 8's E2E journey opens the flags tab via
-`admin-tab-flags`. The tab's own content is `admin/FeatureFlags.tsx` (the
-list) and `admin/FlagPanel.tsx` (the right-hand panel), both new files with no
-baselined backlog — every button/input in them is tagged.
+The admin console's home (`/admin`, `admin/AdminHome.tsx`) is a card for every
+admin surface, listed in `admin/sections.ts`: a console section opens at
+`/admin?section={key}` (`users`, `allowlist`, `roles`, `passkeys`, `plans`,
+`promos`, `flags`, `achievements`, `cosmetics`, `journal`, `email`,
+`analytics`, `audit`, `feedback`), and two cards lead to pages of their own
+(`usage` to `/admin/analytics`, `check-items` to `/admin/check-items`). The
+cards replaced the tab bar and its `admin-tab-{tab}` buttons (2026-12-13). A
+section and both pages share one header (`admin/AdminPageHeader.tsx`) with
+the link back to the cards. `AdminHome.tsx` is in the lint `files` list.
+
+The flags section's own content is `admin/FeatureFlags.tsx` (the list) and
+`admin/FlagPanel.tsx` (the right-hand panel, #620 / ADR 0029), both with no
+baselined backlog: every button/input in them is tagged.
 
 | testid | element |
 | --- | --- |
-| `admin-tab-{tab}` | one tab-bar button per `Tab` value (`Admin.tsx`) |
+| `admin-home` | the console home's card grid |
+| `admin-card-{key}` | one card (a link) per entry in `admin/sections.ts` |
+| `admin-section-{key}` | the body of the open console section |
+| `admin-back` | "All sections", the link back to `/admin` at the top of a section, `/admin/analytics` and `/admin/check-items` |
+| `admin-home-skeleton` | the home's loading region, inside `admin-skeleton` (`admin/AdminSkeletons.tsx`) |
 | `flag-row-{key}` | a flag's list row (grouped by nav section); click opens its right-hand panel |
 | `flag-state-{key}` | the row's current everyone-default in words (`Visible`/`Hidden` for a `hide_*` flag); for a flag a `SAPLING_FLAG_` env override forces for everyone, that answer instead |
 | `flag-forced-{key}` | the chip beside it when the server decides above the stored settings (a `SAPLING_FLAG_` env override) — "Set on the server" — its tooltip saying what every student gets and why; `flag-forced-note-{key}` is the same note in the panel's Everyone section. The learning-loop flags that once added "Kill switch on" / "Learning loop off" (#866 K24) were retired on 2026-11-30 |
@@ -994,6 +1005,50 @@ list, no baselined backlog, as is `RetryAlert.tsx`, the failed-read box whose
 | `admin-ai-usage-save` | "Save plan": disabled until something changed and a custom amount is a number; calls `adminSetAiPlan` |
 | `admin-ai-usage-totals` / `admin-ai-usage-bars` | the last-30-days / this month / all time figures / the cost-per-day chart (`AnalyticsCharts` `DayLineChart`) with its "View data" table (`admin/DaySeriesTable.tsx`), absent with no spend |
 | `admin-ai-usage-features` / `admin-ai-usage-models` | the by-feature and by-model tables (or their "no AI use" line) |
+
+### `admin-journal`
+
+Added with the Journal's admin screen (2026-12-13; backend
+`routes/admin_journal.py` over `services/journal/`). Admin → Journal
+(`admin/JournalTab.tsx`, opened from `admin-card-journal`) lists the /news articles; its editor
+(`admin/JournalEditorDialog.tsx`, body in `admin/JournalBlocksEditor.tsx`)
+writes one through `PUT /api/admin/journal/{slug}`. All three files are in the
+lint `files` list, no baselined backlog. `{slug}` is the article's link;
+`{n}` is a body block's 1-based position.
+
+| testid | element |
+| --- | --- |
+| `admin-journal` | the Journal tab root |
+| `admin-journal-new` | "New article" (disabled until the list has loaded) |
+| `admin-journal-retry` | "Try again" in the `role="alert"` box shown when the list read failed (`RetryAlert.tsx`) |
+| `admin-journal-empty` | the "No articles yet." card |
+| `admin-journal-table` | the article table |
+| `admin-journal-row-{slug}` | one article's row |
+| `admin-journal-toggle-{slug}` | the row's publish switch (sends the whole article back with `published` flipped) |
+| `admin-journal-view-{slug}` | the row's link to `/news/{slug}`, on published articles only |
+| `admin-journal-edit-{slug}` | the row's "Edit" |
+| `admin-journal-delete-{slug}` | the row's "Delete"; the first click arms it ("Click again to delete") |
+| `admin-journal-form` | the editor's form |
+| `admin-journal-import-toggle` | "Paste JSON" / "Hide JSON" |
+| `admin-journal-import` | the paste panel |
+| `admin-journal-import-text` | the JSON textarea |
+| `admin-journal-import-load` | "Load into the form" |
+| `admin-journal-import-error` | why a paste was refused (`role="alert"`) |
+| `admin-journal-title` / `-slug` / `-deck` / `-tag` / `-date` | the title, link, summary, tag and date fields (the link is read-only when editing) |
+| `admin-journal-cat` (+ `-founding` / `-perspective` / `-product` / `-release`) | the /news filter the article is filed under |
+| `admin-journal-art` (+ `-motif` / `-photo`) | cover kind: a drawing or an image |
+| `admin-journal-art-src` | the cover image's site path |
+| `admin-journal-motif` / `admin-journal-style` | the cover drawing and its art style |
+| `admin-journal-blocks` | the body's block list |
+| `admin-journal-block-{n}` | one block |
+| `admin-journal-block-{n}-text` | a heading's or paragraph's text, or a list's items (one per line) |
+| `admin-journal-block-{n}-src` / `-alt` / `-caption` | an image block's path, alt text and caption |
+| `admin-journal-block-{n}-up` / `-down` / `-remove` | move or remove a block |
+| `admin-journal-add-h2` / `-p` / `-ul` / `-img` | add a block of that kind at the end |
+| `admin-journal-published` | the editor's publish switch |
+| `admin-journal-problems` | what must be fixed before the save is sent (`role="alert"`, after the first save attempt) |
+| `admin-journal-cancel` | "Cancel"; with unsaved changes the first click arms it ("Click again to discard") |
+| `admin-journal-save` | "Save draft" / "Save and publish" / "Save" / "Save and unpublish" |
 
 ### `admin-account`
 

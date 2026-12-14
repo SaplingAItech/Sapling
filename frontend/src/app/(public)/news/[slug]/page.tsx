@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CompanionShell } from '@/components/companion/CompanionShell';
@@ -65,12 +66,31 @@ export async function generateMetadata({
   });
 }
 
+/** The artwork band and body images span the one content width. */
+const ART_SIZES = '(max-width: 940px) 100vw, 880px';
+
 function Block({ block }: { block: ArticleBlock }) {
   if (block.t === 'h2') {
     return (
       <h2 className="font-display font-medium text-[27px] leading-[1.22] tracking-[-0.015em] text-ink-800 mt-12 mx-0 mb-0">
         {block.text}
       </h2>
+    );
+  }
+  if (block.t === 'img') {
+    // The hero's box: full content width at 16/10, so a screenshot taken at
+    // that shape is shown whole and a photograph crops as the hero would.
+    return (
+      <figure className="mt-9.5 mx-0 mb-0">
+        <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden bg-ink-100 border border-[rgba(42,39,31,0.10)]">
+          <Image src={block.src} alt={block.alt} fill sizes={ART_SIZES} className="object-cover" />
+        </div>
+        {block.caption && (
+          <figcaption className="mt-3 tracking-[0.04em]" style={ARTICLE.eyebrow}>
+            {block.caption}
+          </figcaption>
+        )}
+      </figure>
     );
   }
   if (block.t === 'ul') {
@@ -121,7 +141,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         {/* Full content width, flush with the body text. The 16/10 box is the
             one the cards use, so motifs crop identically on every surface. */}
         <div className="relative w-full mt-9.5 aspect-[16/10] rounded-lg overflow-hidden bg-ink-100 border border-[rgba(42,39,31,0.10)]">
-          <ArticleArt art={article.art} sizes="(max-width: 940px) 100vw, 880px" priority variant="hero" />
+          <ArticleArt art={article.art} sizes={ART_SIZES} priority variant="hero" />
         </div>
 
         <div className="mt-8 mx-0 mb-0 pb-8 border-b border-b-[rgba(42,39,31,0.12)] tracking-[0.12em]" style={{ ...ARTICLE.eyebrow }}>
