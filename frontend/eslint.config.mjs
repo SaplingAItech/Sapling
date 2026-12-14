@@ -369,6 +369,12 @@ const eslintConfig = [
       // New files, no baselined backlog.
       "src/components/screens/admin/AllowlistTab.tsx",
       "src/components/screens/admin/EmailBroadcasts.tsx",
+      // The admin console's home (a card per admin surface) and the link back to it.
+      "src/components/screens/admin/AdminHome.tsx",
+      // Admin "Journal" tab (the /news articles). New files, no baselined backlog.
+      "src/components/screens/admin/JournalTab.tsx",
+      "src/components/screens/admin/JournalEditorDialog.tsx",
+      "src/components/screens/admin/JournalBlocksEditor.tsx",
       // Study hub + Flashcards (#870): the two files whose one <button> a
       // journey clicks by testid (a roadmap tile's "..." menu, the tool
       // headers' way back). No baselined backlog. The surfaces' other files

@@ -33,10 +33,8 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.summary import summary_agent
-from routes.quiz import (
-    _agent_question_to_wire,
-    _resolve_model_pref as _resolve_quiz_model_pref,
-)
+from services.quiz.generation import _resolve_model_pref as _resolve_quiz_model_pref
+from services.quiz.wire import _agent_question_to_wire
 
 
 @pytest.fixture(autouse=True)

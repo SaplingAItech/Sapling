@@ -76,9 +76,9 @@ test("admin seeds a student with a major, then wipes it, behind a review step (#
   const ctx = await browser.newContext({ storageState: adminState });
   try {
     const page = await ctx.newPage();
-    await page.goto(`${FRONTEND_URL}/admin`);
+    await page.goto(`${FRONTEND_URL}/admin?section=users`);
 
-    // Users is the default tab; open Sam's account tools.
+    // Admin → Users; open Sam's account tools.
     await page.getByTestId(`admin-user-account-tools-${USER_SECOND}`).click();
     const dialog = page.getByTestId("admin-account-tools");
     await expect(dialog).toBeVisible();

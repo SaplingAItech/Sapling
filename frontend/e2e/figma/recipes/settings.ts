@@ -509,10 +509,10 @@ async function mockUsers(page: Page, users: unknown[] = USERS): Promise<void> {
   await mockJson(page, "/api/admin/users", { users, total: users.length, page: 1, page_size: 50 }, { method: "GET" });
 }
 
+/** Open one console section (the console's home is cards; a section is `?section=`). */
 async function adminTab(page: Page, tab: string): Promise<void> {
-  await page.goto("/admin");
-  await visible(page, `admin-tab-${tab}`);
-  if (tab !== "users") await page.getByTestId(`admin-tab-${tab}`).click();
+  await page.goto(`/admin?section=${tab}`);
+  await visible(page, `admin-section-${tab}`);
 }
 
 const day = (i: number) => new Date(Date.UTC(2026, 0, 10) + i * 86_400_000).toISOString();

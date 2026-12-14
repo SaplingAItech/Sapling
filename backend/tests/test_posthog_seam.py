@@ -891,7 +891,7 @@ class TestSettingsContract:
 
     def test_get_selects_and_returns_the_column(self):
         from main import app
-        from routes.profile import _SETTINGS_COLS
+        from services.profile.users import _SETTINGS_COLS
 
         assert "analytics_opt_out" in _SETTINGS_COLS.split(",")
         table_side_effect, _ = self._tables({"user_id": USER_ID, "analytics_opt_out": True})

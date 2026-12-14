@@ -18,7 +18,7 @@ test("admin sets a user rule on hide_quiz and the student gets it (#620)", async
   const adminCtx = await browser.newContext({ storageState: adminState });
   const admin = await adminCtx.newPage();
   await admin.goto(`${FRONTEND_URL}/admin`);
-  await admin.getByTestId("admin-tab-flags").click();
+  await admin.getByTestId("admin-card-flags").click();
   await admin.getByTestId("flag-row-hide_quiz").click();
 
   // Add a user rule through the API the tab uses (user search needs names
@@ -27,8 +27,8 @@ test("admin sets a user rule on hide_quiz and the student gets it (#620)", async
     data: { target_type: "user", target_id: USER_ACTIVE, variant: "on" },
   });
   expect(res.ok()).toBeTruthy();
+  // The section is in the URL (/admin?section=flags), so a reload stays on it.
   await admin.reload();
-  await admin.getByTestId("admin-tab-flags").click();
   await admin.getByTestId("flag-row-hide_quiz").click();
   await expect(admin.getByTestId(`flag-target-row-hide_quiz-user-${USER_ACTIVE}`)).toBeVisible();
 

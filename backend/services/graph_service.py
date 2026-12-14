@@ -37,13 +37,7 @@ from services.streak_service import effective_streak, touch_streak_safe
 # course_context_service is the one exception, imported in
 # _refresh_touched_course_contexts: see there.
 from services import academics, achievement_service
-from services.graph_update_model import (  # noqa: F401  (_coerce_unit: re-export, #118)
-    GraphUpdate,
-    NewEdge,
-    NewNode,
-    _coerce_unit,
-    clean_concept_name,
-)
+from services.graph_update_model import GraphUpdate, NewEdge, NewNode, clean_concept_name
 
 logger = logging.getLogger(__name__)
 
