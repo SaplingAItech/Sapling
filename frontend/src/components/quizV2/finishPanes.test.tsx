@@ -62,7 +62,13 @@ it("ends a quiz on the summary, passing exactly what the summary takes", () => {
   const now = state({});
   render(<FinishPane state={now} handoffs={[]} onRunAgain={onRunAgain} />);
   expect(screen.getByTestId("quiz-v2-summary")).toBeInTheDocument();
-  expect(Object.keys(summary.props!).sort()).toEqual(["handoffs", "items", "mastery", "onRunAgain"]);
+  expect(Object.keys(summary.props!).sort()).toEqual([
+    "handoffs",
+    "items",
+    "mastery",
+    "onRunAgain",
+    "typeName",
+  ]);
   expect(summary.props!.items).toBe(now.items);
   expect(summary.props!.onRunAgain).toBe(onRunAgain);
 });

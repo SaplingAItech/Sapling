@@ -35,8 +35,10 @@ import { useMotionPresets } from "@/lib/motion";
 import type { QuizV2Item, QuizV2MasteryChange } from "@/lib/quizV2/types";
 
 import { Raised } from "./kit";
+import { QuizV2Review } from "./QuizV2Review";
 import { AnswerSquares, MasteryRow, useSettled } from "./summaryParts";
-import { answersLine, leveledUp, markOf, retryMarksOf, tally } from "./summary";
+import type { AnswerEntry } from "./summary";
+import { answersLine, leveledUp, mainEntries, retryEntries, tally } from "./summary";
 
 export interface QuizV2SummaryProps {
   /** The finished quiz's questions, each with its answers from both rounds. */
@@ -50,6 +52,8 @@ export interface QuizV2SummaryProps {
   handoffs?: HandoffCta[];
   /** "Run it again": a new quiz built the same way. */
   onRunAgain?: () => void;
+  /** A type's display name from the catalog, for a reopened question. */
+  typeName?: (type: string) => string | undefined;
 }
 
 /** A section of the stack: a hairline, its name, then its content. */
@@ -60,11 +64,20 @@ export function QuizV2Summary({
   mastery = [],
   handoffs = [],
   onRunAgain,
+  typeName,
 }: QuizV2SummaryProps) {
   const m = useMotionPresets();
   const t = tally(items);
   const settled = useSettled();
   const titleId = React.useId();
+  const main = React.useMemo(() => mainEntries(items), [items]);
+  const retries = React.useMemo(() => retryEntries(items), [items]);
+  // The square a student opened, as a place in its row rather than a copy
+  // of it: stepping to the next question is then one number, and a reopened
+  // question is always the one the row holds now.
+  const [open, setOpen] = React.useState<{ round: "main" | "retry"; at: number } | null>(null);
+  const row = open?.round === "retry" ? retries : main;
+  const shown: AnswerEntry | null = open ? (row[open.at] ?? null) : null;
 
   return (
     <motion.div
@@ -87,7 +100,16 @@ export function QuizV2Summary({
             {answersLine(t)}
           </p>
         </div>
-        <AnswerSquares marks={items.map(markOf)} retryMarks={retryMarksOf(items)} />
+        <AnswerSquares
+          marks={main}
+          retryMarks={retries}
+          onPick={(entry) =>
+            setOpen({
+              round: entry.round,
+              at: (entry.round === "retry" ? retries : main).indexOf(entry),
+            })
+          }
+        />
       </section>
 
       <div className="card grid grid-cols-2">
@@ -147,6 +169,23 @@ export function QuizV2Summary({
             Run it again
           </Raised>
         </div>
+      )}
+
+      {/* The question a square opened, over the summary rather than
+          instead of it: the student came here to read their result, and
+          a question they looked at should give it back. */}
+      {shown && (
+        <QuizV2Review
+          entry={shown}
+          total={row.length}
+          typeName={typeName?.(shown.item.type)}
+          onClose={() => setOpen(null)}
+          onStep={(delta) =>
+            setOpen((at) =>
+              at && row[at.at + delta] ? { round: at.round, at: at.at + delta } : at,
+            )
+          }
+        />
       )}
     </motion.div>
   );

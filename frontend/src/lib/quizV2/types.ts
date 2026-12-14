@@ -122,6 +122,10 @@ export interface QuizV2Response {
   item_id: string;
   round: "main" | "retry";
   attempt: number;
+  /** What the student sent, in the type's own answer shape. Served with
+   *  the response (`store.RESPONSE_COLS`), so a finished session can draw
+   *  each question back as the student left it. */
+  answer?: Record<string, unknown>;
   outcome: QuizV2Outcome;
   credit: number;
   wager?: QuizV2Wager | null;
