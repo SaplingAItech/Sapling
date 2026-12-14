@@ -1575,8 +1575,18 @@ _E2E_STUDY_GUIDE_BLOCKS = {
 }
 
 
-def _fenced(block: dict) -> str:
-    return f"```block\n{json.dumps(block)}\n```"
+def _fenced(block: dict, language: str = "block") -> str:
+    """One block, fenced as the section writer fences it.
+
+    `language` is what the fence DECLARES. The writer writes ```block; a model
+    that labelled the same object anything else (```jsonc, ```worked_example,
+    a fence of four backticks) used to have its block read as a code sample
+    and shown to the student as the raw JSON it is. `markup._names_a_block`
+    reads the body now, so a mislabelled block is still a block — and one
+    question in the fixture below is labelled wrong on purpose, so the E2E
+    lane walks that path instead of only the happy one.
+    """
+    return f"```{language}\n{json.dumps(block)}\n```"
 
 
 E2E_STUDY_GUIDE_SECTION_TEXT = "\n\n".join([
@@ -1588,7 +1598,11 @@ E2E_STUDY_GUIDE_SECTION_TEXT = "\n\n".join([
     ">> A recursive function calls itself on a smaller input until it reaches "
     "a base case it can answer directly.",
     _fenced(_E2E_STUDY_GUIDE_BLOCKS["formula"]),
-    _fenced(_E2E_STUDY_GUIDE_BLOCKS["worked_example"]),
+    # Labelled ```jsonc rather than ```block, on purpose: the parser reads the
+    # body, so this is still the worked example and the journey finds it in its
+    # usual place. If the content sniff ever regresses, this is the fixture
+    # that turns the whole block into raw JSON in the reader.
+    _fenced(_E2E_STUDY_GUIDE_BLOCKS["worked_example"], "jsonc"),
     "On an exam you are usually asked to trace the calls, not to define "
     "recursion. Write one line per call and stop at the base case.",
     _fenced(_E2E_STUDY_GUIDE_BLOCKS["comparison"]),
