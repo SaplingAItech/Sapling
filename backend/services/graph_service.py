@@ -530,6 +530,35 @@ async def aget_graph(user_id: str, semester: str | None = None, *, skill: bool =
     return graph
 
 
+def _enrolled_nodes(nodes: list, enrolled_courses: list[dict]) -> list:
+    """Drop concepts whose course the student no longer holds.
+
+    `delete_course` deliberately leaves `graph_nodes` alone — the graph hangs
+    off the ABSTRACT course and mastery is cumulative across terms, so a
+    dropped-then-retaken course keeps what was learned. The rows must stay;
+    what must not stay is their picture. Without this the dropped course's
+    concepts outlived its own root node on the map: a cluster of unexplored
+    marks with no course node, no course colour and no label, which reads as
+    a bug rather than as history (it is what a deleted course looks like on
+    the dashboard today).
+
+    So the nodes are kept in the database and hidden from every reader of
+    the assembled graph — the dashboard and Graph Mode draw them, but so do
+    the quiz, the loop and social matching, and none of those should reach
+    into a course the student has dropped either. Re-enrolling brings the
+    concepts back exactly as they were, mastery included.
+
+    A node with no `course_id` is not a dropped course's node and is kept.
+    """
+    enrolled_ids = {
+        c.get("course_id") for c in enrolled_courses if c.get("course_id")
+    }
+    return [
+        n for n in nodes
+        if not n.get("course_id") or n.get("course_id") in enrolled_ids
+    ]
+
+
 def _assemble_graph(
     user_id: str,
     enrolled_courses: list[dict],
@@ -552,6 +581,7 @@ def _assemble_graph(
         enrolled_courses = [
             c for c in enrolled_courses if c.get("course_id") in allowed_course_ids
         ]
+    nodes = _enrolled_nodes(nodes, enrolled_courses)
     node_ids = {n["id"] for n in nodes}
 
     edges = [

@@ -54,10 +54,13 @@ export function FinishPane({
   state,
   handoffs,
   onRunAgain,
+  typeName,
 }: {
   state: QuizV2State;
   handoffs: HandoffCta[];
   onRunAgain: () => void;
+  /** Names a reopened question's type from the catalog. */
+  typeName?: (type: string) => string | undefined;
 }) {
   if (!state.session || !state.finished) return <FinishingSkeleton />;
   return (
@@ -66,6 +69,7 @@ export function FinishPane({
       mastery={state.mastery}
       handoffs={handoffs}
       onRunAgain={onRunAgain}
+      typeName={typeName}
     />
   );
 }

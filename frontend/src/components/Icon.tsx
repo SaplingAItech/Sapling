@@ -94,6 +94,10 @@ const paths: Record<string, string | IconSpec> = {
   /** Three dots: a "More" menu. */
   more: { d: "M5 12h.01M12 12h.01M19 12h.01", strokeWidth: 3, linecap: "round" },
   chev: "M9 18l6-6-6-6",
+  /** Skipped: an arrow running into the line it stopped at. The quiz marks a
+   *  question nobody answered with it, where right is a check and wrong a
+   *  cross — a shape, so the blue is never the only signal. */
+  skip: "M4.5 12h11M11.5 8l4 4-4 4M19.5 6v12",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
   /** The composer's send (owner, 2026-12-05): an arrow up, out of the box. */
   "arrow-up": { d: "M12 19V5M6 11l6-6 6 6", strokeWidth: 2.2 },

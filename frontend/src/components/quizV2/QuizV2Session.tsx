@@ -66,6 +66,7 @@ import { CARD } from "./sessionPanes";
 import { isTyping, useQuizShortcuts } from "./useQuizShortcuts";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
+import { partMarks } from "./summary";
 import { isAnswered, rendererFor } from "./types";
 import type { TypeProps } from "./types/contract";
 import { StemBox } from "./types/TypeAText";
@@ -938,7 +939,7 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
           locked={state.phase !== "answering"}
           result={
             marked && revealsKey(marked)
-              ? { outcome: marked.outcome, parts: partMap(marked), key: marked.key }
+              ? { outcome: marked.outcome, parts: partMarks(marked.feedback.parts), key: marked.key }
               : null
           }
         />
@@ -952,13 +953,3 @@ function stemOf(payload: Record<string, unknown>): string {
   return typeof payload.stem === "string" ? payload.stem.trim() : "";
 }
 
-/** The grader's part marks, in the shape a renderer marks its own parts with. */
-function partMap(result: { feedback: { parts: { label: string; correct: boolean | null }[] } }) {
-  const out: Record<string, boolean> = {};
-  result.feedback.parts.forEach((part, i) => {
-    // `null` ("not decided") is left OUT rather than written as false: a
-    // renderer that drew it would mark something wrong that nobody judged.
-    if (part.correct !== null) out[part.label || String(i)] = part.correct;
-  });
-  return out;
-}

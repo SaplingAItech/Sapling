@@ -1,10 +1,23 @@
 "use client";
+import React from "react";
+
+import { SearchField } from "@/components/ui/SearchField";
+import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
 import { cn } from "@/lib/cn";
-import { sentenceCase } from "@/lib/sentenceCase";
 import type { MaterialOption } from "@/lib/studyGuide/types";
 
 import { FIELD_NOTE, Field, TEXT_ACTION } from "./Field";
 import { GuideGlyph } from "./GuideGlyphs";
+import {
+  DEFAULT_VIEW,
+  FILTERS_FROM,
+  MATERIAL_SCOPES,
+  MATERIAL_SORTS,
+  categoryText,
+  isNarrowed,
+  shownMaterials,
+  type MaterialView,
+} from "./materialsModel";
 import { MAX_MATERIALS, atCap } from "./newGuideModel";
 
 export interface MaterialTilesProps {
@@ -15,41 +28,73 @@ export interface MaterialTilesProps {
   suggested: string[];
   onToggle: (id: string) => void;
   onSuggested: () => void;
-  onAll: () => void;
-  onNone: () => void;
+  /** Selects `ids`, or every material when they are left out. */
+  onAll: (ids?: string[]) => void;
+  /** Deselects `ids`, or every material when they are left out. */
+  onNone: (ids?: string[]) => void;
   onUpload: () => void;
 }
-
-/** "Lecture notes", "Slides": a material's category as words. */
-const categoryText = (category: string) => sentenceCase(category.replace(/_/g, " "));
 
 /**
  * The class's materials as a checklist (each row a checkbox), the quick picks
  * and the count above it, and a last row that adds one. Past the cap a row
  * can be turned off but not on.
+ *
+ * A term of lectures is a long list to find one file in, so from
+ * `FILTERS_FROM` materials up the checklist carries the house search field,
+ * with its sort and what to show inside it (`ui/SearchFieldMenu`, the Library
+ * header's pattern). Those change what is *shown* only: the selection keeps
+ * the class's own order, and a quick pick over a narrowed list adds to or
+ * clears just the rows on screen.
  */
 export function MaterialTiles({ materials, selected, suggested, onToggle, onSuggested, onAll, onNone, onUpload }: MaterialTilesProps) {
+  const [view, setView] = React.useState<MaterialView>(DEFAULT_VIEW);
   const full = atCap(selected);
   const tagged = new Set(suggested);
+  const filters = materials.length >= FILTERS_FROM;
+  // Without the toolbar there is nothing to narrow with, so a view left over
+  // from a longer list never hides anything.
+  const live = filters ? view : DEFAULT_VIEW;
+  const narrowed = isNarrowed(live);
+  const shown = shownMaterials(materials, live, selected, suggested);
+  // Unnarrowed, the quick picks stay the whole list's, as they have always
+  // been: All replaces the selection, None empties it.
+  const picks = narrowed ? shown.map(material => material.id) : undefined;
+
   const aside = (
     <span className="flex flex-wrap items-center gap-x-1">
       <span className={FIELD_NOTE} data-testid="guide-new-materials-count">
-        {materials.length ? `${selected.length} of ${materials.length} selected` : "This class has none yet. Add one to make a guide."}
+        {materials.length
+          ? `${selected.length} of ${materials.length} selected${narrowed ? ` · ${shown.length} shown` : ""}`
+          : "This class has none yet. Add one to make a guide."}
       </span>
       {materials.length > 0 && (
         <>
           <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-suggested" onClick={onSuggested}>Suggested</button>
-          <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-all" onClick={onAll}>All</button>
-          <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-none" onClick={onNone}>None</button>
+          <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-all" onClick={() => onAll(picks)}>
+            {narrowed ? "All shown" : "All"}
+          </button>
+          <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-none" onClick={() => onNone(picks)}>
+            {narrowed ? "None shown" : "None"}
+          </button>
         </>
       )}
     </span>
   );
+
   return (
     <Field label="Materials" aside={aside}>
-      {materials.length > 0 && (
+      {filters && (
+        <MaterialToolbar
+          view={view}
+          onView={setView}
+          shown={shown.length}
+          counts={{ all: materials.length, suggested: suggested.length, selected: selected.length }}
+        />
+      )}
+      {shown.length > 0 && (
         <ul className="m-0 flex max-h-72 list-none flex-col gap-1 overflow-y-auto overscroll-contain p-0">
-          {materials.map(material => {
+          {shown.map(material => {
             const on = selected.includes(material.id);
             const blocked = full && !on;
             return (
@@ -88,6 +133,14 @@ export function MaterialTiles({ materials, selected, suggested, onToggle, onSugg
           })}
         </ul>
       )}
+      {materials.length > 0 && shown.length === 0 && (
+        <p className={cn(FIELD_NOTE, "m-0")} role="status" data-testid="guide-new-materials-empty">
+          {emptyNote(live)}{" "}
+          <button type="button" className={TEXT_ACTION} data-testid="guide-new-materials-reset" onClick={() => setView(DEFAULT_VIEW)}>
+            Show all materials
+          </button>
+        </p>
+      )}
       <button
         type="button"
         data-testid="guide-new-upload"
@@ -102,5 +155,55 @@ export function MaterialTiles({ materials, selected, suggested, onToggle, onSugg
         </p>
       )}
     </Field>
+  );
+}
+
+/** Why the checklist came up empty: the search, or what it was asked to show. */
+function emptyNote(view: MaterialView): string {
+  const query = view.query.trim();
+  if (query) return `No materials match “${query}”.`;
+  if (view.scope === "suggested") return "This one suggests no materials.";
+  return "Nothing is selected yet.";
+}
+
+/** The checklist's search, with its sort and what to show inside it. */
+function MaterialToolbar({ view, onView, shown, counts }: {
+  view: MaterialView;
+  onView: (view: MaterialView) => void;
+  /** How many rows the view leaves, for the field's live region. */
+  shown: number;
+  counts: { all: number; suggested: number; selected: number };
+}) {
+  return (
+    <SearchField
+      size="sm"
+      testid="guide-new-materials-search"
+      label="Search this class's materials"
+      placeholder="Search materials"
+      value={view.query}
+      onChange={query => onView({ ...view, query })}
+      status={view.query.trim() ? `${shown} of ${counts.all} materials shown` : ""}
+      trailing={
+        <>
+          <SearchFieldMenu
+            label="Show"
+            size="sm"
+            testid="guide-new-materials-scope"
+            value={view.scope}
+            options={MATERIAL_SCOPES.map(option => ({ value: option.key, label: option.label, count: counts[option.key] }))}
+            onChange={scope => onView({ ...view, scope })}
+          />
+          <SearchFieldDivider />
+          <SearchFieldMenu
+            label="Sort"
+            size="sm"
+            testid="guide-new-materials-sort"
+            value={view.sort}
+            options={MATERIAL_SORTS.map(option => ({ value: option.key, label: option.label }))}
+            onChange={sort => onView({ ...view, sort })}
+          />
+        </>
+      }
+    />
   );
 }

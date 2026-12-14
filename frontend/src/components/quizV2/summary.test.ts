@@ -19,7 +19,7 @@ import {
   mainAnswer,
   markOf,
   retryAnswer,
-  retryMarksOf,
+  retryEntries,
   tally,
 } from "./summary";
 import type { QuizV2Item, QuizV2Response } from "@/lib/quizV2/types";
@@ -185,7 +185,9 @@ it("gives the retry round its own marks, in the order asked", () => {
       response({ round: "retry", outcome: "wrong", credit: 0 }),
     ]),
   ];
-  expect(retryMarksOf(items)).toEqual(["correct", "wrong"]);
+  expect(retryEntries(items).map((e) => e.mark)).toEqual(["correct", "wrong"]);
+  // Numbered within their own row, and each one keeps its question.
+  expect(retryEntries(items).map((e) => [e.n, e.item.id])).toEqual([[1, "b"], [2, "c"]]);
 });
 
 it("counts a skipped question that came back", () => {

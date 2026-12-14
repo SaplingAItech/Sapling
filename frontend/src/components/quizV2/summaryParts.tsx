@@ -17,6 +17,7 @@ import React from "react";
 import { ConceptNode } from "@/components/graph/ConceptNode";
 import { Icon } from "@/components/Icon";
 import { Chip } from "@/components/ui/Chip";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import { MOTION } from "@/lib/designTokens";
 import { TIER_LABEL, tierFor } from "@/lib/graph/nodeStyle";
@@ -24,9 +25,9 @@ import { useMotionPresets } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 
 import { VerdictBadge } from "./kit";
-import type { AnswerMark } from "./summary";
+import type { AnswerEntry, AnswerMark } from "./summary";
 
-export type { AnswerMark } from "./summary";
+export type { AnswerEntry, AnswerMark } from "./summary";
 
 /** How long the meters wait before they grow: the screen's own entrance
  *  (`--dur`), so a gain is seen arriving on a screen that is already there. */
@@ -49,25 +50,32 @@ export function useSettled(): boolean {
   return reduced || late;
 }
 
-/** The app's verdict colours: green is right, amber is partly, red is wrong. */
-const SQUARE: Record<AnswerMark, string> = {
+/** The app's verdict colours: green is right, amber is partly, red is wrong.
+ *  Shared with the review page's progress bar, so one question is the same
+ *  colour wherever it is drawn. */
+export const MARK_FILL: Record<AnswerMark, string> = {
   correct: "bg-positive text-text-on-fill",
   partial: "bg-warn text-text-on-fill",
   wrong: "bg-state-struggle text-text-on-fill",
   // An unanswered question is not a wrong one, and colouring it red would
-  // tell a student they got something wrong that they never attempted.
-  unanswered: "border border-border bg-bg-soft text-text-muted",
+  // tell a student they got something wrong that they never attempted. The
+  // app's info blue, which is the colour it uses for things that are so
+  // rather than good or bad, and the skip glyph says the same in a shape.
+  unanswered: "bg-info text-text-on-fill",
 };
 
 /** A fix in the retry round is the in-progress amber, so it never reads as a
  *  first-time right answer. */
-const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
+export const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
 
-const SQUARE_WORD: Record<AnswerMark, string> = {
-  correct: "right",
-  partial: "partly right",
-  wrong: "wrong",
-  unanswered: "not answered",
+/** The verdict as a label reads it: a capital, because it opens the phrase
+ *  after the dash ("Question 3 - Partly right") and is read as a name for
+ *  the result rather than as part of a sentence. */
+export const SQUARE_WORD: Record<AnswerMark, string> = {
+  correct: "Right",
+  partial: "Partly right",
+  wrong: "Wrong",
+  unanswered: "Not answered",
 };
 
 /**
@@ -84,13 +92,23 @@ const SQUARE_WORD: Record<AnswerMark, string> = {
  * Colour is never the only signal: each square carries a mark (a check, a
  * cross, a half-filled circle, or nothing for an unanswered one) and says
  * what it is on hover and to a screen reader.
+ *
+ * **A square names its question and opens it.** Pointing at one says which
+ * question it is, in the question's own words — "Question 3" alone sends a
+ * student counting squares to find the one they are looking at — and
+ * pressing it opens that question back up (`onPick`). With no `onPick` the
+ * row is the drawing it always was: images, not controls, because a square
+ * that looks pressable and is not is worse than one that never offered.
  */
 export function AnswerSquares({
   marks,
   retryMarks = [],
+  onPick,
 }: {
-  marks: AnswerMark[];
-  retryMarks?: AnswerMark[];
+  marks: AnswerEntry[];
+  retryMarks?: AnswerEntry[];
+  /** Open the question a square stands for. Absent: the row is a drawing. */
+  onPick?: (entry: AnswerEntry) => void;
 }) {
   // The house staggered list: the squares arrive in the order the questions
   // were asked, and all at once under reduced motion.
@@ -105,50 +123,101 @@ export function AnswerSquares({
       initial="hidden"
       animate="shown"
     >
-      {marks.map((mark, i) => (
-        <Square key={i} mark={mark} n={i + 1} variants={m.list.item} />
+      {marks.map((entry, i) => (
+        <Square key={i} entry={entry} variants={m.list.item} onPick={onPick} />
       ))}
       {retryMarks.length > 0 && (
         <span aria-hidden="true" className="mx-1 w-px self-stretch bg-border-strong" />
       )}
-      {retryMarks.map((mark, i) => (
-        <Square key={`r${i}`} mark={mark} n={i + 1} variants={m.list.item} retry />
+      {retryMarks.map((entry, i) => (
+        <Square key={`r${i}`} entry={entry} variants={m.list.item} onPick={onPick} />
       ))}
     </motion.div>
   );
 }
 
+/** "Question 3: wrong", and the question itself when it has a name. */
+function labelOf(entry: AnswerEntry): string {
+  const where = `${entry.round === "retry" ? "Retry " : "Question "}${entry.n}`;
+  const said = `${where} – ${SQUARE_WORD[entry.mark]}`;
+  return entry.name ? `${said} — ${entry.name}` : said;
+}
+
 function Square({
-  mark,
-  n,
+  entry,
   variants,
-  retry = false,
+  onPick,
 }: {
-  mark: AnswerMark;
-  n: number;
+  entry: AnswerEntry;
   variants: Variants;
-  retry?: boolean;
+  onPick?: (entry: AnswerEntry) => void;
 }) {
-  const label = `${retry ? "Retry " : "Question "}${n}: ${SQUARE_WORD[mark]}`;
-  return (
-    <motion.span
-      role="img"
-      aria-label={label}
-      title={label}
-      data-testid={`quiz-v2-square-${retry ? "retry-" : ""}${n}`}
-      className={cn(
-        "grid size-6 place-items-center rounded-xs",
-        retry && mark === "correct" ? RETRY_CORRECT : SQUARE[mark],
-      )}
-      variants={variants}
-    >
+  const { mark, n, round, name } = entry;
+  const retry = round === "retry";
+  const label = labelOf(entry);
+  const testid = `quiz-v2-square-${retry ? "retry-" : ""}${n}`;
+  const look = cn(
+    "grid size-6 place-items-center rounded-xs",
+    retry && mark === "correct" ? RETRY_CORRECT : MARK_FILL[mark],
+  );
+  const glyph = (
+    <>
       {mark === "correct" && <Icon name="art-check" size={14} />}
       {mark === "wrong" && <Icon name="x" size={12} />}
+      {mark === "unanswered" && <Icon name="skip" size={12} />}
       {mark === "partial" && (
         // The quiz's one half-filled circle, in the square's own ink.
         <VerdictBadge verdict="partial" size={14} className="text-current" />
       )}
-    </motion.span>
+    </>
+  );
+
+  if (!onPick) {
+    return (
+      <motion.span
+        role="img"
+        aria-label={label}
+        title={label}
+        data-testid={testid}
+        className={look}
+        variants={variants}
+      >
+        {glyph}
+      </motion.span>
+    );
+  }
+  return (
+    // The hover label is the house tooltip rather than `title`: it says the
+    // question's own words, which a 6px square cannot, and it is shown on
+    // keyboard focus too — a student tabbing the row gets the same label a
+    // student with a mouse does.
+    <Tooltip
+      content={
+        <span className="flex flex-col gap-0.5">
+          <span className="font-semibold">
+            {retry ? "Retry" : "Question"} {n} – {SQUARE_WORD[mark]}
+          </span>
+          {name && <span className="max-w-60 text-pretty">{name}</span>}
+        </span>
+      }
+    >
+      <motion.button
+        type="button"
+        aria-label={label}
+        data-testid={testid}
+        onClick={() => onPick(entry)}
+        className={cn(
+          look,
+          // A control, so it shows it is one: the house focus ring, and a
+          // lift on hover that the flat squares beside it do not have.
+          "cursor-pointer transition-transform duration-(--dur-fast) hover:-translate-y-0.5",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        )}
+        variants={variants}
+      >
+        {glyph}
+      </motion.button>
+    </Tooltip>
   );
 }
 

@@ -100,12 +100,23 @@ describe("an answer", () => {
     expect(wrong.explain_correct).toBeNull();
   });
 
-  it("keeps the first answer when a later pick was not counted, as the server does", () => {
+  it("shows a retry after a wrong answer, with that pick's explanation", () => {
     const first = recordAnswer(guide(), "s1-i8", "a", result({ correct: false, explanation: "Count the passes." }));
     const later = recordAnswer(first, "s1-i8", "b", result({ counted: false }));
-    expect(later).toBe(first);
-    expect(later.answers["s1-i8"]).toEqual({ option_id: "a", correct: false });
-    expect(check(later).explain_incorrect).toBe("Count the passes.");
+    expect(later.answers["s1-i8"]).toEqual({ option_id: "b", correct: true });
+    expect(check(later).explain_correct).toBe("0, 2, 4 and 6 pass the test.");
+  });
+
+  it("moves no mastery on a retry: only the first answer counts", () => {
+    const first = recordAnswer(
+      guide(),
+      "s1-i8",
+      "a",
+      result({ correct: false, explanation: "Count the passes.", mastery: { concept: "Loops", before: "learning", after: "struggling" } }),
+    );
+    // The server sends no change with an uncounted pick, so neither do we.
+    const later = recordAnswer(first, "s1-i8", "b", result({ counted: false }));
+    expect(later.mastery).toEqual(first.mastery);
   });
 
   it("shows an uncounted pick when it holds no first answer (another tab gave it)", () => {

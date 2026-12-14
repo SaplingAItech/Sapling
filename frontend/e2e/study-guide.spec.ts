@@ -118,7 +118,9 @@ test.beforeEach(async () => {
  *
  *   i1 prose, two paragraphs, cites S1, has a Skim summary
  *   i2 formula
- *   i3 worked_example
+ *   i3 worked_example — fenced ```jsonc, not ```block, on purpose: the parser
+ *      reads the body, so a mislabelled block is still a block, and this
+ *      journey walks that path every run
  *   i4 prose, one paragraph, no summary
  *   i5 comparison
  *   i6 key_terms

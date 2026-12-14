@@ -885,9 +885,23 @@
   box-shadow: var(--shadow-md);
   pointer-events: none;
   transform: translate(-50%, -100%);
-  animation: fade-in var(--dur-fast) var(--ease);
+  animation: tooltip-in var(--dur-fast) var(--ease);
 }
-.tooltip[data-side="bottom"] { transform: translate(-50%, 0); }
+.tooltip[data-side="bottom"] { transform: translate(-50%, 0); animation-name: tooltip-in-below; }
+/* The tooltip has an entrance of its own because it is POSITIONED by a
+   transform: it is placed at its anchor's centre-top and then pulled half its
+   width left and its whole height up. `fade-in` ends on `transform: none`,
+   which overrode exactly that — so the box appeared at the anchor's corner,
+   down and to the right of it, and jumped up into place when the animation
+   finished. These keep the placement and animate the 4px rise alone. */
+@keyframes tooltip-in {
+  from { opacity: 0; transform: translate(-50%, calc(-100% + 4px)); }
+  to { opacity: 1; transform: translate(-50%, -100%); }
+}
+@keyframes tooltip-in-below {
+  from { opacity: 0; transform: translate(-50%, -4px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 .info-tip {
   display: inline-flex;
   align-items: center;

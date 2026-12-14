@@ -21,7 +21,12 @@
  */
 
 import { tierFor } from "@/lib/graph/nodeStyle";
-import type { QuizV2Item, QuizV2Outcome, QuizV2Response } from "@/lib/quizV2/types";
+import type {
+  QuizV2Item,
+  QuizV2Outcome,
+  QuizV2PartMark,
+  QuizV2Response,
+} from "@/lib/quizV2/types";
 
 export interface Tally {
   correct: number;
@@ -124,12 +129,84 @@ export function markOf(item: QuizV2Item): AnswerMark {
   return markOfResponse(mainAnswer(item));
 }
 
-/** The retry round's marks, in the order the questions were asked. */
-export function retryMarksOf(items: QuizV2Item[]): AnswerMark[] {
-  return items.flatMap((item) => {
-    const retry = retryAnswer(item);
-    return retry ? [markOfResponse(retry)] : [];
+/**
+ * One square: the question it stands for, how it went, and what to call it.
+ *
+ * The squares used to be a list of marks alone, which was all a drawing
+ * needs. A square that can be OPENED needs its question back, so the row is
+ * built as entries: the item, its answer in that round, and the position
+ * the square shows.
+ */
+export interface AnswerEntry {
+  item: QuizV2Item;
+  /** The answer this square is drawn from, or null for one never given. */
+  response: QuizV2Response | null;
+  mark: AnswerMark;
+  /** 1-based, within its own row. */
+  n: number;
+  round: "main" | "retry";
+  /** The question in a few words: what the hover label names. */
+  name: string;
+}
+
+/** The main round, in the order the questions were asked. */
+export function mainEntries(items: QuizV2Item[]): AnswerEntry[] {
+  return items.map((item, i) => {
+    const response = mainAnswer(item);
+    return {
+      item,
+      response,
+      mark: markOfResponse(response),
+      n: i + 1,
+      round: "main" as const,
+      name: questionName(item),
+    };
   });
+}
+
+/** The retry round, in the same order, and only the questions it re-asked. */
+export function retryEntries(items: QuizV2Item[]): AnswerEntry[] {
+  const out: AnswerEntry[] = [];
+  for (const item of items) {
+    const retry = retryAnswer(item);
+    if (!retry) continue;
+    out.push({
+      item,
+      response: retry,
+      mark: markOfResponse(retry),
+      n: out.length + 1,
+      round: "retry" as const,
+      name: questionName(item),
+    });
+  }
+  return out;
+}
+
+/**
+ * What to call a question when it is not being shown: its own prompt.
+ *
+ * Clipped, because a prompt is a sentence and a hover label is a line. A
+ * question with no prompt to read answers "", and the square's label then
+ * stands on its number alone rather than on an empty quotation.
+ */
+export function questionName(item: QuizV2Item, limit = 80): string {
+  const prompt = typeof item.payload?.prompt === "string" ? item.payload.prompt.trim() : "";
+  if (prompt.length <= limit) return prompt;
+  return `${prompt.slice(0, limit).trimEnd()}…`;
+}
+
+/**
+ * The grader's part marks, in the shape a renderer marks its own parts with.
+ *
+ * `null` ("not decided") is left OUT rather than written as false: a
+ * renderer that drew it would mark something wrong that nobody judged.
+ */
+export function partMarks(parts: QuizV2PartMark[]): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  parts.forEach((part, i) => {
+    if (part.correct !== null) out[part.label || String(i)] = part.correct;
+  });
+  return out;
 }
 
 const TIER_RANK = { unexplored: 0, struggling: 1, learning: 2, mastered: 3 } as const;

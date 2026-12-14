@@ -14,6 +14,10 @@ small markup (its system prompt is the other half of this file):
   stays in the prose as a paragraph of its own, fence included, so the
   reader's Markdown shows it as code. It ends at a bare fence and nowhere
   else, so nothing inside it is a block.
+- A fence whose content opens with a JSON object naming a block type is a
+  block whatever language it named: a mislabelled block would otherwise be
+  shown to the student as raw JSON, and silently, since a code sample is
+  never rejected and so is never rewritten.
 - A block fence that is never closed ends where its JSON object does, and the
   text after it is prose.
 
@@ -50,7 +54,10 @@ _MATH_FIELDS = ("latex", "math")
 #: there as 1.0.
 _COORDINATE_FIELDS = ("x", "y")
 #: `## A heading` or a `---` rule: a model's habit, not part of the markup.
-_NOISE = re.compile(r"\s{0,3}(#{1,6}\s.*|([-*_])(\s*\2){2,})\s*")
+#: A line of nothing but backticks is noise too: outside a fence it is half a
+#: fence nothing matched, and kept as written it would open a fence in the
+#: reader's Markdown that nothing closes.
+_NOISE = re.compile(r"\s{0,3}(#{1,6}\s.*|([-*_])(\s*\2){2,}|`{3,})\s*")
 #: `[S1]` or `[S1, S3]`, with the space before it. A match starts only where
 #: a run of spaces starts (`(?<!\s)`): without that, a long run that is not
 #: followed by a citation was tried again from every space in it, so a
@@ -193,16 +200,43 @@ def _prose_chunks(lines: list[str]) -> list[tuple[str, str]]:
 def _fence_chunks(language: str, lines: list[str], *, closed: bool) -> list[tuple[str, str]]:
     """One fence's lines as chunks: a block, or a code sample (a paragraph).
     A fence that was never closed may hold prose after its block."""
-    if language not in _BLOCK_LANGUAGES:
+    body = "\n".join(lines)
+    if language not in _BLOCK_LANGUAGES and not _names_a_block(body):
         # A reply cut inside a code sample ends the sample where it stopped.
         code = "\n".join([_FENCE + language, *lines, _FENCE])
         return [("paragraph", code)] if len(code) <= _CODE_MAX else []
-    body = "\n".join(lines)
     if closed:
         return [("block", body)]
     block, after = _unclosed(language, body)
     blocks = [("block", block)] if block is not None else []
     return [*blocks, *_prose_chunks(after.split("\n"))]
+
+
+def _names_a_block(body: str) -> bool:
+    """True when a fence's content opens with one JSON object whose `type` is
+    a block type: the fence holds a block, whatever language it named.
+
+    The writer is told to fence a block as ```block, and a fence naming any
+    other language is a code sample that stays in the prose. A model that
+    labelled a block anything else (```jsonc, ```worked_example, a fence of
+    four backticks) therefore had its block read as a sample and shown to the
+    student as the raw JSON it is — and silently, because a code sample never
+    rejects, so nothing rewrote it and nothing logged it.
+
+    The content answers what the label got wrong. Only a block opens with a
+    JSON object naming a block type; a real code sample in python or sql does
+    not, and one in json was already read as a block by its language. Reading
+    the prefix (`raw_decode`) rather than the whole body keeps the unclosed
+    fence below working, where the object is followed by the prose after it.
+    """
+    start = len(body) - len(body.lstrip())
+    if not body.startswith("{", start):
+        return False
+    try:
+        value, _ = json.JSONDecoder().raw_decode(body, start)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(value, dict) and value.get("type") in BLOCK_TYPES
 
 
 def _unclosed(language: str, body: str) -> tuple[str | None, str]:

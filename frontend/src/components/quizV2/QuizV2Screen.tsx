@@ -612,7 +612,12 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
         >
           <BuildingPane screen={screen} state={state} />
           {screen === "summary" && (
-            <FinishPane state={state} handoffs={summaryCtas} onRunAgain={retry} />
+            <FinishPane
+              state={state}
+              handoffs={summaryCtas}
+              onRunAgain={retry}
+              typeName={(type) => typeNameOf(config, type)}
+            />
           )}
         </QuizV2Root>
       )}

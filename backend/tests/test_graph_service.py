@@ -287,6 +287,86 @@ class TestGetGraph:
         assert roots[0]["concept_name"] == "Philosophy"
         assert roots[0]["mastery_score"] == 0.0
 
+    def test_dropped_courses_concepts_leave_the_graph_with_their_root(self):
+        """The bug: deleting a course took its root node off the map and left
+        every one of its concepts behind as an unlabelled, course-less
+        cluster. `delete_course` keeps the rows on purpose (mastery is
+        cumulative across terms), so the graph read is what must drop them."""
+        nodes = [
+            {"id": "n1", "concept_name": "Loops", "mastery_tier": "learning",
+             "mastery_score": 0.5, "subject": "Intro CS", "course_id": "c1",
+             "times_studied": 2, "user_id": "u1"},
+            # c2's enrollment is gone — the student dropped that course.
+            {"id": "n2", "concept_name": "Orphan", "mastery_tier": "unexplored",
+             "mastery_score": 0.0, "subject": "Dropped", "course_id": "c2",
+             "times_studied": 0, "user_id": "u1"},
+        ]
+        factory = _mock_table({
+            "users": [{"streak_count": 0}],
+            "enrollments": [_enrollment_row("c1", "CS101", "Intro CS")],
+            "graph_nodes": nodes,
+            "graph_edges": [
+                {"id": "e1", "source_node_id": "n1", "target_node_id": "n2",
+                 "strength": 0.6, "relationship_type": "related", "user_id": "u1"},
+            ],
+        })
+        with patch("services.graph_service.table", side_effect=factory):
+            result = get_graph("u1")
+
+        ids = {n["id"] for n in result["nodes"]}
+        assert "n1" in ids
+        assert "n2" not in ids
+        # ...and nothing is left pointing at it (the concept edge to the
+        # dropped node goes with it; c1's own hub spoke stays).
+        assert all(
+            "n2" not in (e["source"], e["target"]) for e in result["edges"]
+        )
+        # The dropped concept is no part of the student's counts either.
+        assert result["stats"]["total_nodes"] == 1
+        assert result["stats"]["unexplored"] == 0
+
+    def test_a_concept_with_no_course_is_kept(self):
+        """Only a DROPPED course's concepts go. A node that never named a
+        course was never tied to an enrollment, so it stays as it was."""
+        nodes = [
+            {"id": "n1", "concept_name": "Free floating", "mastery_tier": "learning",
+             "mastery_score": 0.5, "subject": "", "course_id": None,
+             "times_studied": 1, "user_id": "u1"},
+        ]
+        factory = _mock_table({
+            "users": [{"streak_count": 0}],
+            "enrollments": [],
+            "graph_nodes": nodes,
+            "graph_edges": [],
+        })
+        with patch("services.graph_service.table", side_effect=factory):
+            result = get_graph("u1")
+
+        assert [n["id"] for n in result["nodes"]] == ["n1"]
+
+    def test_a_course_held_in_another_term_keeps_its_concepts(self):
+        """Dropping Fall while still holding Spring is not a drop: the
+        enrollment list still names the abstract course, so its concepts
+        stay on the map (mastery is cumulative across terms)."""
+        nodes = [
+            {"id": "n1", "concept_name": "Loops", "mastery_tier": "learning",
+             "mastery_score": 0.5, "subject": "Intro CS", "course_id": "c1",
+             "times_studied": 2, "user_id": "u1"},
+        ]
+        factory = _mock_table({
+            "users": [{"streak_count": 0}],
+            "enrollments": [
+                _enrollment_row("c1", "CS101", "Intro CS", term="Spring 2026",
+                                offering_id="off-spring"),
+            ],
+            "graph_nodes": nodes,
+            "graph_edges": [],
+        })
+        with patch("services.graph_service.table", side_effect=factory):
+            result = get_graph("u1")
+
+        assert "n1" in {n["id"] for n in result["nodes"]}
+
     def test_edges_are_remapped(self):
         nodes = [{"id": "n1", "concept_name": "A", "mastery_tier": "learning", "mastery_score": 0.5, "subject": "X", "times_studied": 0, "user_id": "u1", "course_id": "c-x"}]
         edges = [{"id": "e1", "source_node_id": "n1", "target_node_id": "n1", "strength": 0.9}]
@@ -1247,7 +1327,16 @@ def test_get_graph_semester_filters_nodes_and_stats():
 
 
 def test_get_graph_no_semester_returns_all():
-    enrolled = []
+    # Both courses are still held (in different terms): no semester named
+    # means every term's concepts, not one term's.
+    enrolled = [
+        {"id": "e1", "offering_id": "o1", "course_id": "bio-101",
+         "color": None, "nickname": None, "enrolled_at": "2026-01-01", "term": "Spring 2026",
+         "courses": {"course_code": "BIO-101", "course_name": "Biology", "department": "", "school": ""}},
+        {"id": "e2", "offering_id": "o2", "course_id": "psy-110",
+         "color": None, "nickname": None, "enrolled_at": "2025-09-01", "term": "Fall 2025",
+         "courses": {"course_code": "PSY-110", "course_name": "Psych", "department": "", "school": ""}},
+    ]
     nodes = [
         {"id": "n1", "course_id": "bio-101", "concept_name": "Cells",
          "mastery_score": 0.4, "mastery_tier": "learning", "times_studied": 1},
