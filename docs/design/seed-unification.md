@@ -93,12 +93,18 @@ local seed with nothing to wipe skips `wipe`.
 
 `GET /api/auth/local-seed` →
 `{"state": "pending|seeding|ready|failed", "error"?, "stage"?, "source"?, "result"?}`.
-`stage` is present while `seeding`; `result` (a `SeedResult`) once a run finished in
-this process.
+`stage` and `started_at` (ISO UTC) are present while `seeding`; `result` (a
+`SeedResult`) once a run finished in this process (a bare `ready` after a restart).
+`failed` carries `error` (short: class + first line), `error_detail` (the full text,
+behind "Show details"), `attempt` and `retry_in_s` (seconds to the watcher's next try;
+`null` when it will not retry, e.g. a failed reseed; `0` = due, the next poll wakes it).
+
+The routes live in `routes/auth_local_seed.py` (mounted under `/api/auth`).
 
 `POST /api/auth/local-seed` (local only; the caller's own account; 404 elsewhere)
 body `{"source": "local_demo" | <major key>}` → 202 `{"state": "seeding", "source"}`;
-409 while a run is going. `local_demo` = wipe + rich copy + study layer;
+409 while a run (or an admin account operation) is going — but not after a failure,
+so the hold screen's "Retry now" works. `local_demo` = wipe + rich copy + study layer;
 a major = `seed_account` on the caller. Progress is read through the GET above, which
 reports the reseed run even though the account is already onboarded. The watcher and
 the reseed take the same `account_op` lock.
