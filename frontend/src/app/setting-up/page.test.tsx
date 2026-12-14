@@ -55,9 +55,19 @@ let postAnswer: Answer = { status: 202, body: { state: 'seeding', source: 'local
 const statusCalls = (m: ReturnType<typeof vi.fn>) =>
   m.mock.calls.filter(([u, i]) => u === '/api/auth/local-seed' && !(i as RequestInit | undefined)?.method).length;
 
+/** vitest.setup.ts answers reduced motion = true; these tests default to
+ *  motion allowed, so Ready moves on by itself. */
+function setReducedMotion(reduced: boolean) {
+  vi.stubGlobal('matchMedia', ((q: string) => ({
+    matches: reduced && q.includes('prefers-reduced-motion'), media: q, onchange: null,
+    addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+  })) as typeof window.matchMedia);
+}
+
 describe('#715 setting-up hold screen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setReducedMotion(false);
     postAnswer = { status: 202, body: { state: 'seeding', source: 'local_demo' } };
   });
   afterEach(() => {
@@ -131,6 +141,23 @@ describe('#715 setting-up hold screen', () => {
     render(<SettingUpPage />);
     fireEvent.click(await screen.findByTestId('setup-dashboard'));
     expect(replace).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('waits for "Go to dashboard" when the reader prefers reduced motion', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setReducedMotion(true);
+    try {
+      stubAnswers({ status: 200, body: { state: 'ready' } });
+      render(<SettingUpPage />);
+      const ready = await screen.findByTestId('setup-ready');
+      expect(ready.textContent).not.toContain('Opening your dashboard');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(replace).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('setup-dashboard'));
+      expect(replace).toHaveBeenCalledWith('/dashboard');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the error, the attempt, the next retry, its details and a way on when the seed failed', async () => {

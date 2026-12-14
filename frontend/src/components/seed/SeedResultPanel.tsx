@@ -150,7 +150,7 @@ function Failure({ heading, message, detail, meta, actions, testid, messageTesti
             aria-controls={`${id}-detail`}
             data-testid={testid ? `${testid}-details-toggle` : undefined}
             onClick={() => { setOpen((o) => !o); setCopied(false); }}
-            className="text-text-dim"
+            className="text-text underline underline-offset-2"
           >
             {open ? "Hide details" : "Show details"}
           </Button>

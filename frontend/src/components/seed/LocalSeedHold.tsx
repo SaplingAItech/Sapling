@@ -34,6 +34,8 @@ export interface LocalSeedHoldProps {
   retrying: boolean;
   /** A note under the failure ("A run is already going"). */
   retryNote: string | null;
+  /** Ready moves on to the dashboard by itself (off under reduced motion). */
+  autoContinue?: boolean;
   onRetry: () => void;
   onContinue: () => void;
   onDashboard: () => void;
@@ -81,7 +83,7 @@ function Body(p: LocalSeedHoldProps & { now: number }) {
           </Button>
         }
       >
-        <p className="text-sm text-text-dim m-0">Opening your dashboard…</p>
+        {p.autoContinue !== false && <p className="text-sm text-text-dim m-0">Opening your dashboard…</p>}
       </SeedResultPanel>
     );
   }

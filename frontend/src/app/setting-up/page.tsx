@@ -13,6 +13,14 @@ const POLL_MS = 2000;
 const READY_HOLD_MS = 1500;
 const DEMO = 'local_demo';
 
+/** prefers-reduced-motion: the page then waits for "Go to dashboard" instead
+ *  of swapping itself out from under the reader. */
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function failureOf(s: LocalSeedStatus): HoldFailure {
   return {
     error: s.error || 'The sample data could not be created.',
@@ -32,7 +40,8 @@ function failureOf(s: LocalSeedStatus): HoldFailure {
  * - `pending`: the stages, all to do ("Waiting to start");
  * - `seeding`: the stages, the current one in progress, with elapsed time;
  * - `ready`: the context re-reads /me (the seed completed onboarding
- *   server-side), a brief "Ready" with what was added, then the dashboard;
+ *   server-side), a brief "Ready" with what was added, then the dashboard
+ *   (with prefers-reduced-motion it waits for "Go to dashboard");
  * - `failed`: the backend's sentence, the raw error behind Show details, the
  *   attempt and the next automatic retry, "Retry now" (POST `local_demo`)
  *   and "Continue without sample data" (/onboarding). Polling goes on: the
@@ -56,6 +65,7 @@ export default function SettingUpPage() {
   const [sources, setSources] = useState<SeedSource[] | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryNote, setRetryNote] = useState<string | null>(null);
+  const [autoContinue, setAutoContinue] = useState(true);
   const done = useRef(false);
 
   const goDashboard = useCallback(() => {
@@ -76,6 +86,10 @@ export default function SettingUpPage() {
       if (cancelled) return;
       setStatus(s);
       setPhase('ready');
+      if (prefersReducedMotion()) {
+        setAutoContinue(false);
+        return;
+      }
       timer = setTimeout(() => { if (!cancelled && !done.current) goDashboard(); }, READY_HOLD_MS);
     };
 
@@ -144,6 +158,7 @@ export default function SettingUpPage() {
       failure={failure}
       retrying={retrying}
       retryNote={retryNote}
+      autoContinue={autoContinue}
       onRetry={() => void retry()}
       onContinue={() => router.push('/onboarding')}
       onDashboard={goDashboard}
