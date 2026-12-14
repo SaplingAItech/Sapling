@@ -105,6 +105,20 @@ test.describe("a screenshot in a tutor message", () => {
       "src",
       new RegExp(`/api/learn/loop/screenshot/${row.id}\\?user_id=`),
     );
+
+    // ── 4. and it opens full screen, uncropped, from the same route ─────────
+    await sent.getByRole("button", { name: "View screenshot 1 full screen" }).click();
+    const full = page.getByTestId("image-lightbox-image");
+    await expect(full).toBeVisible();
+    await expect(full).toHaveAttribute(
+      "src",
+      new RegExp(`/api/learn/loop/screenshot/${row.id}\\?user_id=`),
+    );
+    // the thumbnail crops, the full view must not — and it really painted
+    await expect(full).toHaveCSS("object-fit", "contain");
+    expect(await full.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("image-lightbox")).toHaveCount(0);
   });
 
   test("serves the bytes to their owner only", async ({ page, browser }) => {

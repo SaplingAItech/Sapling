@@ -115,6 +115,19 @@ photographed — a graded exam, a medical worksheet — and is as sensitive as
 resolved against the student's own live rows at read time, so a screenshot
 deleted since simply drops out of the transcript.
 
+## Reading one
+
+A thumbnail is 56 px and `object-cover`, so a screenshot of a worksheet shows
+as an unreadable corner of itself. Clicking one opens it full screen,
+`object-contain`, through `components/ui/ImageLightbox.tsx` — the same
+owner-checked route, so opening a picture is still never a bucket URL, just
+the same bytes uncropped. A message's four step with the arrow keys.
+
+The lightbox is in `ui/` rather than beside the composer because nothing in it
+is screenshot-specific, and because the repo's overlays live there: it builds
+on `Dialog`'s `useOverlayBehaviour` for the focus trap, Escape and scroll lock
+instead of being a second hand-built `fixed inset-0`.
+
 **Wiped, never bundled.** The bytes live in one environment's bucket, so an
 account copy would carry a row naming an object the target cannot read; a
 copied transcript keeps its text and shows no pictures. The wipe deletes the
@@ -134,7 +147,7 @@ runs no model and writes nothing, so it carries neither.
 `backend/tests/test_tutor_screenshots.py` covers both halves separately — the
 image blocks and their bounds, then the records and the history — plus
 ownership, the transcript and the purge. `frontend/src/components/chat/
-Screenshots.test.tsx` covers the three ways in, the cap, the upload states and
-the sent bubble. The browser lane's journey is
+Screenshots.test.tsx` covers the three ways in, the cap, the upload states,
+the sent bubble and opening one full screen. The browser lane's journey is
 `frontend/e2e/learn-screenshots.spec.ts`, which runs in function mode against
 `agents/function_handlers_e2e.py::E2E_SCREENSHOT_NOTE`.

@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { ATTACHED_SCREENSHOTS_MAX } from "@/lib/inputLimits";
 import { uploadScreenshot } from "@/lib/api/loop";
+import { ImageLightbox, LIGHTBOX_TRIGGER, useLightbox } from "../ui/ImageLightbox";
 import { Icon } from "../Icon";
 
 /** The media types the server stores, and the only ones the picker offers. */
@@ -104,27 +105,34 @@ const REMOVE = cn(
   "absolute top-0.5 right-0.5 grid size-5 cursor-pointer place-items-center rounded-full border-0",
   "bg-bg/80 p-0 text-text-muted transition-colors duration-(--dur-fast) hover:text-text",
 );
-
 /** The screenshots picked for this message, above the field inside the card. */
 export function ScreenshotThumbs({ shots, onRemove }: {
   shots: readonly PendingShot[];
   onRemove: (key: string) => void;
 }) {
+  const lightbox = useLightbox();
   if (shots.length === 0) return null;
+  // The student's own files, straight from the object URLs — so this opens
+  // the picture they actually picked, before the server has resized anything.
+  const items = shots.map((s, i) => ({ src: s.preview, alt: `Screenshot ${i + 1}` }));
   return (
     <ul className="m-0 flex list-none flex-wrap gap-1.5 px-3 pt-3 pb-0" aria-label="Attached screenshots"
       data-testid="tutor-screenshots">
       {shots.map((s, i) => (
         <li key={s.key} data-testid={`tutor-screenshot-${s.id ?? s.key}`} data-state={s.error ? "error" : s.id ? "ready" : "uploading"}
           className={THUMB}>
-          {/* The student's own file, straight from the object URL: no round
-              trip, so the thumbnail is there the instant they paste. */}
-          <img src={s.preview} alt={`Screenshot ${i + 1}`} className={cn("size-full object-cover", !s.id && "opacity-60")} />
+          <button type="button" className={LIGHTBOX_TRIGGER} onClick={() => lightbox.open(i)}
+            aria-label={`View screenshot ${i + 1} full screen`} title="View full screen">
+            {/* No round trip, so the thumbnail is there the instant they paste. */}
+            <img src={s.preview} alt={`Screenshot ${i + 1}`} className={cn("size-full object-cover", !s.id && "opacity-60")} />
+          </button>
+          {/* Captions, not controls: a click on one belongs to the thumbnail
+              underneath, which opens the picture. */}
           {!s.id && !s.error && (
-            <span className="absolute inset-0 grid place-items-center text-2xs text-text-dim">Attaching…</span>
+            <span className="pointer-events-none absolute inset-0 grid place-items-center text-2xs text-text-dim">Attaching…</span>
           )}
           {s.error && (
-            <span role="alert" className="absolute inset-0 grid place-items-center bg-bg/85 px-1 text-center text-2xs text-err">
+            <span role="alert" className="pointer-events-none absolute inset-0 grid place-items-center bg-bg/85 px-1 text-center text-2xs text-err">
               {s.error}
             </span>
           )}
@@ -134,6 +142,9 @@ export function ScreenshotThumbs({ shots, onRemove }: {
           </button>
         </li>
       ))}
+      {lightbox.index !== null && (
+        <ImageLightbox images={items} index={lightbox.index} onIndex={lightbox.move} onClose={lightbox.close} />
+      )}
     </ul>
   );
 }
@@ -170,16 +181,27 @@ export function SentScreenshots({ userId, shots, hidden }: {
   shots?: readonly SentShot[];
   hidden?: boolean;
 }) {
+  const lightbox = useLightbox();
   if (!shots?.length || hidden) return null;
+  // The same owner-checked route the thumbnail reads, so opening one full
+  // screen is still never a bucket URL — it is the same bytes, uncropped.
+  const src = (id: string) =>
+    `/api/learn/loop/screenshot/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId)}`;
+  const items = shots.map((s, i) => ({ src: src(s.id), alt: `Screenshot ${i + 1}` }));
   return (
     <ul className="-mt-2.5 m-0 flex max-w-[70%] list-none flex-wrap justify-end gap-1.5 self-end p-0"
       aria-label="Attached screenshots" data-testid="tutor-sent-screenshots">
       {shots.map((s, i) => (
         <li key={s.id} data-testid={`tutor-sent-screenshot-${s.id}`} className={THUMB}>
-          <img src={`/api/learn/loop/screenshot/${encodeURIComponent(s.id)}?user_id=${encodeURIComponent(userId)}`}
-            alt={`Screenshot ${i + 1}`} className="size-full object-cover" loading="lazy" />
+          <button type="button" className={LIGHTBOX_TRIGGER} onClick={() => lightbox.open(i)}
+            aria-label={`View screenshot ${i + 1} full screen`} title="View full screen">
+            <img src={src(s.id)} alt={`Screenshot ${i + 1}`} className="size-full object-cover" loading="lazy" />
+          </button>
         </li>
       ))}
+      {lightbox.index !== null && (
+        <ImageLightbox images={items} index={lightbox.index} onIndex={lightbox.move} onClose={lightbox.close} />
+      )}
     </ul>
   );
 }

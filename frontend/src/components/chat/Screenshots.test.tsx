@@ -182,3 +182,85 @@ describe("under the student's bubble", () => {
     expect(screen.queryByTestId("tutor-sent-screenshots")).toBeNull();
   });
 });
+
+// ── full screen ─────────────────────────────────────────────────────────────
+
+describe("opening a screenshot full screen", () => {
+  const withShots = (...ids: string[]): ChatMsg[] => [
+    { id: "m1", role: "user", content: "what did I get wrong?", screenshots: ids.map((id) => ({ id })) },
+  ];
+  const openFirst = () => fireEvent.click(screen.getByLabelText("View screenshot 1 full screen"));
+
+  it("opens the sent image uncropped, from the same owner-checked route", () => {
+    panel({ messages: withShots("shot1") });
+    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+    openFirst();
+    const full = screen.getByTestId("image-lightbox-image");
+    expect(full.getAttribute("src")).toBe("/api/learn/loop/screenshot/shot1?user_id=u1");
+    // the thumbnail crops; the full view must not
+    expect(full.className).toContain("object-contain");
+    expect(screen.getByTestId("image-lightbox").getAttribute("aria-modal")).toBe("true");
+  });
+
+  it("closes on Escape, on the close button, and on a click beside the picture", () => {
+    panel({ messages: withShots("shot1") });
+
+    openFirst();
+    fireEvent.keyDown(screen.getByTestId("image-lightbox"), { key: "Escape" });
+    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+
+    openFirst();
+    fireEvent.click(screen.getByTestId("image-lightbox-close"));
+    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+
+    openFirst();
+    const backdrop = screen.getByTestId("image-lightbox").firstElementChild as HTMLElement;
+    fireEvent.click(backdrop);
+    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+  });
+
+  it("steps through the message's other screenshots, and wraps", () => {
+    panel({ messages: withShots("a", "b", "c") });
+    openFirst();
+    const shownId = () =>
+      screen.getByTestId("image-lightbox-image").getAttribute("src")?.split("/").pop()?.split("?")[0];
+    expect(shownId()).toBe("a");
+    expect(screen.getByTestId("image-lightbox-count").textContent).toBe("1 of 3");
+
+    fireEvent.click(screen.getByTestId("image-lightbox-next"));
+    expect(shownId()).toBe("b");
+    expect(screen.getByTestId("image-lightbox-count").textContent).toBe("2 of 3");
+
+    const box = screen.getByTestId("image-lightbox");
+    fireEvent.keyDown(box, { key: "ArrowRight" });
+    expect(shownId()).toBe("c");
+    fireEvent.keyDown(box, { key: "ArrowRight" }); // wraps past the end
+    expect(shownId()).toBe("a");
+    fireEvent.keyDown(box, { key: "ArrowLeft" }); // and back past the start
+    expect(shownId()).toBe("c");
+  });
+
+  it("offers no arrows for a message that carried one", () => {
+    panel({ messages: withShots("only") });
+    openFirst();
+    expect(screen.queryByTestId("image-lightbox-next")).toBeNull();
+    expect(screen.queryByTestId("image-lightbox-count")).toBeNull();
+  });
+
+  it("opens a composer thumbnail too, from the student's own file", async () => {
+    const { field } = panel();
+    paste(field, [png()]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    openFirst();
+    expect(screen.getByTestId("image-lightbox-image").getAttribute("src")).toBe("blob:preview");
+  });
+
+  it("keeps Remove working: it removes, and does not open the picture", async () => {
+    const { field } = panel();
+    paste(field, [png()]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    fireEvent.click(screen.getByLabelText("Remove screenshot 1"));
+    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+    expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
+  });
+});
