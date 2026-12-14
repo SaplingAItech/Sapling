@@ -39,6 +39,8 @@ from models.study_guide import GUIDE_FORMAT
 from services.academics import clear_academics_caches, current_term, resolve_offering
 from services.account_bundle import account_exists
 from services.account_seed.quiz_v2_rows import quiz_v2_rows
+from services.account_seed.sources import is_upcoming
+from services.account_seed.stages import OnStage, StageReporter
 from services.account_wipe import wipe_account_data
 from services.auth_guard import clear_account_state_cache
 from services.encryption import bind, encrypt_if_present, encrypt_json
@@ -47,7 +49,7 @@ from services.quiz.identity import question_hash
 from services.study_guides import content_from_topics
 
 if TYPE_CHECKING:
-    from services.account_seed.schema import Course, MajorPack
+    from services.account_seed.schema import Assignment, Course, MajorPack
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +132,11 @@ def _points(value: float) -> str:
 def _utc_today() -> date:
     # UTC calendar days, as streak_service and the XP ledger use.
     return datetime.now(timezone.utc).date()
+
+
+def _due_date(a: Assignment, *, term_start: date) -> date:
+    """An assignment's due date: days after the term's start."""
+    return term_start + timedelta(days=a.due_offset_days)
 
 
 @dataclass(frozen=True)
@@ -274,7 +281,7 @@ def _course_rows(
     midterm: tuple[str, str, date] | None = None
     for a in course.assignments:
         asg_id = _new_id()
-        due = term_start + timedelta(days=a.due_offset_days)
+        due = _due_date(a, term_start=term_start)
         graded = a.points_earned is not None and due < today
         rows["assignments"].append({
             "id": asg_id,
@@ -574,53 +581,84 @@ def build_rows(
     return rows
 
 
+def pack_contents(
+    pack: MajorPack, *, today: date | None = None, term_start: date | None = None,
+) -> dict[str, int]:
+    """What seeding ``pack`` on ``today`` writes, by the SeedSource ``contents``
+    keys (docs/design/seed-unification.md §1), every key present.
+
+    Counted from the pack with the builder's own rules, and pinned against
+    ``build_rows``' output for every pack by ``tests/test_seed_sources.py``.
+    ``upcoming`` counts the assignments due in the next ``UPCOMING_DAYS``;
+    an assignment dated from the term's start counts only when
+    ``term_start`` is given.
+    """
+    today = today or _utc_today()
+    courses = pack.courses
+    upcoming = 0
+    if term_start is not None:
+        upcoming = sum(
+            is_upcoming(_due_date(a, term_start=term_start), today)
+            for c in courses for a in c.assignments
+        )
+    return {
+        "concepts": sum(len(c.concepts) for c in courses),
+        "documents": sum(len(c.documents) for c in courses),
+        "assignments": sum(len(c.assignments) for c in courses),
+        "flashcards": sum(len(c.flashcards) for c in courses),
+        "flashcard_sets": 0,
+        "quizzes": sum(len(c.quizzes) + (len(c.quiz_v2.sessions) if c.quiz_v2 else 0)
+                       for c in courses),
+        "study_guides": sum(1 for c in courses if any(a.is_midterm for a in c.assignments)),
+        "tutor_sessions": len(courses),
+        "upcoming": upcoming,
+    }
+
+
 # ── entry point ──────────────────────────────────────────────────────────────
 
 
-def seed_account(user_id: str, major: str, *, today: date | None = None) -> dict:
-    """Wipe ``user_id``'s study data, then seed a semester of ``major``.
+#: The stage a run is on when it first writes a table (docs/design/
+#: seed-unification.md §3). Documents go in with the enrollments because the
+#: syllabus is the enrollment's ``syllabus_doc_id``.
+_STAGE_OF_TABLE = {
+    "documents": "courses",
+    "enrollments": "courses",
+    "gradebook_categories": "coursework",
+    "assignments": "coursework",
+    "graph_nodes": "coursework",
+    "graph_edges": "coursework",
+    "node_mastery_events": "coursework",
+    "notes": "coursework",
+    "note_concepts": "coursework",
+}
 
-    Returns ``{"major", "wiped": {table: n}, "created": {table: n}}``.
-    Raises ``UnknownMajor`` (a ``ValueError``), ``UnknownAccount`` (a
-    ``LookupError``; soft-deleted accounts count as unknown) or
-    ``NoCurrentTerm`` (a ``RuntimeError``) — each BEFORE the wipe. Anything
-    raised after the wipe (e.g. ``AccountWipeIncomplete``) leaves a partly
-    seeded account that a re-run converges.
-    """
+
+def _prepare(user_id: str, major: str, today: date) -> tuple[MajorPack, str, date]:
+    """(pack, term id, term start), or the refusal — before anything is written."""
     try:
         pack = packs()[major]
     except KeyError:
         raise UnknownMajor(f"unknown major {major!r}") from None
     if not account_exists(user_id):
         raise UnknownAccount(f"user {user_id!r} not found")
-    today = today or _utc_today()
     term = current_term(today)
     if not term:
         raise NoCurrentTerm("no current term is configured; cannot place seeded courses")
-    term_id = term["id"]
-    term_start = date.fromisoformat(str(term["start_date"])[:10])
+    return pack, term["id"], date.fromisoformat(str(term["start_date"])[:10])
 
-    wiped = wipe_account_data(user_id)
 
+def _insert_all(rows: dict[str, list[dict]], stage: StageReporter) -> dict[str, int]:
     created: dict[str, int] = {}
-    resolved: list[ResolvedCourse] = []
-    for course in pack.courses:
-        rc, made = _resolve_course(course, term_id)
-        resolved.append(rc)
-        if made:
-            created["courses"] = created.get("courses", 0) + 1
-
-    # A pack's quiz v2 sessions are seeded like the rest of its study data.
-    # That includes learner_state rows no answer produced: the seed is the one
-    # writer of that table besides the evidence transaction, because a concept
-    # can only be made "due" by backdating its last review. A seed replaces an
-    # account's study data wholesale, so this is the same act as the rest.
-    rows = build_rows(user_id, pack, resolved, term_start=term_start, today=today)
     for name in INSERT_ORDER:
+        stage(_STAGE_OF_TABLE.get(name, "study"))
         if rows[name]:
             table(name).insert(rows[name])
             created[name] = len(rows[name])
+    return created
 
+
+def _finish_account(user_id: str, pack: MajorPack, rows: dict[str, list[dict]], today: date) -> None:
     total_xp = sum(r["amount"] for r in rows["xp_events"])
     table("users").update(
         {
@@ -638,12 +676,55 @@ def seed_account(user_id: str, major: str, *, today: date | None = None) -> dict
         on_conflict="user_id",
     )
 
+
+def seed_account(
+    user_id: str, major: str, *, today: date | None = None, on_stage: OnStage | None = None,
+) -> dict:
+    """Wipe ``user_id``'s study data, then seed a semester of ``major``.
+
+    Returns the SeedResult (docs/design/seed-unification.md §2) plus ``major``
+    for older callers: ``{"source", "major", "wiped": {table: n},
+    "created": {table: n}}``. ``on_stage`` is told each stage as the run
+    reaches it (``stages.STAGES``; a broken callback never fails the seed).
+    Raises ``UnknownMajor`` (a ``ValueError``), ``UnknownAccount`` (a
+    ``LookupError``; soft-deleted accounts count as unknown) or
+    ``NoCurrentTerm`` (a ``RuntimeError``) — each BEFORE the wipe. Anything
+    raised after the wipe (e.g. ``AccountWipeIncomplete``) leaves a partly
+    seeded account that a re-run converges.
+    """
+    stage = StageReporter(on_stage)
+    stage("prepare")
+    today = today or _utc_today()
+    pack, term_id, term_start = _prepare(user_id, major, today)
+
+    stage("wipe")
+    wiped = wipe_account_data(user_id)
+
+    stage("courses")
+    resolved: list[ResolvedCourse] = []
+    made_courses = 0
+    for course in pack.courses:
+        rc, made = _resolve_course(course, term_id)
+        resolved.append(rc)
+        made_courses += made
+
+    # A pack's quiz v2 sessions are seeded like the rest of its study data.
+    # That includes learner_state rows no answer produced: the seed is the one
+    # writer of that table besides the evidence transaction, because a concept
+    # can only be made "due" by backdating its last review. A seed replaces an
+    # account's study data wholesale, so this is the same act as the rest.
+    rows = build_rows(user_id, pack, resolved, term_start=term_start, today=today)
+    created = {"courses": made_courses} if made_courses else {}
+    created |= _insert_all(rows, stage)
+
+    stage("finish")
+    _finish_account(user_id, pack, rows, today)
     clear_account_state_cache(user_id)
-    if "courses" in created:
+    if made_courses:
         clear_academics_caches()
 
     logger.info(
         "account seed: user=%s major=%s term=%s created=%d rows wiped=%d rows",
         user_id, major, term_id, sum(created.values()), sum(wiped.values()),
     )
-    return {"major": major, "wiped": wiped, "created": created}
+    return {"source": major, "major": major, "wiped": wiped, "created": created}

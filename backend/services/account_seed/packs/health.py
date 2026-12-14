@@ -1204,6 +1204,9 @@ HS369 = Course(
 PACK = MajorPack(
     key="health",
     label="Health Science",
+    blurb=(
+        "A Sargent health science sophomore: at home in health professions and nutrition, working hard at epidemiology and gross anatomy."
+    ),
     year="Sophomore",
     courses=[HP151, HS201, HS300, HS369],
     total_xp=1380,

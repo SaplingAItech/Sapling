@@ -1425,6 +1425,9 @@ PS241 = Course(
 PACK = MajorPack(
     key="psychology",
     label="Psychology",
+    blurb=(
+        "A psychology sophomore across intro psych, research methods, the brain and development, with statistics the weak spot."
+    ),
     courses=[PS101, PS211, PS231, PS241],
     total_xp=1120,
     streak_days=4,

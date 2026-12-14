@@ -1262,6 +1262,9 @@ CS210 = Course(
 PACK = MajorPack(
     key="cs",
     label="Computer Science",
+    blurb=(
+        "A CS sophomore in the BU core: confident in Python, solid on data structures, shaky on proofs, halfway through C and assembly."
+    ),
     year="Sophomore",
     courses=[CS111, CS112, CS131, CS210],
     total_xp=1480,

@@ -1389,6 +1389,9 @@ BI203 = Course(
 PACK = MajorPack(
     key="biology",
     label="Biology",
+    blurb=(
+        "A biology sophomore juggling two intro bio courses, general chemistry and cell biology, strongest on evolution and weakest on chemistry."
+    ),
     courses=[BI107, BI108, CH101, BI203],
     total_xp=1480,
     streak_days=9,

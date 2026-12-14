@@ -1232,6 +1232,9 @@ MO221 = Course(
 PACK = MajorPack(
     key="business",
     label="Business Administration",
+    blurb=(
+        "A Questrom sophomore: strong on people and teams, comfortable in marketing and strategy, struggling with the mechanics of accounting."
+    ),
     year="Sophomore",
     courses=[SM131, AC221, MK323, MO221],
     total_xp=1120,

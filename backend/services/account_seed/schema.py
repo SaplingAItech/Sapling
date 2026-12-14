@@ -360,6 +360,8 @@ class Course(BaseModel):
 class MajorPack(BaseModel):
     key: str = Field(pattern=r"^[a-z_]+$")  # "cs", "business", ...
     label: str  # "Computer Science" — written to user_profiles.majors
+    #: One sentence the seed picker shows under the label (SeedSource.blurb).
+    blurb: str = Field(default="", max_length=200)
     year: str = "Sophomore"
     #: Four courses is the house semester; five is allowed because a real
     #: schedule can pair four-credit courses with two-credit ones (the

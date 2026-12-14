@@ -1189,6 +1189,9 @@ PY211 = Course(
 PACK = MajorPack(
     key="mech_eng",
     label="Mechanical Engineering",
+    blurb=(
+        "A mechanical engineering sophomore: MATLAB, statics, multivariable calculus and physics, with the calculus midterm still ahead."
+    ),
     year="Sophomore",
     courses=[EK125, EK301, MA225, PY211],
     total_xp=1140,
