@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -36,6 +37,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -116,21 +118,21 @@ MA225 = Course(
     ],
     assignments=[
         Assignment(title="HW 1: Vectors, Lines and Planes", category="Homework", type="homework",
-                   due_offset_days=9, points_possible=25, points_earned=25),
+                   due_in_days=-34, points_possible=25, points_earned=25),
         Assignment(title="HW 3: Partial Derivatives and the Chain Rule", category="Homework",
-                   type="homework", due_offset_days=28, points_possible=25, points_earned=23),
+                   type="homework", due_in_days=-15, points_possible=25, points_earned=23),
         Assignment(title="Quiz 2: Gradients and Directional Derivatives", category="Discussion Quizzes",
-                   type="quiz", due_offset_days=37, points_possible=20, points_earned=17),
+                   type="quiz", due_in_days=-6, points_possible=20, points_earned=17),
         Assignment(title="Midterm Exam 1", category="Midterm Exams", type="exam",
-                   due_offset_days=49, points_possible=100, points_earned=88, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="HW 6: Double Integrals over General Regions", category="Homework",
-                   type="homework", due_offset_days=63, points_possible=25, points_earned=20),
+                   type="homework", due_in_days=20, points_possible=25),
         Assignment(title="Quiz 4: Cylindrical and Spherical Coordinates", category="Discussion Quizzes",
-                   type="quiz", due_offset_days=75, points_possible=20),
+                   type="quiz", due_in_days=32, points_possible=20),
         Assignment(title="Midterm Exam 2", category="Midterm Exams", type="exam",
-                   due_offset_days=88, points_possible=100),
+                   due_in_days=45, points_possible=100),
         Assignment(title="Final Exam", category="Final Exam", type="exam",
-                   due_offset_days=110, points_possible=150),
+                   due_in_days=67, points_possible=150),
     ],
     notes=[
         Note(
@@ -286,34 +288,46 @@ MA225 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Directional derivative of f along a direction v",
+        Flashcard(concept="Directional Derivatives", front="Directional derivative of f along a direction v",
                   back="D_u f = grad f . u where u = v/|v|. Normalise v first — forgetting to is the "
                        "classic factor-of-|v| error."),
-        Flashcard(front="In what direction does f increase fastest, and how fast?",
+        Flashcard(concept="The Gradient", front="In what direction does f increase fastest, and how fast?",
                   back="Along grad f, at rate |grad f|. The fastest decrease is along -grad f."),
-        Flashcard(front="Why is the gradient perpendicular to a level curve?",
+        Flashcard(concept="The Gradient", front="Why is the gradient perpendicular to a level curve?",
                   back="Along a level curve f is constant, so D_u f = 0, so grad f . u = 0 — the gradient "
                        "is normal to the direction of travel."),
-        Flashcard(front="Second-derivative test: the discriminant D",
+        Flashcard(concept="Multivariate Minimization", front="Second-derivative test: the discriminant D",
                   back="D = f_xx f_yy - (f_xy)^2. D > 0 with f_xx > 0 is a minimum, D > 0 with f_xx < 0 is "
                        "a maximum, D < 0 is a saddle, D = 0 is inconclusive."),
-        Flashcard(front="Volume element in cylindrical coordinates",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Volume element in cylindrical coordinates",
                   back="dV = r dr dtheta dz. The factor r is the Jacobian, and it is not optional."),
-        Flashcard(front="Volume element in spherical coordinates",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Volume element in spherical coordinates",
                   back="dV = rho^2 sin(phi) drho dphi dtheta, with phi measured from the positive z-axis."),
-        Flashcard(front="Spherical conversion formulas",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Spherical conversion formulas",
                   back="x = rho sin(phi) cos(theta), y = rho sin(phi) sin(theta), z = rho cos(phi). "
                        "The z-component uses the COSINE of phi."),
-        Flashcard(front="When is a vector field F conservative?",
+        Flashcard(concept="Scalar and Vector Fields", front="When is a vector field F conservative?",
                   back="When F = grad f for some scalar potential f. Then line integrals are path "
                        "independent and curl F = 0; on a simply connected domain the converse holds too."),
-        Flashcard(front="Lagrange multipliers",
+        Flashcard(concept="Multivariate Minimization", front="Lagrange multipliers",
                   back="To extremise f subject to g = k, solve grad f = lambda grad g alongside g = k."),
-        Flashcard(front="Stokes's theorem",
+        Flashcard(concept="Stokes's Theorem", front="Stokes's theorem",
                   back="The circulation of F around a closed curve C equals the flux of curl F through any "
                        "surface S bounded by C. Green's theorem is the flat, two-dimensional case."),
     ],
+    card_sets=[
+        CardSet(name="Midterm Exam 1 review", concepts=["Stokes's Theorem", "Scalar and Vector Fields", "Cylindrical and Spherical Coordinates", "Multivariate Minimization", "The Gradient"],
+                exam="Midterm Exam 1", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Stokes's Theorem", "Scalar and Vector Fields", "Cylindrical and Spherical Coordinates"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="Vectors and derivatives", concepts=["Vectors, Lines and Planes", "Partial Derivatives", "Directional Derivatives", "The Gradient", "Multivariate Minimization"]),
+        Unit(name="Integration", concepts=["Multiple Integration", "Cylindrical and Spherical Coordinates"]),
+        Unit(name="Vector calculus", concepts=["Scalar and Vector Fields", "Potentials", "Stokes's Theorem"]),
+    ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview=(
             "Midterm Exam 1 covers weeks 1-7: the geometry of space, partial derivatives, and everything "
             "built on the gradient up to the second-derivative test. No calculators. The gradient block is "
@@ -418,7 +432,7 @@ MA225 = Course(
             correct=[0, 1, 2],
         ),
         QuizAttempt(
-            concept="Cylindrical and Spherical Coordinates", difficulty="hard", days_ago=5,
+            concept="Cylindrical and Spherical Coordinates", difficulty="hard", days_ago=0, state="open",
             questions=[
                 QuizQuestion(
                     question="In spherical coordinates, what is the volume element dV?",
@@ -462,6 +476,7 @@ MA225 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="Why the gradient is perpendicular to level curves",
         topic="The Gradient",
         mode="socratic",
@@ -587,19 +602,19 @@ EK131 = Course(
     ],
     assignments=[
         Assignment(title="Check-off 1: CAD Model of the Base Plate", category="Studio Check-offs",
-                   type="project", due_offset_days=14, points_possible=20, points_earned=20),
+                   type="project", due_in_days=-47, points_possible=20, points_earned=20),
         Assignment(title="Check-off 2: Wire and Test an LED Driver Circuit", category="Studio Check-offs",
-                   type="project", due_offset_days=28, points_possible=20, points_earned=19),
+                   type="project", due_in_days=-33, points_possible=20, points_earned=19),
         Assignment(title="Notebook Review 1", category="Design Notebook", type="homework",
-                   due_offset_days=35, points_possible=15, points_earned=11),
+                   due_in_days=-26, points_possible=15, points_earned=11),
         Assignment(title="Midterm Design Review", category="Studio Check-offs", type="exam",
-                   due_offset_days=49, points_possible=50, points_earned=44, is_midterm=True),
+                   due_in_days=-12, points_possible=50, points_earned=44, is_midterm=True),
         Assignment(title="Check-off 3: 3D-Printed Bracket with a Press Fit", category="Studio Check-offs",
-                   type="project", due_offset_days=70, points_possible=20),
+                   type="project", due_in_days=9, points_possible=20),
         Assignment(title="Notebook Review 2", category="Design Notebook", type="homework",
-                   due_offset_days=84, points_possible=15),
+                   due_in_days=23, points_possible=15),
         Assignment(title="Final Device: Integration and Demo", category="Final Device", type="project",
-                   due_offset_days=98, points_possible=100),
+                   due_in_days=37, points_possible=100),
     ],
     notes=[
         Note(
@@ -761,35 +776,45 @@ EK131 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="On a solderless breadboard, which holes are connected?",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="On a solderless breadboard, which holes are connected?",
                   back="Groups of five holes on the same side of the center channel share a node; the "
                        "edge rails are each one long node. Nothing crosses the channel unless you wire it."),
-        Flashcard(front="Series resistor for an LED",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="Series resistor for an LED",
                   back="R = (V_supply - V_forward) / I_target. Red LED on 5 V at 20 mA: "
                        "(5 - 2)/0.020 = 150 ohms."),
-        Flashcard(front="Measuring voltage vs current with a multimeter",
+        Flashcard(concept="Instrumentation and Measurement", front="Measuring voltage vs current with a multimeter",
                   back="Voltage: meter in PARALLEL, across the component. Current: meter in SERIES, "
                        "circuit broken to insert it."),
-        Flashcard(front="Resistor bands brown-black-red",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="Resistor bands brown-black-red",
                   back="1, 0, then two zeros = 1000 ohms (1 k). First two bands are digits, the third is "
                        "the multiplier."),
-        Flashcard(front="Clearance fit vs interference (press) fit",
+        Flashcard(concept="Tolerances and Fit", front="Clearance fit vs interference (press) fit",
                   back="Clearance: hole larger than shaft, parts slide. Interference: shaft slightly "
                        "larger than the hole, held by friction."),
-        Flashcard(front="Why do printed holes come out undersized?",
+        Flashcard(concept="Prototyping and Fabrication", front="Why do printed holes come out undersized?",
                   back="The plastic shrinks as it cools and the nozzle cuts inside corners, so model a "
                        "hole roughly 0.2-0.4 mm oversize for a sliding fit."),
-        Flashcard(front="What does 10.0 +/- 0.1 mm mean?",
+        Flashcard(concept="Tolerances and Fit", front="What does 10.0 +/- 0.1 mm mean?",
                   back="Any part measuring between 9.9 and 10.1 mm is acceptable. 10.0 is the nominal "
                        "size; 0.1 is the tolerance band."),
-        Flashcard(front="Why triangulate a frame?",
+        Flashcard(concept="Structural Design and Load Paths", front="Why triangulate a frame?",
                   back="A triangle cannot change shape without changing a member's length, so a "
                        "triangulated frame carries load axially instead of bending at the joints."),
-        Flashcard(front="What is a load path?",
+        Flashcard(concept="Structural Design and Load Paths", front="What is a load path?",
                   back="The route a force takes from where it is applied to where it is reacted. Every "
                        "member on that route carries load; members off it are carrying nothing."),
     ],
+    card_sets=[
+        CardSet(name="Press-fit check-off prep", concepts=["Tolerances and Fit", "Prototyping and Fabrication", "Structural Design and Load Paths", "Instrumentation and Measurement", "Breadboarding and Circuit Wiring"],
+                exam="Check-off 3: 3D-Printed Bracket with a Press Fit", days_ago=2),
+    ],
+    units=[
+        Unit(name="Design and making", concepts=["3D Visualization and CAD", "Shop Safety and Hand Tools", "Prototyping and Fabrication", "Tolerances and Fit"]),
+        Unit(name="Circuits and measurement", concepts=["Breadboarding and Circuit Wiring", "Instrumentation and Measurement"]),
+        Unit(name="Systems and teams", concepts=["Structural Design and Load Paths", "Subsystem Integration", "Team Design Process", "Design Documentation"]),
+    ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview=(
             "The Midterm Design Review is not a written exam — it is a fifteen-minute bench presentation "
             "of your subsystem to the staff. You bring the CAD model, a dimensioned interface drawing, a "
@@ -869,7 +894,7 @@ EK131 = Course(
             correct=[0, 1, 2, 3],
         ),
         QuizAttempt(
-            concept="Tolerances and Fit", difficulty="medium", days_ago=4,
+            concept="Tolerances and Fit", difficulty="medium", days_ago=4, state="abandoned",
             questions=[
                 QuizQuestion(
                     question="In an interference (press) fit, how do the shaft and hole compare?",
@@ -914,6 +939,7 @@ EK131 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Where does the load actually go?",
         topic="Structural Design and Load Paths",
         mode="socratic",
@@ -1044,21 +1070,21 @@ CH131 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 2: Stoichiometry and Limiting Reagents", category="Problem Sets",
-                   type="homework", due_offset_days=16, points_possible=30, points_earned=29),
+                   type="homework", due_in_days=-54, points_possible=30, points_earned=29),
         Assignment(title="Lab 2: Solution Preparation and Dilution", category="Laboratory",
-                   type="project", due_offset_days=23, points_possible=25, points_earned=23),
+                   type="project", due_in_days=-47, points_possible=25, points_earned=23),
         Assignment(title="Lecture Exam 1", category="Lecture Exams", type="exam",
-                   due_offset_days=37, points_possible=100, points_earned=86, is_midterm=True),
+                   due_in_days=-33, points_possible=100, points_earned=86, is_midterm=True),
         Assignment(title="Problem Set 5: Gas Laws and Intermolecular Forces", category="Problem Sets",
-                   type="homework", due_offset_days=51, points_possible=30, points_earned=25),
+                   type="homework", due_in_days=-19, points_possible=30, points_earned=25),
         Assignment(title="Lab 5: Acid-Base Titration", category="Laboratory", type="project",
-                   due_offset_days=65, points_possible=25, points_earned=21),
+                   due_in_days=-5, points_possible=25, points_earned=21),
         Assignment(title="Lecture Exam 2", category="Lecture Exams", type="exam",
-                   due_offset_days=79, points_possible=100),
+                   due_in_days=9, points_possible=100),
         Assignment(title="Lab 8: Electrochemical Cells and the Voltmeter", category="Laboratory",
-                   type="project", due_offset_days=93, points_possible=25),
+                   type="project", due_in_days=23, points_possible=25),
         Assignment(title="Final Exam", category="Final Exam", type="exam",
-                   due_offset_days=108, points_possible=150),
+                   due_in_days=38, points_possible=150),
     ],
     notes=[
         Note(
@@ -1227,37 +1253,47 @@ CH131 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="How do you find the limiting reagent?",
+        Flashcard(concept="Stoichiometry", front="How do you find the limiting reagent?",
                   back="Convert each reactant to moles, divide by its coefficient, and the smallest "
                        "quotient is the limiting reagent. Comparing raw masses is the classic trap."),
-        Flashcard(front="Equilibrium constant for N2 + 3 H2 <-> 2 NH3",
+        Flashcard(concept="Chemical Equilibrium", front="Equilibrium constant for N2 + 3 H2 <-> 2 NH3",
                   back="K = [NH3]^2 / ([N2][H2]^3). Products over reactants, each raised to its "
                        "coefficient; pure solids and liquids are omitted."),
-        Flashcard(front="Where do stoichiometric coefficients appear in an ICE table?",
+        Flashcard(concept="Chemical Equilibrium", front="Where do stoichiometric coefficients appear in an ICE table?",
                   back="Only in the Change row, as multipliers of x (-x, -3x, +2x). The Initial and "
                        "Equilibrium rows carry plain concentrations."),
-        Flashcard(front="Q versus K",
+        Flashcard(concept="Chemical Equilibrium", front="Q versus K",
                   back="Q uses current concentrations in the K expression. Q < K shifts right, Q > K "
                        "shifts left, Q = K means equilibrium."),
-        Flashcard(front="What is the only change that alters K itself?",
+        Flashcard(concept="Chemical Equilibrium", front="What is the only change that alters K itself?",
                   back="Temperature. Concentration and pressure changes shift the position of "
                        "equilibrium; a catalyst only changes how fast it is reached."),
-        Flashcard(front="pH of 0.010 M HCl",
+        Flashcard(concept="Acids and Bases", front="pH of 0.010 M HCl",
                   back="HCl is a strong acid, so [H+] = 0.010 M and pH = -log(0.010) = 2.00."),
-        Flashcard(front="Henderson-Hasselbalch equation",
+        Flashcard(concept="Acids and Bases", front="Henderson-Hasselbalch equation",
                   back="pH = pKa + log([A-]/[HA]). When the conjugate base and weak acid are equal in "
                        "concentration, pH = pKa."),
-        Flashcard(front="Sign of delta G and spontaneity",
+        Flashcard(concept="Chemical Thermodynamics", front="Sign of delta G and spontaneity",
                   back="delta G = delta H - T delta S. Negative delta G means spontaneous as written; "
                        "zero means the system is at equilibrium."),
-        Flashcard(front="Oxidation versus reduction",
+        Flashcard(concept="Electrochemistry", front="Oxidation versus reduction",
                   back="Oxidation is loss of electrons and happens at the anode; reduction is gain of "
                        "electrons and happens at the cathode."),
-        Flashcard(front="Why rinse a burette with titrant, not water?",
+        Flashcard(concept="Titrations and Lab Technique", front="Why rinse a burette with titrant, not water?",
                   back="A film of distilled water dilutes the titrant, so every delivered volume is "
                        "weaker than assumed. Rinsing the flask with water is harmless by comparison."),
     ],
+    card_sets=[
+        CardSet(name="Lecture Exam 2 review", concepts=["Electrochemistry", "Chemical Thermodynamics", "Acids and Bases", "Chemical Equilibrium", "Titrations and Lab Technique"],
+                exam="Lecture Exam 2", days_ago=2),
+    ],
+    units=[
+        Unit(name="Matter and bonding", concepts=["Atomic and Molecular Structure", "Theories of Bonding", "Gases, Liquids and Solids"]),
+        Unit(name="Reactions in solution", concepts=["Stoichiometry", "Properties of Solutions", "Titrations and Lab Technique"]),
+        Unit(name="Equilibrium and energy", concepts=["Chemical Equilibrium", "Acids and Bases", "Chemical Thermodynamics", "Electrochemistry"]),
+    ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview=(
             "Lecture Exam 1 covers weeks 1-6: stoichiometry, aqueous reactions and solution "
             "concentration, atomic structure and periodic trends, Lewis structures and VSEPR, and the "
@@ -1415,6 +1451,7 @@ CH131 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Le Chatelier without memorising the cases",
         topic="Chemical Equilibrium",
         mode="expository",
@@ -1550,19 +1587,19 @@ CO540 = Course(
     ],
     assignments=[
         Assignment(title="Partner Brief and Scope Agreement", category="Partner Work", type="project",
-                   due_offset_days=17, points_possible=25, points_earned=24),
+                   due_in_days=-46, points_possible=25, points_earned=24),
         Assignment(title="Reflection Memo 1: Entering the Partnership", category="Reflection Memos",
-                   type="homework", due_offset_days=30, points_possible=15, points_earned=14),
+                   type="homework", due_in_days=-33, points_possible=15, points_earned=14),
         Assignment(title="Midterm Partner Check-in", category="Partner Work", type="exam",
-                   due_offset_days=45, points_possible=50, points_earned=41, is_midterm=True),
+                   due_in_days=-18, points_possible=50, points_earned=41, is_midterm=True),
         Assignment(title="Interview Round and Field Notes", category="Partner Work", type="homework",
-                   due_offset_days=58, points_possible=25, points_earned=22),
+                   due_in_days=-5, points_possible=25, points_earned=22),
         Assignment(title="Reflection Memo 2: Ethics in the Field", category="Reflection Memos",
-                   type="homework", due_offset_days=72, points_possible=15),
+                   type="homework", due_in_days=9, points_possible=15),
         Assignment(title="Draft Deliverable for Partner Review", category="Partner Work", type="project",
-                   due_offset_days=88, points_possible=30),
+                   due_in_days=25, points_possible=30),
         Assignment(title="Final Portfolio and Public Presentation", category="Final Portfolio",
-                   type="project", due_offset_days=102, points_possible=100),
+                   type="project", due_in_days=39, points_possible=100),
     ],
     notes=[
         Note(
@@ -1728,35 +1765,45 @@ CO540 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Output versus outcome",
+        Flashcard(concept="Impact Measurement", front="Output versus outcome",
                   back="An output is what now exists because of the work (three published videos). An "
                        "outcome is what changed in someone's behaviour or situation because of it."),
-        Flashcard(front="Why does a baseline matter?",
+        Flashcard(concept="Impact Measurement", front="Why does a baseline matter?",
                   back="Without the indicator's value before the work began, any later change cannot be "
                        "attributed to the work. Collect the baseline before production starts."),
-        Flashcard(front="Leading versus lagging indicator",
+        Flashcard(concept="Impact Measurement", front="Leading versus lagging indicator",
                   back="A leading indicator moves early and predicts later change (link click-through); "
                        "a lagging one confirms it after the fact (volunteer signups)."),
-        Flashcard(front="The theory-of-change chain",
+        Flashcard(concept="Theory of Change", front="The theory-of-change chain",
                   back="Inputs, then activities, then outputs, then outcomes, then long-run impact — "
                        "with the assumption between each pair of links stated explicitly."),
-        Flashcard(front="Asset framing versus deficit framing",
+        Flashcard(concept="Ethics of Representation", front="Asset framing versus deficit framing",
                   back="Deficit framing defines a community by what it lacks; asset framing leads with "
                        "its existing strengths, expertise and relationships."),
-        Flashcard(front="What does informed consent require?",
+        Flashcard(concept="Ethics of Representation", front="What does informed consent require?",
                   back="The participant understands how the material will be used, where it will "
                        "appear, and that they can decline or withdraw without penalty."),
-        Flashcard(front="Four questions that turn a wish into a deliverable",
+        Flashcard(concept="Scoping a Deliverable", front="Four questions that turn a wish into a deliverable",
                   back="Who is it for? Where will they see it? What should they do next? What does done "
                        "look like, as a format, quantity and date?"),
-        Flashcard(front="Why does the scope agreement list what is OUT of scope?",
+        Flashcard(concept="Scoping a Deliverable", front="Why does the scope agreement list what is OUT of scope?",
                   back="Adjacent work expands silently otherwise. Naming the website or the posting "
                        "schedule as excluded prevents the awkward later conversation."),
-        Flashcard(front="What belongs in a practicum portfolio besides the finished piece?",
+        Flashcard(concept="Portfolio Documentation", front="What belongs in a practicum portfolio besides the finished piece?",
                   back="The brief, the drafts, the partner's feedback, and a clear statement of what you "
                        "personally contributed — process is assessed alongside product."),
     ],
+    card_sets=[
+        CardSet(name="Draft deliverable prep", concepts=["Theory of Change", "Impact Measurement", "Portfolio Documentation", "Ethics of Representation", "Scoping a Deliverable"],
+                exam="Draft Deliverable for Partner Review", days_ago=2),
+    ],
+    units=[
+        Unit(name="Working with a partner", concepts=["Community Partner Collaboration", "Stakeholder Interviewing", "Scoping a Deliverable", "Professional Communication"]),
+        Unit(name="Making the work", concepts=["Media Production for Advocacy", "Audience and Channel Strategy", "Ethics of Representation"]),
+        Unit(name="Showing the impact", concepts=["Portfolio Documentation", "Impact Measurement", "Theory of Change"]),
+    ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview=(
             "The Midterm Partner Check-in is a joint meeting: your partner is in the room, and the "
             "instructor is assessing whether the partnership is actually working, not whether you can "
@@ -1892,6 +1939,7 @@ CO540 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="Turning the partner's wish into a deliverable",
         topic="Scoping a Deliverable",
         mode="socratic",
@@ -2020,21 +2068,21 @@ SI480 = Course(
     ],
     assignments=[
         Assignment(title="Case Write-up 1: Finding and Screening Ideas", category="Case Write-ups",
-                   type="homework", due_offset_days=12, points_possible=30, points_earned=28),
+                   type="homework", due_in_days=-61, points_possible=30, points_earned=28),
         Assignment(title="Customer Discovery: Ten Interviews and Findings", category="Team Venture Project",
-                   type="project", due_offset_days=26, points_possible=40, points_earned=37),
+                   type="project", due_in_days=-47, points_possible=40, points_earned=37),
         Assignment(title="Business Model Canvas Presentation", category="Team Venture Project",
-                   type="project", due_offset_days=40, points_possible=50, points_earned=46),
+                   type="project", due_in_days=-33, points_possible=50, points_earned=46),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=54, points_possible=100, points_earned=79, is_midterm=True),
+                   due_in_days=-19, points_possible=100, points_earned=79, is_midterm=True),
         Assignment(title="Case Write-up 2: Reading a Startup's Financials", category="Case Write-ups",
-                   type="homework", due_offset_days=68, points_possible=30, points_earned=20),
+                   type="homework", due_in_days=-5, points_possible=30, points_earned=20),
         Assignment(title="Pricing and Go-to-Market Memo", category="Team Venture Project",
-                   type="homework", due_offset_days=82, points_possible=30),
+                   type="homework", due_in_days=9, points_possible=30),
         Assignment(title="Final Venture Pitch", category="Team Venture Project", type="project",
-                   due_offset_days=96, points_possible=100),
+                   due_in_days=23, points_possible=100),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=109, points_possible=100),
+                   due_in_days=36, points_possible=100),
     ],
     notes=[
         Note(
@@ -2198,35 +2246,45 @@ SI480 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="The three financial statements, and what each answers",
+        Flashcard(concept="Business Financial Statements", front="The three financial statements, and what each answers",
                   back="Balance sheet: what is owned and owed at an instant. Income statement: profit "
                        "over a period. Cash flow statement: cash in and out over a period."),
-        Flashcard(front="The accounting equation",
+        Flashcard(concept="Business Financial Statements", front="The accounting equation",
                   back="Assets = Liabilities + Shareholders' Equity. It holds on the balance sheet at "
                        "every instant."),
-        Flashcard(front="How can a profitable company run out of cash?",
+        Flashcard(concept="Business Financial Statements", front="How can a profitable company run out of cash?",
                   back="Revenue is booked when earned, not collected. Receivables and inventory tie up "
                        "cash while the income statement already shows the profit."),
-        Flashcard(front="Gross margin",
+        Flashcard(concept="Unit Economics", front="Gross margin",
                   back="(Revenue - COGS) / Revenue. It says whether the product can pay for the company "
                        "around it — the reason software and hardware ventures need different plans."),
-        Flashcard(front="Three screens for a good opportunity",
+        Flashcard(concept="Evaluating an Opportunity", front="Three screens for a good opportunity",
                   back="The problem is painful, it is frequent, and whoever has it holds a budget. "
                        "Failing any one of the three usually sinks the idea."),
-        Flashcard(front="Why not pitch during a discovery interview?",
+        Flashcard(concept="Customer Discovery", front="Why not pitch during a discovery interview?",
                   back="People agree politely with hypotheticals. Ask what they did last time the "
                        "problem came up and what it cost them — past behaviour, not predicted behaviour."),
-        Flashcard(front="Pre-money versus post-money valuation",
+        Flashcard(concept="Venture Capital and Fundraising", front="Pre-money versus post-money valuation",
                   back="Pre-money is the company's value before the new investment; post-money is "
                        "pre-money plus the amount raised. Investor ownership = raise / post-money."),
-        Flashcard(front="What is dilution?",
+        Flashcard(concept="Cap Tables and Equity", front="What is dilution?",
                   back="Issuing new shares means existing shareholders own a smaller percentage of a "
                        "company that is, if the round went well, worth more in total."),
-        Flashcard(front="SAFE or convertible note versus a priced round",
+        Flashcard(concept="Venture Capital and Fundraising", front="SAFE or convertible note versus a priced round",
                   back="It defers setting a valuation until a later priced round, converting then — "
                        "faster and cheaper to paper, at the cost of uncertain final ownership."),
     ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Cap Tables and Equity", "Venture Capital and Fundraising", "Business Financial Statements", "Unit Economics", "Customer Discovery"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Opportunities", concepts=["Finding Business Ideas", "Evaluating an Opportunity", "Customer Discovery"]),
+        Unit(name="Building the business", concepts=["Business Model Design", "Pricing and Go-to-Market", "The Role of Engineering in a Business", "Unit Economics"]),
+        Unit(name="Money", concepts=["Business Financial Statements", "Venture Capital and Fundraising", "Cap Tables and Equity"]),
+    ],
     study_guide=StudyGuide(
+        goal="review", depth="standard",
         overview=(
             "The Midterm covers weeks 1-7: where ideas come from, screening them, customer discovery, "
             "the business model canvas, and pricing and go-to-market. Financial statements and venture "
@@ -2402,6 +2460,7 @@ SI480 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=2, ended=True,
         name="Why the profitable company in Case 2 was running out of money",
         topic="Business Financial Statements",
         mode="expository",
@@ -2471,6 +2530,9 @@ SI480 = Course(
 PACK = MajorPack(
     key="computer_engineering",
     label="Computer Engineering",
+    blurb=(
+        "A computer engineering sophomore carrying five courses, two of them two-credit: calculus, hands-on engineering, chemistry, a COM core and a venture course."
+    ),
     year="Sophomore",
     courses=[MA225, EK131, CH131, CO540, SI480],
     total_xp=1420,
