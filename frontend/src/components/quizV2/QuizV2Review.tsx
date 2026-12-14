@@ -48,12 +48,14 @@ import React from "react";
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import { useMotionPresets } from "@/lib/motion";
 import type { QuizV2AnswerResult, QuizV2Item, QuizV2Response } from "@/lib/quizV2/types";
 
 import { Feedback } from "./Feedback";
 import { CARD } from "./sessionPanes";
+import { MARK_FILL, RETRY_CORRECT, SQUARE_WORD } from "./summaryParts";
 import type { AnswerEntry } from "./summary";
 import { partMarks } from "./summary";
 import { rendererFor } from "./types";
@@ -94,19 +96,22 @@ export function resultOf(item: QuizV2Item, response: QuizV2Response | null): Qui
 }
 
 export interface QuizV2ReviewProps {
-  /** The square that was pressed: its question, its answer, its place. */
-  entry: AnswerEntry;
-  /** How many squares its row has, for "Question 3 of 12". */
-  total: number;
+  /** The whole row the pressed square belongs to - the main round or the
+   *  retry round - so the progress bar can draw every question in it and go
+   *  to any of them, not only the next. */
+  entries: AnswerEntry[];
+  /** Which of them is being read, from 0. */
+  at: number;
+  /** Go to another question in the row. */
+  onJump: (at: number) => void;
   onClose: () => void;
-  /** Step to the square before or after this one in the same row. Absent
-   *  at either end, so the key it is drawn on is simply not there. */
-  onStep?: (delta: number) => void;
   /** The type's display name from the catalog ("Multiple choice"). */
   typeName?: string;
 }
 
-export function QuizV2Review({ entry, total, onClose, onStep, typeName }: QuizV2ReviewProps) {
+export function QuizV2Review({ entries, at, onJump, onClose, typeName }: QuizV2ReviewProps) {
+  const entry = entries[at];
+  const total = entries.length;
   const { item, response, n, round } = entry;
   const m = useMotionPresets();
   const result = React.useMemo(() => resultOf(item, response), [item, response]);
@@ -134,13 +139,12 @@ export function QuizV2Review({ entry, total, onClose, onStep, typeName }: QuizV2
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") return onClose();
-      if (!onStep) return;
-      if (event.key === "ArrowLeft") onStep(-1);
-      if (event.key === "ArrowRight") onStep(1);
+      if (event.key === "ArrowLeft" && at > 0) onJump(at - 1);
+      if (event.key === "ArrowRight" && at < total - 1) onJump(at + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onStep]);
+  }, [onClose, onJump, at, total]);
 
   return (
     <motion.div
@@ -163,6 +167,8 @@ export function QuizV2Review({ entry, total, onClose, onStep, typeName }: QuizV2
           {place}
         </span>
       </div>
+
+      <ReviewProgress entries={entries} at={at} onJump={onJump} />
 
       {/* The question card, as the session draws it: the same surface, the
           same stack, the same prompt. What is NOT here is everything a
@@ -231,43 +237,131 @@ export function QuizV2Review({ entry, total, onClose, onStep, typeName }: QuizV2
       />
 
       {/* The row the session's action bar would hold, in the session's own
-          order: the opt-out first, the step keys last. */}
-      {onStep && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Step label="Previous" delta={-1} n={n} total={total} onStep={onStep} />
-          <Step label="Next" delta={1} n={n} total={total} onStep={onStep} />
-        </div>
-      )}
+          order, the step keys last. The bar above goes anywhere; these two
+          read the quiz through in order, which is what most of this screen
+          is for. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Step label="Previous" to={at - 1} at={at} total={total} onJump={onJump} />
+        <Step label="Next" to={at + 1} at={at} total={total} onJump={onJump} />
+      </div>
     </motion.div>
+  );
+}
+
+/**
+ * Every question in the round as one segment, coloured by how it went.
+ *
+ * The session has a progress bar and this screen lost it, which left
+ * Previous and Next the only way between questions: reading question nine
+ * after question two meant pressing Next seven times. The bar is back, and
+ * it now says the one thing it could not while the quiz was running - the
+ * RESULT. Green, amber, red and the blue skip are the summary's own colours
+ * (`MARK_FILL`), so a question is the same colour here as the square that
+ * opened it.
+ *
+ * Each segment is a button that goes there, and names its question and its
+ * result on hover and to a screen reader. The one being read is taller and
+ * ringed rather than a fifth colour: the colours are spoken for.
+ */
+function ReviewProgress({
+  entries,
+  at,
+  onJump,
+}: {
+  entries: AnswerEntry[];
+  at: number;
+  onJump: (at: number) => void;
+}) {
+  return (
+    <nav
+      aria-label="Questions in this round"
+      className="flex items-center justify-between gap-2.5"
+      data-testid="quiz-v2-review-progress"
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-1">
+        {entries.map((row, i) => {
+          const where = `${row.round === "retry" ? "Retry" : "Question"} ${row.n}`;
+          const said = `${where}: ${SQUARE_WORD[row.mark]}`;
+          return (
+            // `Tooltip` wraps its child in an anchor span of its own, and
+            // that span — not the button — is the row's flex child. Without
+            // this the segments collapse to their content width and the bar
+            // reads as a handful of dots at the left end.
+            <span key={i} className="flex min-w-0 flex-1 [&>.tt-anchor]:flex [&>.tt-anchor]:min-w-0 [&>.tt-anchor]:flex-1">
+            <Tooltip
+              content={
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-semibold">
+                    {where} \u00b7 {SQUARE_WORD[row.mark]}
+                  </span>
+                  {row.name && <span className="max-w-60 text-pretty">{row.name}</span>}
+                </span>
+              }
+            >
+              <button
+                type="button"
+                aria-label={row.name ? `${said} \u2014 ${row.name}` : said}
+                aria-current={i === at ? "true" : undefined}
+                onClick={() => onJump(i)}
+                // The segment is 6px of ink; the BUTTON is 24px tall, so it
+                // is a real target for a finger or a stylus (A135).
+                className="group flex h-6 w-full min-w-1 items-center rounded-xs outline-none"
+                data-testid={`quiz-v2-review-step-${i + 1}`}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-full rounded-full transition-[height] duration-(--dur-fast) motion-reduce:transition-none",
+                    // Its verdict colour, flat: on a 6px bar the fill is the
+                    // whole signal, so the squares' ink colour is not wanted.
+                    row.round === "retry" && row.mark === "correct"
+                      ? RETRY_CORRECT
+                      : MARK_FILL[row.mark],
+                    // Where the student is, in a shape rather than a colour.
+                    i === at && "h-2.5 ring-2 ring-text/60",
+                    "group-hover:h-2.5 group-focus-visible:ring-2 group-focus-visible:ring-accent",
+                  )}
+                />
+              </button>
+            </Tooltip>
+            </span>
+          );
+        })}
+      </span>
+      <span
+        className="shrink-0 text-sm whitespace-nowrap text-text-muted tabular-nums"
+        data-testid="quiz-v2-review-count"
+      >
+        {at + 1}/{entries.length}
+      </span>
+    </nav>
   );
 }
 
 /** One way along the row, or nothing at its end. */
 function Step({
   label,
-  delta,
-  n,
+  to,
+  at,
   total,
-  onStep,
+  onJump,
 }: {
   label: "Previous" | "Next";
-  delta: -1 | 1;
-  n: number;
+  /** Where it goes. Outside the row, it is not drawn. */
+  to: number;
+  at: number;
   total: number;
-  onStep: (delta: number) => void;
+  onJump: (at: number) => void;
 }) {
-  const there = delta < 0 ? n > 1 : n < total;
-  // An absent neighbour leaves a gap rather than a dead key: the row's
-  // other end keeps its place because the row is `justify-between`.
-  if (!there) return <span />;
+  // An absent neighbour leaves a gap rather than a dead key.
+  if (to < 0 || to > total - 1) return <span />;
   return (
     <Button
       variant="secondary"
       size="sm"
-      onClick={() => onStep(delta)}
+      onClick={() => onJump(to)}
       data-testid={`quiz-v2-review-${label.toLowerCase()}`}
     >
-      {delta < 0 ? `← ${label}` : `${label} →`}
+      {to < at ? `\u2190 ${label}` : `${label} \u2192`}
     </Button>
   );
 }

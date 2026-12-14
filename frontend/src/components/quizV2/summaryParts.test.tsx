@@ -80,12 +80,16 @@ it("names the question on hover, where the square has no room to", () => {
   expect(screen.getByText(/Question 1/)).toBeInTheDocument();
 });
 
-it("gives each answered square a mark of its own, and an unanswered one none", () => {
-  // Right, partly and wrong must differ in shape, not only in colour.
+it("gives every square a mark of its own, the skipped one included", () => {
+  // Right, partly, wrong and skipped must differ in SHAPE, not only in
+  // colour: a check, a half-filled circle, a cross, and the skip arrow.
   render(<AnswerSquares marks={entries(["correct", "partial", "wrong", "unanswered"])} />);
   const drawing = (n: number) => screen.getByTestId(`quiz-v2-square-${n}`).innerHTML;
   expect(new Set([1, 2, 3, 4].map(drawing)).size).toBe(4);
-  expect(drawing(4)).toBe("");
+  // The skipped square is drawn, not blank: it used to be an empty box,
+  // which read as a question the screen had failed to draw.
+  expect(drawing(4)).not.toBe("");
+  expect(screen.getByTestId("quiz-v2-square-4").querySelector("svg")).toBeTruthy();
 });
 
 it("paints the squares in the app's verdict colours", () => {

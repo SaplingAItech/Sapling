@@ -50,21 +50,25 @@ export function useSettled(): boolean {
   return reduced || late;
 }
 
-/** The app's verdict colours: green is right, amber is partly, red is wrong. */
-const SQUARE: Record<AnswerMark, string> = {
+/** The app's verdict colours: green is right, amber is partly, red is wrong.
+ *  Shared with the review page's progress bar, so one question is the same
+ *  colour wherever it is drawn. */
+export const MARK_FILL: Record<AnswerMark, string> = {
   correct: "bg-positive text-text-on-fill",
   partial: "bg-warn text-text-on-fill",
   wrong: "bg-state-struggle text-text-on-fill",
   // An unanswered question is not a wrong one, and colouring it red would
-  // tell a student they got something wrong that they never attempted.
-  unanswered: "border border-border bg-bg-soft text-text-muted",
+  // tell a student they got something wrong that they never attempted. The
+  // app's info blue, which is the colour it uses for things that are so
+  // rather than good or bad, and the skip glyph says the same in a shape.
+  unanswered: "bg-info text-text-on-fill",
 };
 
 /** A fix in the retry round is the in-progress amber, so it never reads as a
  *  first-time right answer. */
-const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
+export const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
 
-const SQUARE_WORD: Record<AnswerMark, string> = {
+export const SQUARE_WORD: Record<AnswerMark, string> = {
   correct: "right",
   partial: "partly right",
   wrong: "wrong",
@@ -151,12 +155,13 @@ function Square({
   const testid = `quiz-v2-square-${retry ? "retry-" : ""}${n}`;
   const look = cn(
     "grid size-6 place-items-center rounded-xs",
-    retry && mark === "correct" ? RETRY_CORRECT : SQUARE[mark],
+    retry && mark === "correct" ? RETRY_CORRECT : MARK_FILL[mark],
   );
   const glyph = (
     <>
       {mark === "correct" && <Icon name="art-check" size={14} />}
       {mark === "wrong" && <Icon name="x" size={12} />}
+      {mark === "unanswered" && <Icon name="skip" size={12} />}
       {mark === "partial" && (
         // The quiz's one half-filled circle, in the square's own ink.
         <VerdictBadge verdict="partial" size={14} className="text-current" />

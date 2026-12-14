@@ -83,16 +83,16 @@ export function QuizV2Summary({
   // than floating over it: it is the quiz's own question page again, under
   // the same top bar, and its own link brings the results back. A dialog
   // would have made the question a smaller copy of the page it came from.
-  if (shown) {
+  if (shown && open) {
     return (
       <QuizV2Review
-        entry={shown}
-        total={row.length}
+        // The whole row, not the one question: its progress bar draws every
+        // question in the round and goes straight to any of them.
+        entries={row}
+        at={open.at}
         typeName={typeName?.(shown.item.type)}
         onClose={() => setOpen(null)}
-        onStep={(delta) =>
-          setOpen((at) => (at && row[at.at + delta] ? { round: at.round, at: at.at + delta } : at))
-        }
+        onJump={(next) => setOpen((now) => (now && row[next] ? { round: now.round, at: next } : now))}
       />
     );
   }
