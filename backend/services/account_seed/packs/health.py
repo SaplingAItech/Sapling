@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -24,6 +25,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -86,21 +88,21 @@ HP151 = Course(
     ],
     assignments=[
         Assignment(title="Profession Shadowing Reflection", category="Assignments", type="homework",
-                   due_offset_days=14, points_possible=20, points_earned=19),
+                   due_in_days=-35, points_possible=20, points_earned=19),
         Assignment(title="HIPAA Case Scenarios Worksheet", category="Assignments", type="homework",
-                   due_offset_days=28, points_possible=25, points_earned=23),
+                   due_in_days=-21, points_possible=25, points_earned=23),
         Assignment(title="Interprofessional Team Case Study", category="Assignments", type="project",
-                   due_offset_days=42, points_possible=50, points_earned=47),
+                   due_in_days=-7, points_possible=50, points_earned=47),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=55, points_possible=100, points_earned=86, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="Health Professions Panel Reflection", category="Participation", type="other",
-                   due_offset_days=63, points_possible=10, points_earned=10),
+                   due_in_days=14, points_possible=10),
         Assignment(title="Insurance and Payer Systems Worksheet", category="Assignments", type="homework",
-                   due_offset_days=74, points_possible=25),
+                   due_in_days=25, points_possible=25),
         Assignment(title="Career Pathway Portfolio", category="Assignments", type="project",
-                   due_offset_days=95, points_possible=50),
+                   due_in_days=46, points_possible=50),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=108, points_possible=100),
+                   due_in_days=59, points_possible=100),
     ],
     notes=[
         Note(
@@ -223,16 +225,28 @@ HP151 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="What does SBAR stand for?", back="Situation, Background, Assessment, Recommendation — a structured handoff format."),
-        Flashcard(front="Licensure vs certification?", back="Licensure is state permission required to practice; certification is voluntary recognition of advanced competence by a professional body."),
-        Flashcard(front="HIPAA minimum-necessary standard", back="Use or disclose only the least PHI needed for the purpose — does not apply to disclosures for treatment."),
-        Flashcard(front="Medicare Part A vs Part B", back="Part A = hospital/inpatient, SNF, hospice. Part B = physician and outpatient services, including outpatient PT/OT."),
-        Flashcard(front="Coinsurance", back="The percentage of a covered cost the patient pays after meeting the deductible (e.g. 20%)."),
-        Flashcard(front="Five Healthy People 2030 SDOH domains", back="Economic stability; education access; health care access; neighborhood and built environment; social and community context."),
-        Flashcard(front="PICO", back="Population/Patient, Intervention, Comparison, Outcome — the template for a searchable clinical question."),
-        Flashcard(front="Direct access (PT)", back="A patient can see a physical therapist without a physician referral; allowed in Massachusetts."),
+        Flashcard(concept="Interprofessional Collaboration", front="What does SBAR stand for?", back="Situation, Background, Assessment, Recommendation — a structured handoff format."),
+        Flashcard(concept="Licensure and Credentialing", front="Licensure vs certification?", back="Licensure is state permission required to practice; certification is voluntary recognition of advanced competence by a professional body."),
+        Flashcard(concept="HIPAA and Patient Privacy", front="HIPAA minimum-necessary standard", back="Use or disclose only the least PHI needed for the purpose — does not apply to disclosures for treatment."),
+        Flashcard(concept="Health Insurance and Payers", front="Medicare Part A vs Part B", back="Part A = hospital/inpatient, SNF, hospice. Part B = physician and outpatient services, including outpatient PT/OT."),
+        Flashcard(concept="Health Insurance and Payers", front="Coinsurance", back="The percentage of a covered cost the patient pays after meeting the deductible (e.g. 20%)."),
+        Flashcard(concept="Social Determinants of Health", front="Five Healthy People 2030 SDOH domains", back="Economic stability; education access; health care access; neighborhood and built environment; social and community context."),
+        Flashcard(concept="Evidence-Based Practice", front="PICO", back="Population/Patient, Intervention, Comparison, Outcome — the template for a searchable clinical question."),
+        Flashcard(concept="Scope of Practice", front="Direct access (PT)", back="A patient can see a physical therapist without a physician referral; allowed in Massachusetts."),
+    ],
+    card_sets=[
+        CardSet(name="Midterm Exam review", concepts=["Licensure and Credentialing", "Health Insurance and Payers", "Evidence-Based Practice", "Social Determinants of Health", "HIPAA and Patient Privacy"],
+                exam="Midterm Exam", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Licensure and Credentialing", "Health Insurance and Payers", "Evidence-Based Practice"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="The health professions", concepts=["Scope of Practice", "Licensure and Credentialing", "Interprofessional Collaboration"]),
+        Unit(name="The health system", concepts=["Healthcare Delivery Systems", "Health Insurance and Payers", "HIPAA and Patient Privacy"]),
+        Unit(name="Quality and equity", concepts=["Evidence-Based Practice", "Quality Improvement and PDSA", "Social Determinants of Health"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview="The midterm covers weeks 1–7: the professions and their scopes, ethics and HIPAA, "
                  "interprofessional teamwork, and social determinants of health. Expect short case "
                  "scenarios where you identify which professional acts and whether a disclosure is allowed.",
@@ -272,7 +286,7 @@ HP151 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Health Insurance and Payers", difficulty="medium", days_ago=6, correct=[0, 2],
+            concept="Health Insurance and Payers", difficulty="medium", days_ago=0, state="open", correct=[0, 2],
             questions=[
                 QuizQuestion(question="Medicare Part D covers:",
                              options=["Outpatient prescription drugs", "Inpatient hospital stays", "Physician visits", "Long-term custodial care"],
@@ -294,6 +308,7 @@ HP151 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="Writing a PICO question",
         topic="Evidence-Based Practice",
         mode="socratic",
@@ -378,19 +393,19 @@ HS201 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 1: Reading Nutrition Facts Labels", category="Problem Sets", type="homework",
-                   due_offset_days=12, points_possible=20, points_earned=20),
+                   due_in_days=-53, points_possible=20, points_earned=20),
         Assignment(title="Problem Set 2: Calculating Energy Needs", category="Problem Sets", type="homework",
-                   due_offset_days=26, points_possible=20, points_earned=18),
+                   due_in_days=-39, points_possible=20, points_earned=18),
         Assignment(title="3-Day Diet Record (Cronometer)", category="Diet Analysis Project", type="project",
-                   due_offset_days=40, points_possible=50, points_earned=48),
+                   due_in_days=-25, points_possible=50, points_earned=48),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=52, points_possible=100, points_earned=91, is_midterm=True),
+                   due_in_days=-13, points_possible=100, points_earned=91, is_midterm=True),
         Assignment(title="Problem Set 3: Vitamin Functions and Deficiencies", category="Problem Sets", type="homework",
-                   due_offset_days=74, points_possible=20),
+                   due_in_days=9, points_possible=20),
         Assignment(title="Diet Analysis Final Report", category="Diet Analysis Project", type="project",
-                   due_offset_days=92, points_possible=100),
+                   due_in_days=27, points_possible=100),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=110, points_possible=100),
+                   due_in_days=45, points_possible=100),
     ],
     notes=[
         Note(
@@ -514,16 +529,26 @@ HS201 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="kcal per gram: carbohydrate, protein, fat, alcohol", back="4, 4, 9, 7"),
-        Flashcard(front="RDA vs EAR", back="EAR meets the needs of 50% of healthy people; RDA meets 97–98% (EAR + 2 SD)."),
-        Flashcard(front="AMDR for fat", back="20–35% of total kcal."),
-        Flashcard(front="Mifflin-St Jeor for women", back="10 x weight(kg) + 6.25 x height(cm) - 5 x age - 161"),
-        Flashcard(front="What does HDL do?", back="Reverse cholesterol transport — carries cholesterol from tissues back to the liver."),
-        Flashcard(front="Niacin deficiency", back="Pellagra: the 3 Ds — dermatitis, diarrhea, dementia (fourth D: death)."),
-        Flashcard(front="Why are vitamins A and D a toxicity risk?", back="They are fat-soluble and stored in liver and adipose tissue, so excess accumulates."),
-        Flashcard(front="Complementary proteins", back="Two incomplete plant proteins whose limiting amino acids offset each other — e.g. rice (low lysine) + beans (low methionine)."),
+        Flashcard(concept="Macronutrients", front="kcal per gram: carbohydrate, protein, fat, alcohol", back="4, 4, 9, 7"),
+        Flashcard(concept="Dietary Reference Intakes", front="RDA vs EAR", back="EAR meets the needs of 50% of healthy people; RDA meets 97–98% (EAR + 2 SD)."),
+        Flashcard(concept="Dietary Reference Intakes", front="AMDR for fat", back="20–35% of total kcal."),
+        Flashcard(concept="Energy Balance and BMR", front="Mifflin-St Jeor for women", back="10 x weight(kg) + 6.25 x height(cm) - 5 x age - 161"),
+        Flashcard(concept="Lipids and Lipoproteins", front="What does HDL do?", back="Reverse cholesterol transport — carries cholesterol from tissues back to the liver."),
+        Flashcard(concept="Water-Soluble Vitamins", front="Niacin deficiency", back="Pellagra: the 3 Ds — dermatitis, diarrhea, dementia (fourth D: death)."),
+        Flashcard(concept="Fat-Soluble Vitamins", front="Why are vitamins A and D a toxicity risk?", back="They are fat-soluble and stored in liver and adipose tissue, so excess accumulates."),
+        Flashcard(concept="Protein Quality and Amino Acids", front="Complementary proteins", back="Two incomplete plant proteins whose limiting amino acids offset each other — e.g. rice (low lysine) + beans (low methionine)."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Water-Soluble Vitamins", "Fat-Soluble Vitamins", "Lipids and Lipoproteins", "Protein Quality and Amino Acids", "Energy Balance and BMR"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Nutrition basics", concepts=["Macronutrients", "Dietary Reference Intakes", "Energy Balance and BMR"]),
+        Unit(name="The macronutrients in depth", concepts=["Carbohydrate Digestion and Glycemic Index", "Protein Quality and Amino Acids", "Lipids and Lipoproteins"]),
+        Unit(name="Micronutrients and the lifespan", concepts=["Fat-Soluble Vitamins", "Water-Soluble Vitamins", "Minerals and Electrolytes", "Nutrition Across the Lifespan"]),
     ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview="The midterm covers weeks 1–6: DRIs and labels, the three macronutrients from digestion "
                  "to function, and energy balance. Calculations are a large share — bring a calculator.",
         topics=[
@@ -560,7 +585,7 @@ HS201 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Water-Soluble Vitamins", difficulty="medium", days_ago=4, correct=[0, 3],
+            concept="Water-Soluble Vitamins", difficulty="medium", days_ago=4, state="abandoned", correct=[0, 3],
             questions=[
                 QuizQuestion(question="Pellagra results from a deficiency of:",
                              options=["Niacin", "Thiamin", "Riboflavin", "Vitamin C"],
@@ -583,6 +608,7 @@ HS201 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Folate vs B12",
         topic="Water-Soluble Vitamins",
         mode="expository",
@@ -667,21 +693,21 @@ HS300 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 1: Rates, Incidence and Prevalence", category="Problem Sets", type="homework",
-                   due_offset_days=15, points_possible=25, points_earned=23),
+                   due_in_days=-54, points_possible=25, points_earned=23),
         Assignment(title="Problem Set 2: 2x2 Tables and Measures of Association", category="Problem Sets", type="homework",
-                   due_offset_days=30, points_possible=25, points_earned=18),
+                   due_in_days=-39, points_possible=25, points_earned=18),
         Assignment(title="Journal Club: Framingham Heart Study Critique", category="Journal Club and Project", type="reading",
-                   due_offset_days=38, points_possible=10, points_earned=9),
+                   due_in_days=-31, points_possible=10, points_earned=9),
         Assignment(title="Problem Set 3: Screening Test Accuracy", category="Problem Sets", type="homework",
-                   due_offset_days=45, points_possible=25, points_earned=17),
+                   due_in_days=-24, points_possible=25, points_earned=17),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=58, points_possible=100, points_earned=74, is_midterm=True),
+                   due_in_days=-11, points_possible=100, points_earned=74, is_midterm=True),
         Assignment(title="Problem Set 4: Confounding and Stratified Analysis", category="Problem Sets", type="homework",
-                   due_offset_days=78, points_possible=25),
+                   due_in_days=9, points_possible=25),
         Assignment(title="Outbreak Investigation Project", category="Journal Club and Project", type="project",
-                   due_offset_days=96, points_possible=50),
+                   due_in_days=27, points_possible=50),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=112, points_possible=100),
+                   due_in_days=43, points_possible=100),
     ],
     notes=[
         Note(
@@ -818,17 +844,27 @@ HS300 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Incidence vs prevalence", back="Incidence = new cases over a period / population at risk. Prevalence = all existing cases at a point in time / population."),
-        Flashcard(front="Odds ratio formula from a 2x2 table", back="ad / bc"),
-        Flashcard(front="Which measure can a case-control study estimate?", back="Only the odds ratio — you fixed the number of cases, so you can't compute risk."),
-        Flashcard(front="Sensitivity", back="TP / (TP + FN): the proportion of people with the disease who test positive."),
-        Flashcard(front="What happens to PPV when prevalence decreases?", back="PPV decreases (more of the positives are false positives); NPV increases."),
-        Flashcard(front="Three criteria for a confounder", back="Associated with the exposure, a risk factor for the outcome, and not on the causal pathway."),
-        Flashcard(front="Recall bias", back="Cases remember past exposures differently than controls — a form of information bias common in case-control studies."),
-        Flashcard(front="SnNout / SpPin", back="A highly Sensitive test, when Negative, rules out. A highly Specific test, when Positive, rules in."),
-        Flashcard(front="Population attributable fraction", back="The proportion of disease in the whole population that would be eliminated if the exposure were removed."),
+        Flashcard(concept="Incidence and Prevalence", front="Incidence vs prevalence", back="Incidence = new cases over a period / population at risk. Prevalence = all existing cases at a point in time / population."),
+        Flashcard(concept="Odds Ratio", front="Odds ratio formula from a 2x2 table", back="ad / bc"),
+        Flashcard(concept="Study Designs", front="Which measure can a case-control study estimate?", back="Only the odds ratio — you fixed the number of cases, so you can't compute risk."),
+        Flashcard(concept="Sensitivity and Specificity", front="Sensitivity", back="TP / (TP + FN): the proportion of people with the disease who test positive."),
+        Flashcard(concept="Positive Predictive Value", front="What happens to PPV when prevalence decreases?", back="PPV decreases (more of the positives are false positives); NPV increases."),
+        Flashcard(concept="Confounding", front="Three criteria for a confounder", back="Associated with the exposure, a risk factor for the outcome, and not on the causal pathway."),
+        Flashcard(concept="Bias", front="Recall bias", back="Cases remember past exposures differently than controls — a form of information bias common in case-control studies."),
+        Flashcard(concept="Sensitivity and Specificity", front="SnNout / SpPin", back="A highly Sensitive test, when Negative, rules out. A highly Specific test, when Positive, rules in."),
+        Flashcard(concept="Attributable Risk", front="Population attributable fraction", back="The proportion of disease in the whole population that would be eliminated if the exposure were removed."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Positive Predictive Value", "Confounding", "Attributable Risk", "Bias", "Odds Ratio"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Measuring disease", concepts=["Incidence and Prevalence", "Risk Ratio", "Odds Ratio", "Attributable Risk"]),
+        Unit(name="Study design and validity", concepts=["Study Designs", "Bias", "Confounding", "Effect Modification"]),
+        Unit(name="Screening tests", concepts=["Sensitivity and Specificity", "Positive Predictive Value"]),
     ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview="The midterm covers weeks 1–7: disease frequency, study designs, measures of association "
                  "and screening. Most points come from calculations off a 2x2 table, so practise building "
                  "tables quickly and interpreting each number in a full sentence.",
@@ -886,6 +922,7 @@ HS300 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Odds ratios from a case-control study",
         topic="Odds Ratio",
         mode="socratic",
@@ -969,19 +1006,19 @@ HS369 = Course(
     ],
     assignments=[
         Assignment(title="Quiz 1: Back and Vertebral Column", category="Quizzes", type="quiz",
-                   due_offset_days=14, points_possible=20, points_earned=18),
+                   due_in_days=-57, points_possible=20, points_earned=18),
         Assignment(title="Lab Practical 1: Upper Limb", category="Lab Practicals", type="exam",
-                   due_offset_days=35, points_possible=50, points_earned=41),
+                   due_in_days=-36, points_possible=50, points_earned=41),
         Assignment(title="Quiz 2: Brachial Plexus Lesions", category="Quizzes", type="quiz",
-                   due_offset_days=40, points_possible=20, points_earned=13),
+                   due_in_days=-31, points_possible=20, points_earned=13),
         Assignment(title="Midterm Exam: Back, Upper Limb and Thorax", category="Exams", type="exam",
-                   due_offset_days=56, points_possible=100, points_earned=80, is_midterm=True),
+                   due_in_days=-15, points_possible=100, points_earned=80, is_midterm=True),
         Assignment(title="Lab Practical 2: Thorax and Lower Limb", category="Lab Practicals", type="exam",
-                   due_offset_days=80, points_possible=50),
+                   due_in_days=9, points_possible=50),
         Assignment(title="Quiz 3: Lower Limb Innervation", category="Quizzes", type="quiz",
-                   due_offset_days=88, points_possible=20),
+                   due_in_days=17, points_possible=20),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=110, points_possible=100),
+                   due_in_days=39, points_possible=100),
     ],
     notes=[
         Note(
@@ -1097,17 +1134,27 @@ HS369 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Rotator cuff muscles (SITS)", back="Supraspinatus, infraspinatus, teres minor, subscapularis."),
-        Flashcard(front="Which rotator cuff muscle initiates abduction?", back="Supraspinatus (first ~15°); deltoid takes over."),
-        Flashcard(front="Wrist drop — which nerve?", back="Radial nerve, often from a mid-shaft humerus fracture in the radial groove."),
-        Flashcard(front="Erb's palsy", back="Upper trunk (C5–C6) injury: arm adducted, medially rotated, forearm pronated — 'waiter's tip'."),
-        Flashcard(front="Contents of the cubital fossa (lateral to medial)", back="Biceps tendon, brachial artery, median nerve (TAN)."),
-        Flashcard(front="LAD supplies…", back="Anterior two-thirds of the interventricular septum, anterior wall of the left ventricle and the apex."),
-        Flashcard(front="Femoral triangle contents (lateral to medial)", back="NAVEL: femoral Nerve, Artery, Vein, Empty space (femoral canal), Lymphatics."),
-        Flashcard(front="Posterior mediastinum contents", back="Esophagus, descending thoracic aorta, azygos and hemiazygos veins, thoracic duct, vagus nerves."),
-        Flashcard(front="Number of vertebrae by region", back="7 cervical, 12 thoracic, 5 lumbar, 5 fused sacral, ~4 coccygeal."),
+        Flashcard(concept="Rotator Cuff Muscles", front="Rotator cuff muscles (SITS)", back="Supraspinatus, infraspinatus, teres minor, subscapularis."),
+        Flashcard(concept="Rotator Cuff Muscles", front="Which rotator cuff muscle initiates abduction?", back="Supraspinatus (first ~15°); deltoid takes over."),
+        Flashcard(concept="Brachial Plexus", front="Wrist drop — which nerve?", back="Radial nerve, often from a mid-shaft humerus fracture in the radial groove."),
+        Flashcard(concept="Brachial Plexus", front="Erb's palsy", back="Upper trunk (C5–C6) injury: arm adducted, medially rotated, forearm pronated — 'waiter's tip'."),
+        Flashcard(concept="Forearm Compartments", front="Contents of the cubital fossa (lateral to medial)", back="Biceps tendon, brachial artery, median nerve (TAN)."),
+        Flashcard(concept="Coronary Circulation", front="LAD supplies…", back="Anterior two-thirds of the interventricular septum, anterior wall of the left ventricle and the apex."),
+        Flashcard(concept="Femoral Triangle", front="Femoral triangle contents (lateral to medial)", back="NAVEL: femoral Nerve, Artery, Vein, Empty space (femoral canal), Lymphatics."),
+        Flashcard(concept="Mediastinum", front="Posterior mediastinum contents", back="Esophagus, descending thoracic aorta, azygos and hemiazygos veins, thoracic duct, vagus nerves."),
+        Flashcard(concept="Vertebral Column", front="Number of vertebrae by region", back="7 cervical, 12 thoracic, 5 lumbar, 5 fused sacral, ~4 coccygeal."),
+    ],
+    card_sets=[
+        CardSet(name="Lab Practical 2: Thorax and Lower Limb review", concepts=["Femoral Triangle", "Mediastinum", "Brachial Plexus", "Coronary Circulation", "Forearm Compartments"],
+                exam="Lab Practical 2: Thorax and Lower Limb", days_ago=2),
+    ],
+    units=[
+        Unit(name="Back and upper limb", concepts=["Anatomical Terminology and Planes", "Vertebral Column", "Rotator Cuff Muscles", "Brachial Plexus", "Forearm Compartments"]),
+        Unit(name="The thorax", concepts=["Coronary Circulation", "Mediastinum"]),
+        Unit(name="Lower limb, head and neck", concepts=["Lumbosacral Plexus", "Femoral Triangle", "Cranial Nerves"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview="The midterm covers Units 1–3: back, upper limb and thorax. Expect a mix of "
                  "attachment/action/innervation questions and short clinical vignettes asking you to "
                  "localise a nerve lesion or coronary occlusion.",
@@ -1182,6 +1229,7 @@ HS369 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="Localising upper limb nerve lesions",
         topic="Brachial Plexus",
         mode="socratic",
@@ -1204,6 +1252,9 @@ HS369 = Course(
 PACK = MajorPack(
     key="health",
     label="Health Science",
+    blurb=(
+        "A Sargent health science sophomore: at home in health professions and nutrition, working hard at epidemiology and gross anatomy."
+    ),
     year="Sophomore",
     courses=[HP151, HS201, HS300, HS369],
     total_xp=1380,

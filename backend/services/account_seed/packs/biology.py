@@ -10,6 +10,7 @@ from __future__ import annotations
 from services.account_seed.packs.biology_quiz_v2 import QUIZ_V2 as QUIZ_V2_BI108
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -26,6 +27,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -91,21 +93,21 @@ BI107 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 1: Hardy-Weinberg Calculations", category="Problem Sets",
-                   type="homework", due_offset_days=14, points_possible=20, points_earned=15.5),
+                   type="homework", due_in_days=-27, points_possible=20, points_earned=15.5),
         Assignment(title="Lab Report 1: Bean Beetle Host Preference", category="Lab Reports",
-                   type="project", due_offset_days=24, points_possible=50, points_earned=44),
+                   type="project", due_in_days=-17, points_possible=50, points_earned=44),
         Assignment(title="Problem Set 2: Reading Phylogenetic Trees", category="Problem Sets",
-                   type="homework", due_offset_days=33, points_possible=20, points_earned=19),
+                   type="homework", due_in_days=-8, points_possible=20, points_earned=19),
         Assignment(title="Midterm Exam 1", category="Exams", type="exam",
-                   due_offset_days=47, points_possible=100, points_earned=84, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="Lab Report 2: Logistic Growth in Duckweed", category="Lab Reports",
-                   type="project", due_offset_days=61, points_possible=50, points_earned=43),
+                   type="project", due_in_days=20, points_possible=50),
         Assignment(title="Problem Set 3: Trophic Efficiency", category="Problem Sets",
-                   type="homework", due_offset_days=75, points_possible=20),
+                   type="homework", due_in_days=34, points_possible=20),
         Assignment(title="Lab Report 3: Transpiration Rates", category="Lab Reports",
-                   type="project", due_offset_days=89, points_possible=50),
+                   type="project", due_in_days=48, points_possible=50),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=112, points_possible=150),
+                   due_in_days=71, points_possible=150),
     ],
     notes=[
         Note(
@@ -228,26 +230,37 @@ BI107 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Five assumptions of Hardy-Weinberg equilibrium",
+        Flashcard(concept="Hardy-Weinberg Equilibrium", front="Five assumptions of Hardy-Weinberg equilibrium",
                   back="No mutation, random mating, no selection, very large population (no drift), no gene flow."),
-        Flashcard(front="Bottleneck effect vs founder effect",
+        Flashcard(concept="Genetic Drift", front="Bottleneck effect vs founder effect",
                   back="Bottleneck: a population shrinks drastically (elephant seals). Founder: a few individuals "
                        "colonize a new area (Amish polydactyly). Both are forms of genetic drift."),
-        Flashcard(front="Logistic growth equation",
+        Flashcard(concept="Population Ecology", front="Logistic growth equation",
                   back="dN/dt = rN(1 - N/K); growth is fastest at N = K/2 and stops at carrying capacity K."),
-        Flashcard(front="What is a synapomorphy?",
+        Flashcard(concept="Phylogenetics", front="What is a synapomorphy?",
                   back="A shared derived character that defines a clade, e.g. feathers for birds."),
-        Flashcard(front="Keystone species (Paine 1966)",
+        Flashcard(concept="Community Interactions", front="Keystone species (Paine 1966)",
                   back="Pisaster ochraceus: removing it let mussels monopolize the rocks and species richness fell."),
-        Flashcard(front="Fundamental vs realized niche",
+        Flashcard(concept="Community Interactions", front="Fundamental vs realized niche",
                   back="Fundamental = where a species could live; realized = where it actually lives given "
                        "competitors (Connell's Chthamalus)."),
-        Flashcard(front="Approximate energy transfer efficiency between trophic levels",
+        Flashcard(concept="Ecosystem Energy Flow", front="Approximate energy transfer efficiency between trophic levels",
                   back="About 10%; the rest is lost mostly as heat from respiration and as undigested material."),
-        Flashcard(front="Example of sympatric speciation",
+        Flashcard(concept="Speciation", front="Example of sympatric speciation",
                   back="Rhagoletis pomonella host races on hawthorn vs apple; also plant polyploidy."),
     ],
+    card_sets=[
+        CardSet(name="Midterm Exam 1 review", concepts=["Ecosystem Energy Flow", "Hardy-Weinberg Equilibrium", "Community Interactions", "Speciation", "Genetic Drift"],
+                exam="Midterm Exam 1", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Ecosystem Energy Flow", "Hardy-Weinberg Equilibrium", "Community Interactions"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="Evolution", concepts=["Natural Selection", "Genetic Drift", "Hardy-Weinberg Equilibrium", "Speciation", "Phylogenetics"]),
+        Unit(name="Ecology and plants", concepts=["Population Ecology", "Community Interactions", "Ecosystem Energy Flow", "Plant Form and Function"]),
+    ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview=(
             "Midterm 1 covers the evolution half of the course: the mechanisms of evolution, Hardy-"
             "Weinberg calculations, speciation and phylogenetics. Expect roughly a third of points from "
@@ -333,7 +346,7 @@ BI107 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Population Ecology", difficulty="easy", days_ago=6, correct=[0, 1, 2],
+            concept="Population Ecology", difficulty="easy", days_ago=0, state="open", correct=[0, 1, 2],
             questions=[
                 QuizQuestion(
                     question="In the logistic model, population growth rate (dN/dt) is highest when N equals:",
@@ -355,6 +368,7 @@ BI107 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="HW carrier frequency practice",
         topic="Hardy-Weinberg Equilibrium",
         mode="socratic",
@@ -450,21 +464,21 @@ BI108 = Course(
     ],
     assignments=[
         Assignment(title="Weekly Quiz 1: Meiosis", category="Quizzes and Problem Sets", type="quiz",
-                   due_offset_days=12, points_possible=10, points_earned=9),
+                   due_in_days=-59, points_possible=10, points_earned=9),
         Assignment(title="Lab Report 1: Bacterial Transformation with pGLO", category="Lab Reports",
-                   type="project", due_offset_days=26, points_possible=40, points_earned=35),
+                   type="project", due_in_days=-45, points_possible=40, points_earned=35),
         Assignment(title="Weekly Quiz 2: DNA Replication", category="Quizzes and Problem Sets", type="quiz",
-                   due_offset_days=30, points_possible=10, points_earned=8),
+                   due_in_days=-41, points_possible=10, points_earned=8),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=50, points_possible=100, points_earned=78, is_midterm=True),
+                   due_in_days=-21, points_possible=100, points_earned=78, is_midterm=True),
         Assignment(title="Problem Set: Three-Point Testcross Mapping", category="Quizzes and Problem Sets",
-                   type="homework", due_offset_days=63, points_possible=25, points_earned=17),
+                   type="homework", due_in_days=-8, points_possible=25, points_earned=17),
         Assignment(title="Lab Report 2: Restriction Digest and Gel Electrophoresis", category="Lab Reports",
-                   type="project", due_offset_days=80, points_possible=40),
+                   type="project", due_in_days=9, points_possible=40),
         Assignment(title="Weekly Quiz 3: The lac Operon", category="Quizzes and Problem Sets", type="quiz",
-                   due_offset_days=90, points_possible=10),
+                   due_in_days=19, points_possible=10),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=113, points_possible=150),
+                   due_in_days=42, points_possible=150),
     ],
     notes=[
         Note(
@@ -584,23 +598,33 @@ BI108 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="What did the Meselson-Stahl experiment show?",
+        Flashcard(concept="DNA Replication", front="What did the Meselson-Stahl experiment show?",
                   back="DNA replication is semiconservative: after one round in 14N, all DNA was hybrid 15N/14N density."),
-        Flashcard(front="Leading vs lagging strand",
+        Flashcard(concept="DNA Replication", front="Leading vs lagging strand",
                   back="Leading is synthesized continuously toward the fork; lagging is made in Okazaki fragments "
                        "away from it and joined by DNA ligase."),
-        Flashcard(front="Three stop codons",
+        Flashcard(concept="Translation", front="Three stop codons",
                   back="UAA, UAG, UGA."),
-        Flashcard(front="What binds the lac repressor to induce the operon?",
+        Flashcard(concept="Gene Regulation in Prokaryotes", front="What binds the lac repressor to induce the operon?",
                   back="Allolactose, an isomer of lactose, which changes the repressor's shape so it leaves the operator."),
-        Flashcard(front="How many map units does 12% recombination correspond to?",
+        Flashcard(concept="Linkage and Recombination", front="How many map units does 12% recombination correspond to?",
                   back="12 map units (12 cM)."),
-        Flashcard(front="Dihybrid cross phenotypic ratio",
+        Flashcard(concept="Mendelian Inheritance", front="Dihybrid cross phenotypic ratio",
                   back="9:3:3:1 for two unlinked genes, each with complete dominance."),
-        Flashcard(front="Net ATP from glycolysis",
+        Flashcard(concept="Cellular Respiration", front="Net ATP from glycolysis",
                   back="2 ATP (4 made, 2 invested) plus 2 NADH per glucose."),
     ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Linkage and Recombination", "Cellular Respiration", "Gene Regulation in Prokaryotes", "Translation", "DNA Replication"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Inheritance", concepts=["Mendelian Inheritance", "Meiosis", "Linkage and Recombination"]),
+        Unit(name="The central dogma", concepts=["DNA Replication", "Transcription", "Translation", "Gene Regulation in Prokaryotes", "Eukaryotic Gene Regulation"]),
+        Unit(name="Cell energetics", concepts=["Cellular Respiration", "Photosynthesis"]),
+    ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview=(
             "The midterm covers energetics through translation: respiration and photosynthesis, meiosis, "
             "Mendelian genetics and the central dogma. Linkage mapping is the heaviest calculation "
@@ -655,7 +679,7 @@ BI108 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Linkage and Recombination", difficulty="hard", days_ago=14, correct=[2],
+            concept="Linkage and Recombination", difficulty="hard", days_ago=14, state="abandoned", correct=[2],
             questions=[
                 QuizQuestion(
                     question="In a three-point testcross, the two least frequent phenotypic classes are:",
@@ -677,6 +701,7 @@ BI108 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Three-point cross walkthrough",
         topic="Linkage and Recombination",
         mode="socratic",
@@ -772,21 +797,21 @@ CH101 = Course(
     ],
     assignments=[
         Assignment(title="Online Homework 3: Stoichiometry", category="Online Homework", type="homework",
-                   due_offset_days=17, points_possible=20, points_earned=18),
+                   due_in_days=-44, points_possible=20, points_earned=18),
         Assignment(title="Lab 2: Empirical Formula of a Hydrate", category="Labs", type="project",
-                   due_offset_days=22, points_possible=30, points_earned=26),
+                   due_in_days=-39, points_possible=30, points_earned=26),
         Assignment(title="Online Homework 5: Gas Laws", category="Online Homework", type="homework",
-                   due_offset_days=38, points_possible=20, points_earned=13),
+                   due_in_days=-23, points_possible=20, points_earned=13),
         Assignment(title="Midterm Exam 1", category="Exams", type="exam",
-                   due_offset_days=44, points_possible=100, points_earned=71, is_midterm=True),
+                   due_in_days=-17, points_possible=100, points_earned=71, is_midterm=True),
         Assignment(title="Lab 4: Calorimetry and Heat of Neutralization", category="Labs", type="project",
-                   due_offset_days=58, points_possible=30, points_earned=23),
+                   due_in_days=-3, points_possible=30, points_earned=23),
         Assignment(title="Online Homework 8: Thermochemistry", category="Online Homework", type="homework",
-                   due_offset_days=70, points_possible=20),
+                   due_in_days=9, points_possible=20),
         Assignment(title="Lab 6: Molecular Models and VSEPR", category="Labs", type="project",
-                   due_offset_days=84, points_possible=30),
+                   due_in_days=23, points_possible=30),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=111, points_possible=150),
+                   due_in_days=50, points_possible=150),
     ],
     notes=[
         Note(
@@ -902,18 +927,28 @@ CH101 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Avogadro's number", back="6.022 x 10^23 particles per mole."),
-        Flashcard(front="Value of R for PV = nRT in L and atm", back="0.08206 L atm / (mol K)."),
-        Flashcard(front="Specific heat of liquid water", back="4.184 J/(g C)."),
-        Flashcard(front="Sign of delta H for an exothermic reaction", back="Negative: heat flows from the system to the surroundings."),
-        Flashcard(front="Molecular geometry of NH3", back="Trigonal pyramidal (4 electron domains, 1 lone pair), bond angle about 107 degrees."),
-        Flashcard(front="Trend in first ionization energy across a period",
+        Flashcard(concept="Mole Concept and Molar Mass", front="Avogadro's number", back="6.022 x 10^23 particles per mole."),
+        Flashcard(concept="Ideal Gas Law", front="Value of R for PV = nRT in L and atm", back="0.08206 L atm / (mol K)."),
+        Flashcard(concept="Thermochemistry", front="Specific heat of liquid water", back="4.184 J/(g C)."),
+        Flashcard(concept="Thermochemistry", front="Sign of delta H for an exothermic reaction", back="Negative: heat flows from the system to the surroundings."),
+        Flashcard(concept="Lewis Structures and VSEPR", front="Molecular geometry of NH3", back="Trigonal pyramidal (4 electron domains, 1 lone pair), bond angle about 107 degrees."),
+        Flashcard(concept="Periodic Trends", front="Trend in first ionization energy across a period",
                   back="Increases left to right because effective nuclear charge increases."),
-        Flashcard(front="Percent yield formula", back="(actual yield / theoretical yield) x 100%."),
-        Flashcard(front="Hund's rule",
+        Flashcard(concept="Limiting Reagents", front="Percent yield formula", back="(actual yield / theoretical yield) x 100%."),
+        Flashcard(concept="Electron Configuration", front="Hund's rule",
                   back="Electrons fill degenerate orbitals singly with parallel spins before pairing."),
     ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Thermochemistry", "Lewis Structures and VSEPR", "Ideal Gas Law", "Periodic Trends", "Limiting Reagents"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Moles and reactions", concepts=["Mole Concept and Molar Mass", "Stoichiometry", "Limiting Reagents"]),
+        Unit(name="Atoms and bonding", concepts=["Atomic Structure and Quantum Numbers", "Electron Configuration", "Periodic Trends", "Lewis Structures and VSEPR"]),
+        Unit(name="Gases and energy", concepts=["Ideal Gas Law", "Thermochemistry", "Intermolecular Forces"]),
+    ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview=(
             "Midterm 1 covers chapters 1-5: measurement, the mole, stoichiometry, solution reactions and "
             "gases. Most points come from multi-step calculations, so show units on every line and watch "
@@ -1008,6 +1043,7 @@ CH101 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Calorimetry lab prep",
         topic="Thermochemistry",
         mode="expository",
@@ -1105,19 +1141,19 @@ BI203 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 1: Membranes and Transport", category="Problem Sets", type="homework",
-                   due_offset_days=15, points_possible=30, points_earned=27),
+                   due_in_days=-43, points_possible=30, points_earned=27),
         Assignment(title="Journal Club 1: Palade's Pulse-Chase Experiment", category="Journal Club",
-                   type="reading", due_offset_days=28, points_possible=20, points_earned=18),
+                   type="reading", due_in_days=-30, points_possible=20, points_earned=18),
         Assignment(title="Problem Set 2: Protein Sorting", category="Problem Sets", type="homework",
-                   due_offset_days=36, points_possible=30, points_earned=22),
+                   due_in_days=-22, points_possible=30, points_earned=22),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=52, points_possible=100, points_earned=74, is_midterm=True),
+                   due_in_days=-6, points_possible=100, points_earned=74, is_midterm=True),
         Assignment(title="Journal Club 2: Rodbell and Gilman on G Proteins", category="Journal Club",
-                   type="reading", due_offset_days=67, points_possible=20),
+                   type="reading", due_in_days=9, points_possible=20),
         Assignment(title="Problem Set 3: Signal Transduction", category="Problem Sets", type="homework",
-                   due_offset_days=78, points_possible=30),
+                   due_in_days=20, points_possible=30),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=114, points_possible=150),
+                   due_in_days=56, points_possible=150),
     ],
     notes=[
         Note(
@@ -1232,18 +1268,28 @@ BI203 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Stoichiometry of the Na+/K+ ATPase", back="3 Na+ pumped out and 2 K+ pumped in per ATP hydrolyzed."),
-        Flashcard(front="What does SRP do?",
+        Flashcard(concept="Membrane Transport", front="Stoichiometry of the Na+/K+ ATPase", back="3 Na+ pumped out and 2 K+ pumped in per ATP hydrolyzed."),
+        Flashcard(concept="Endomembrane System", front="What does SRP do?",
                   back="Binds the ER signal sequence on a nascent chain, pauses translation and targets the ribosome to the ER."),
-        Flashcard(front="Sorting signal that sends enzymes to the lysosome", back="Mannose-6-phosphate, added in the cis Golgi."),
-        Flashcard(front="COPII vs COPI vesicles", back="COPII: ER to Golgi (anterograde). COPI: Golgi to ER and between Golgi cisternae (retrograde)."),
-        Flashcard(front="How is a Gs signal turned off?",
+        Flashcard(concept="Vesicle Trafficking", front="Sorting signal that sends enzymes to the lysosome", back="Mannose-6-phosphate, added in the cis Golgi."),
+        Flashcard(concept="Vesicle Trafficking", front="COPII vs COPI vesicles", back="COPII: ER to Golgi (anterograde). COPI: Golgi to ER and between Golgi cisternae (retrograde)."),
+        Flashcard(concept="Cell Signaling (GPCRs)", front="How is a Gs signal turned off?",
                   back="G-alpha-s hydrolyzes its GTP to GDP; phosphodiesterase degrades cAMP; the receptor is desensitized by GRK and arrestin."),
-        Flashcard(front="What adaptor links an activated RTK to Ras?",
+        Flashcard(concept="Receptor Tyrosine Kinases", front="What adaptor links an activated RTK to Ras?",
                   back="Grb2 (binds phosphotyrosine via its SH2 domain) recruits Sos, a Ras GEF."),
-        Flashcard(front="Which motor walks toward the plus end of microtubules?", back="Kinesin (dynein walks toward the minus end)."),
+        Flashcard(concept="Cytoskeleton", front="Which motor walks toward the plus end of microtubules?", back="Kinesin (dynein walks toward the minus end)."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Receptor Tyrosine Kinases", "Vesicle Trafficking", "Cell Signaling (GPCRs)", "Endomembrane System", "Cytoskeleton"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Membranes", concepts=["Membrane Structure", "Membrane Transport"]),
+        Unit(name="Organelles and trafficking", concepts=["Endomembrane System", "Vesicle Trafficking", "Mitochondria and Oxidative Phosphorylation", "Cytoskeleton"]),
+        Unit(name="Signaling and the cell cycle", concepts=["Cell Signaling (GPCRs)", "Receptor Tyrosine Kinases", "Cell Cycle Regulation", "Apoptosis"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview=(
             "The midterm covers Parts I and II: membranes, transport, bioenergetics and the endomembrane "
             "system. Expect experiment-interpretation questions in the style of the Palade paper, so know "
@@ -1347,6 +1393,7 @@ BI203 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="GPCR and cAMP signaling",
         topic="Cell Signaling (GPCRs)",
         mode="expository",
@@ -1389,6 +1436,9 @@ BI203 = Course(
 PACK = MajorPack(
     key="biology",
     label="Biology",
+    blurb=(
+        "A biology sophomore juggling two intro bio courses, general chemistry and cell biology, strongest on evolution and weakest on chemistry."
+    ),
     courses=[BI107, BI108, CH101, BI203],
     total_xp=1480,
     streak_days=9,
