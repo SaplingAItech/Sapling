@@ -293,6 +293,9 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
+    # `embedding_cache` (#1087) likewise: read on every real-mode indexing
+    # pass. tests/test_embedding_cache.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
     # `check_item_corroborated_keys` (Trov #174) likewise: read on every
     # check-item write. tests/test_check_item_course_material_sources.py
     # exercises the rule directly.
