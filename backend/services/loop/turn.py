@@ -50,8 +50,14 @@ from models import ChatBody
 from services.tutor import save_message_sync as save_message
 from services.tutor import _observe_persisted_turn, _turn_message_id
 from services.tutor_sessions import get_pending
-from services.tutor_activity import TurnActivity, attached_row, context_rows
+from services.tutor_activity import TurnActivity, attached_row, context_rows, screenshots_row
 from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
+from services.tutor_screenshots import (
+    Screenshot,
+    attached_screenshots,
+    mark_used,
+    screenshot_parts,
+)
 from services import events_service
 from services.agent_events import SaplingEvent
 from services.check_item_service import get_check_item
@@ -283,6 +289,14 @@ class _LoopTurn:
         self.state = state if state is not None else _load_loop_state(body.session_id)
         # the Library files the student attached to this message: their own, or a 404
         self.attached = tuple(attached_documents(body.user_id, getattr(body, "document_ids", None)))
+        # the screenshots the student attached to this message: their own, or a
+        # 404. The images ride THIS turn as content blocks; from the next turn
+        # on the session reads their records instead (services/tutor_screenshots.py).
+        self.shots: tuple[Screenshot, ...] = tuple(
+            attached_screenshots(body.user_id, getattr(body, "image_ids", None))
+        )
+        #: The turn's image content blocks, set when the turn is planned.
+        self.image_parts: list = []
         self._derive(verdict)
 
     def _derive(self, verdict: str | None) -> None:
@@ -583,6 +597,18 @@ class _LoopTurn:
     def slot(self) -> str:
         return LOOP_TIER_SLOTS[self.tier]
 
+    @property
+    def prompt(self):
+        """What this turn sends as its user prompt.
+
+        The assembled text on its own, or — when the student attached
+        screenshots — a sequence with the image blocks FIRST and the text
+        last, which is the shape an image is sent in and the order it is read
+        best in. `assembled` stays the text alone: it is what the evals, the
+        continuation and the function-mode seam inspect.
+        """
+        return [*self.image_parts, self.assembled] if self.image_parts else self.assembled
+
     def budget_counters(self, *, include_current_run: bool = False) -> dict:
         tutor = int(self.state.get("tutor_requests") or 0)
         deep = int(self.state.get("deep_requests") or 0)
@@ -778,6 +804,7 @@ class _LoopTurn:
         attached = attachment_context(self.user_id, self.attached, self.message)
         if attached.block:
             extra_blocks.append(attached.block)  # the student's attached files, as data
+        shot_items = self._attach_screenshots(extra_blocks)
         self.agent, self.assembled, self.run_kwargs, self.deps = _prepare_loop_run(
             user_id=self.user_id,
             session_id=self.session_id,
@@ -818,7 +845,20 @@ class _LoopTurn:
         ):
             self.activity.add(row)
         self.activity.add(attached_row(attached.items))
+        self.activity.add(screenshots_row(shot_items))
         self.deps.loop_leak = self._leak_guard()  # N1: the validator's guard
+
+    def _attach_screenshots(self, extra_blocks: list[str]) -> list[dict]:
+        """This turn's image content blocks (`image_parts`, which `prompt`
+        puts BEFORE its text) and the trusted framing that goes with them,
+        appended to `extra_blocks`. Returns the activity trail's items."""
+        shots = screenshot_parts(self.shots)
+        self.image_parts = shots.parts
+        if shots.block:
+            # The framing is text; the images themselves are attached to the
+            # prompt, not written into it.
+            extra_blocks.append(shots.block)
+        return shots.items
 
     def _confront_line(self) -> str | None:
         """The confrontation line this turn may carry (PKG-10), or None. Not on
@@ -1162,7 +1202,9 @@ class _LoopTurn:
         user_row_id, reply_row_id = _turn_row_ids(self.kind, self.session_id, self.observer_body)
         if self.persist_user_row:
             save_message(self.session_id, "user", self.message, message_id=user_row_id,
-                         document_ids=[d.id for d in self.attached] or None)
+                         document_ids=[d.id for d in self.attached] or None,
+                         image_ids=[s.id for s in self.shots] or None)
+            mark_used([s.id for s in self.shots])
         trail = self.activity.rows()  # what the tutor did, kept with its reply
         save_message(self.session_id, "assistant", reply, merged or None, message_id=reply_row_id,
                      activity=trail or None)

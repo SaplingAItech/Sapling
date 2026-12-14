@@ -191,6 +191,14 @@ ISSUE_SCREENSHOT_UPLOAD = abuse_limit(
     "issue-screenshot", limit=30, window_sec=_HOUR,
     detail="You've uploaded a lot of screenshots this hour.",
 )
+#: Screenshots attached to tutor messages (at most 4 per message in the UI).
+#: Each one costs a vision model call to write its record, so this is tighter
+#: than the issue-report budget: 60 an hour is 15 messages carrying the
+#: maximum, far past anyone asking a tutor about their work.
+TUTOR_SCREENSHOT_UPLOAD = abuse_limit(
+    "tutor-screenshot", limit=60, window_sec=_HOUR,
+    detail="You've attached a lot of screenshots this hour.",
+)
 
 # ── Username availability (routes/profile.py; session-authenticated) ────────
 

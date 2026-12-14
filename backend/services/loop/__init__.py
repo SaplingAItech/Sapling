@@ -174,6 +174,7 @@ _PUBLIC = {
     "probe_exam_done": "probe",
     "probe_next": "probe",
     "rating": "reports",
+    "read_screenshot": "images",
     "report_item": "reports",
     "review_answer": "reviews",
     "review_next": "reviews",
@@ -183,6 +184,7 @@ _PUBLIC = {
     "start_session": "teach",
     "start_session_stream": "teach",
     "status": "sessions",
+    "upload_screenshot": "images",
     "step_attempt": "attempts",
 }
 

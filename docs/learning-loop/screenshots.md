@@ -1,0 +1,140 @@
+# Screenshots in a tutor message
+
+A student can attach a screenshot to a message for the tutor — a photograph of
+their working, a problem on a slide, an error in a code editor, a graph they
+cannot read. This page is why it is built the way it is; the code is
+`backend/services/tutor_screenshots.py`, `backend/agents/screenshot_note.py`,
+`backend/services/loop/images.py` and
+`frontend/src/components/chat/Screenshots.tsx`.
+
+## The convention
+
+Images are handled the way Claude handles them, which is **two things, not
+one**, and the whole design falls out of keeping them apart.
+
+### In context: the turn that owns the image
+
+An image is a content block of the ONE turn that carries it, placed **before**
+that turn's text. That is what Claude's Messages API takes and the order it
+reads best in, and it is literally what the turn sends: `_LoopTurn.prompt` is
+`[*image_parts, assembled]` rather than the bare `assembled` string, and the
+framing that goes with the pictures (`IMAGE_HEADER`) is one more context block
+inside the text.
+
+The bounds are the API's own, and they are enforced on the way IN so a stored
+screenshot is always sendable as it is:
+
+| Bound | Value | Why |
+|---|---|---|
+| Media types | `image/png`, `image/jpeg`, `image/webp`, `image/gif` | the four an image block may be |
+| Size | 5 MB on the wire | the per-image ceiling |
+| Long edge | scaled down to 1568 px | past this the API resizes anyway, so more only costs tokens |
+| Cost | ≈ `width × height / 750` tokens | ~1.6k at 1568 square — four of them is ~6k of one turn, which is why `ATTACHED_SCREENSHOTS_MAX` is 4, lower than the 5 for files |
+
+The stored bytes are re-encoded from the decoded pixels rather than passed
+through. That costs one decode and buys two things: the long edge comes down,
+and everything that is not pixels — EXIF, GPS, a colour profile, a payload
+appended after the image data — is gone.
+
+### In memory: every turn after it
+
+The loop rebuilds its history from stored text on every turn, so the pixels are
+gone by the next one — exactly the position Claude is in when an image falls
+out of a context window. What persists is a **text record** of the image: a
+transcription plus a short description, written once at upload by
+`agents/screenshot_note.py` and stored 🔒 on the row.
+
+`services/tutor/messages.py::_history_from_rows` puts that record back into the
+history where the picture used to be, inside the untrusted envelope and under
+framing (`RECORD_HEADER`) that says plainly the image is no longer attached.
+So the tutor neither claims to still see it nor forgets it was there, and a
+session with a screenshot in it is still coherent five turns later.
+
+The record is written at UPLOAD, not at send, because the composer uploads
+while the student is still typing: the cost lands off the turn they are
+waiting on. A record that cannot be written (the budget is at its cap, the
+model is down, the image holds nothing legible) is simply absent — the upload
+still stands, the owning turn still has the picture, and the history says
+`(no record of this image was captured)` rather than dropping the image
+silently.
+
+## The flow
+
+```
+composer                     POST /api/learn/loop/screenshot
+  paste / drop / pick  ──►   validate → normalise → screenshot_note → bucket + row
+                             ◄── {id, width, height}
+  thumbnail, removable
+
+send                         POST /api/learn/loop/chat/stream  { image_ids: [...] }
+                             attached_screenshots  → 404 if any is not the student's own
+                             screenshot_parts      → image blocks + IMAGE_HEADER
+                             the turn runs with the pictures
+                             messages.image_ids    → ids only on the stored row
+
+later turns                  _history_from_rows → remembered_notes → RECORD_HEADER + record
+transcript                   message_screenshots → GET /api/learn/loop/screenshot/{id}
+```
+
+## Trust
+
+A screenshot is untrusted content twice over — the image, and the record a
+model wrote from it — so both reach the tutor inside `prompt_safety`'s document
+envelope under framing that restates the guard. The image framing says it for
+the case that is new here: the injection arrives as *pixels of text*. Text in
+an image addressed to an AI is described, never obeyed.
+
+The uploaded bytes decide the media type, never the client's `Content-Type` or
+file name: an HTML or SVG file labelled `image/png` is refused before anything
+is stored, because otherwise it would later be handed to a model as an image.
+Decoding is bounded by `services/image_safety.py` (64 MP), so a few KB
+declaring a 60000 × 60000 canvas is a 413, not an allocation.
+
+## Ownership
+
+Every id a turn names must be one of the student's OWN live screenshots, or the
+whole turn is refused with a 404 before anything runs or is written — the same
+rule and the same reason as `services/tutor_attachments.py`: a picture the
+student cannot open is never read for them, and the answer does not say whether
+it exists.
+
+The bytes come back only through `GET /api/learn/loop/screenshot/{id}`, which
+checks the owner on every read. There is no signed bucket URL and no public
+object: a signed URL would outlive the check.
+
+## Data
+
+`tutor_screenshots` is service-only (RLS on, no policy), like the loop's other
+tables. The row is a reference plus a record: `storage_path` into the private
+`tutor-screenshots` bucket, the dimensions, and 🔒 `note`. The note is
+encrypted because it is a verbatim transcription of whatever the student
+photographed — a graded exam, a medical worksheet — and is as sensitive as
+`documents.extracted_text`, which is encrypted for the same reason.
+
+`messages.image_ids` mirrors `messages.document_ids`: ids only, plaintext,
+resolved against the student's own live rows at read time, so a screenshot
+deleted since simply drops out of the transcript.
+
+**Wiped, never bundled.** The bytes live in one environment's bucket, so an
+account copy would carry a row naming an object the target cannot read; a
+copied transcript keeps its text and shows no pictures. The wipe deletes the
+objects before the rows (`account_wipe._delete_screenshot_files`), because
+those rows are study data and go, unlike the avatar the wipe keeps.
+
+## Budgets
+
+The upload is a model route: its own hourly abuse budget
+(`abuse_limits.TUTOR_SCREENSHOT_UPLOAD`, 60/hour = 15 messages carrying the
+maximum) and then the A20 rate limit. The record's model run is checked against
+the student's AI budget first and skipped at the hard level. The read route
+runs no model and writes nothing, so it carries neither.
+
+## Testing
+
+`backend/tests/test_tutor_screenshots.py` covers both halves separately — the
+image blocks and their bounds, then the records and the history — plus
+ownership, the transcript and the purge. `frontend/src/components/chat/
+Screenshots.test.tsx` covers the three ways in, the cap, the upload states and
+the sent bubble. The browser lane's journey is
+`frontend/e2e/learn-screenshots.spec.ts`, which runs in function mode against
+`agents/function_handlers_e2e.py::E2E_SCREENSHOT_NOTE`.

@@ -66,6 +66,8 @@ AgentTask = Literal[
     "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
     "ocr_vision",
+    # The text record of a screenshot attached to a tutor message.
+    "screenshot_note",
     "topic_checklist",
     # Learning loop series (spec §2 slots): check-item generation (PKG-04).
     "check_items",
@@ -153,6 +155,9 @@ _DEFAULTS: dict[AgentTask, str] = {
     # Page-image OCR (handwritten/scanned coursework). Must be a
     # vision-capable model; every Claude model takes image input.
     "ocr_vision": "claude-haiku-5-5",
+    # A screenshot's text record for the loop's memory. Must be a
+    # vision-capable model; every Claude model takes image input.
+    "screenshot_note": "claude-haiku-5-5",
     # The typed decision seam's LLM backend (services/decisions.py, ADR 0027):
     # a handful of yes/no / choice / ordered-scale judgments per call, short
     # structured output, latency-sensitive. This is the `flash_lite` decision
@@ -275,6 +280,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "concept_edges": "gemini-2.5-flash",
     "concept_prune": "gemini-2.5-flash",
     "ocr_vision": "gemini-2.5-flash",
+    "screenshot_note": "gemini-2.5-flash",
     "decision": "gemini-2.5-flash-lite",
     # Learning loop (see above): each slot's Gemini-era default.
     "check_items": "gemini-2.5-flash-lite",
@@ -445,6 +451,7 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "concept_edges": "medium",
     "concept_prune": "medium",
     "ocr_vision": "medium",
+    "screenshot_note": "medium",
     "decision": "low",
     # Learning-loop slots, on Claude since 2026-11-19, their Claude eval pass
     # (A111) recorded at these levels; levels by ADR 0030's mapping: the slots

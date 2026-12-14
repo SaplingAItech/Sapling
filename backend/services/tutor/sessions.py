@@ -29,6 +29,7 @@ from services.tutor.messages import message_activity
 from services.tutor.summary_line import summary_line
 from services.tutor_artifacts import akinds_by_session
 from services.tutor_attachments import message_attachments
+from services.tutor_screenshots import message_screenshots
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -555,21 +556,26 @@ async def resume_session(session_id: str, request: Request):
     session["course_id"] = await run_in_threadpool(offering_course_id, session.get("offering_id"))
 
     msgs = await table("messages").aselect(
-        "id,role,content,created_at,activity_json,document_ids",
+        "id,role,content,created_at,activity_json,document_ids,image_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.asc",
     )
     attached = await run_in_threadpool(message_attachments, user_id, msgs)
+    shots = await run_in_threadpool(message_screenshots, user_id, msgs)
     return {
         "session": session,
         "messages": [
             {
-                **{k: v for k, v in m.items() if k not in ("activity_json", "document_ids")},
+                **{k: v for k, v in m.items()
+                   if k not in ("activity_json", "document_ids", "image_ids")},
                 "content": decrypt_if_present(m["content"], bind=bind("messages", "content", session_id)),
                 # the tutor's activity trail of a reply (present only when it kept one)
                 **message_activity(m),
                 # the Library files a student's message carried (present only then)
                 **({"attachments": attached[m["id"]]} if m["id"] in attached else {}),
+                # the screenshots it carried; the client draws each from
+                # GET /api/learn/loop/screenshot/{id} (present only then)
+                **({"screenshots": shots[m["id"]]} if m["id"] in shots else {}),
             } for m in msgs
         ],
     }

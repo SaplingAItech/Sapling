@@ -164,6 +164,9 @@ MODEL_ROUTES = [
     # (tests/test_learning_teach_prompts_routes.py)
     "/prequestion/answer",
     "/prequestion/answer/stream",
+    # The composer's screenshot upload runs the vision model that writes the
+    # image's record (services/tutor_screenshots.py).
+    "/screenshot",
 ]
 #: No rate-limit DEPENDENCY. /probe/answer runs the grader but checks the rate
 #: limit inline, after the gate (PKG-08 fix round; PKG-12's pattern), pinned in
@@ -177,6 +180,8 @@ NO_MODEL_ROUTES = [
     "/chat/check",
     # ...and the concepts it can check, read after the chat opens (no model)
     "/checkable",
+    # A screenshot's own bytes, back to the student who owns it: a read.
+    "/screenshot/{image_id}",
     "/probe/next",
     "/probe/answer",
     # Tutor plans: the practice exam, taken as a quiz in the chat, ends here
@@ -1632,6 +1637,9 @@ def test_loop_continuation_is_tool_less_budget_checked_and_capped():
         run_requests=0,
         agent=agent,
         assembled="PREFIX\n\nhi",
+        # The continuation re-runs the turn's own prompt, which carries the
+        # student's screenshots when they attached any (`_LoopTurn.prompt`).
+        prompt="PREFIX\n\nhi",
         render=render_turn,  # the turn's served render (fix round 2: the H2 hint question)
         run_kwargs={
             "deps": SimpleNamespace(user_id="u1"),

@@ -12,6 +12,10 @@ export const CHAT_MESSAGE_MAX = 8000;
 export const SESSION_NAME_MAX = 120;
 /** The Library files one tutor message carries (`ATTACHED_DOCUMENTS_MAX`). */
 export const ATTACHED_FILES_MAX = 5;
+/** The screenshots one tutor message carries (`ATTACHED_SCREENSHOTS_MAX`).
+ *  Lower than the file cap: each image costs the turn about `w * h / 750`
+ *  tokens (chat/Screenshots.tsx). */
+export const ATTACHED_SCREENSHOTS_MAX = 4;
 /** One study-room message (`ROOM_MESSAGE_MAX`). */
 export const ROOM_MESSAGE_MAX = 4000;
 /** A note's title and body (`NOTE_TITLE_MAX` / `NOTE_BODY_MAX`). */

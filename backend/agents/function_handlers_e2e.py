@@ -2141,3 +2141,32 @@ def _artifact_request_handler(messages, info) -> ModelResponse:
 
 
 register_function_handler("artifact_request", _artifact_request_handler)
+
+
+# ── Screenshot record ───────────────────────────────────────────────────────
+#
+# `POST /api/learn/loop/screenshot` runs screenshot_note_agent (tool-less, a
+# plain `str` output — see agents/screenshot_note.py) on the uploaded image, to
+# write the text record later turns of the session read in place of the picture
+# (services/tutor_screenshots.py). Request-path — the composer is waiting on
+# the answer — so it needs a handler here; without one the dispatch raises
+# UnregisteredHandlerError, which `_write_note`'s degrade would mask as "no
+# record", hiding the memory half of the feature from the browser lane.
+#
+# The constant continues the upload fixture's gradient-descent theme so a
+# screenshot sent in a seeded session reads coherently. Asserted by
+# tests/test_e2e_function_handlers.py and frontend/e2e/learn-screenshots.spec.ts;
+# keep the three in sync.
+E2E_SCREENSHOT_NOTE = (
+    "[e2e-function-model] Deterministic screenshot record: a worked gradient "
+    "descent problem. The page reads \"Compute the update for w after one step "
+    "with learning rate 0.1\", and the student has written the update rule "
+    "under it, with the final line circled."
+)
+
+
+def _screenshot_note_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=E2E_SCREENSHOT_NOTE)])
+
+
+register_function_handler("screenshot_note", _screenshot_note_handler)

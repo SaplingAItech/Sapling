@@ -243,6 +243,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
+    ("services/tutor_screenshots.py", "_insert", "runs_as_service"):
+        "every tutor_screenshots column is server-decided (the bucket path, the dimensions, the "
+        "model-written record); tutor_screenshots is service-only, and the row is the caller's own",
+    ("services/tutor_screenshots.py", "mark_used", "service_scope"):
+        "stamps used_at on the caller's own screenshots, which the turn just read as theirs; "
+        "tutor_screenshots is service-only",
     ("services/plans/store.py", "set_session_started", "service_scope"):
         "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
     ("services/plans/store.py", "release_session_start", "service_scope"):

@@ -98,8 +98,10 @@ from services.learning_schema_check import acheck_learning_schema
 from services.storage_service import (
     ALLOWED_CONTENT_TYPES,
     ICON_CONTENT_TYPES,
+    TUTOR_SCREENSHOT_BUCKET,
     ensure_bucket_exists,
 )
+from services import tutor_screenshots
 from services.durable import init_dbos, shutdown_dbos
 from services.check_item_service import shutdown_draft_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
@@ -235,6 +237,20 @@ async def _start(stack: AsyncExitStack) -> None:
         # storage_service.validate_icon passes and the PUT then 400s — the
         # admin sees "502 Icon upload failed (Supabase 400)". Union both.
         allowed_mime_types=sorted(ALLOWED_CONTENT_TYPES | ICON_CONTENT_TYPES),
+    )
+    # The screenshots students attach to tutor messages
+    # (services/tutor_screenshots.py). PRIVATE: these are a student's own
+    # coursework, read back only through the backend, which checks the row's
+    # owner first — there is no <img src> straight at the bucket. Bootstrapped
+    # here like the avatar bucket so a new environment needs no manual step.
+    await ensure_bucket_exists(
+        TUTOR_SCREENSHOT_BUCKET,
+        public=False,
+        file_size_limit=tutor_screenshots.MAX_UPLOAD_BYTES,
+        # Everything is re-encoded to PNG on the way in, but the list is the
+        # four an image block may be, so a later format change needs no
+        # migration of the bucket's settings.
+        allowed_mime_types=sorted(tutor_screenshots.MEDIA_TYPES),
     )
     # #116/#118: start the fire-and-forget observability drain thread so LLM
     # usage + event rows flush off the request path. Stopped (and the queue

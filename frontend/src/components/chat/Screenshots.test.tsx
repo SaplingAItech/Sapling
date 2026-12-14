@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+/**
+ * Screenshots in the composer (components/chat/Screenshots.tsx): pasted,
+ * dropped or picked, uploaded at once so the id is ready before the message,
+ * removable, capped, and shown again under the student's bubble — from the
+ * owner-checked route, never a bucket URL.
+ */
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ChatPanel, type ChatMsg } from "./ChatPanel";
+import { ATTACHED_SCREENSHOTS_MAX } from "@/lib/inputLimits";
+import { imageFilesOf } from "./Screenshots";
+
+const uploadScreenshot = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/loop", () => ({ uploadScreenshot }));
+vi.mock("./MarkdownChat", () => ({ MarkdownChat: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+
+afterEach(cleanup);
+
+beforeEach(() => {
+  uploadScreenshot.mockReset();
+  let n = 0;
+  uploadScreenshot.mockImplementation(async () => ({ id: `shot${++n}`, width: 800, height: 600 }));
+  // jsdom has no object URLs
+  URL.createObjectURL = vi.fn(() => "blob:preview");
+  URL.revokeObjectURL = vi.fn();
+});
+
+const png = (name = "Screenshot.png") => new File([new Uint8Array([0x89, 0x50])], name, { type: "image/png" });
+
+function panel(over: Partial<React.ComponentProps<typeof ChatPanel>> = {}) {
+  const onSend = vi.fn();
+  render(<ChatPanel messages={[]} onSend={onSend} screenshotUser="u1" {...over} />);
+  return { onSend, field: screen.getByTestId("tutor-input") as HTMLTextAreaElement };
+}
+
+/** A paste of `files`, as the browser delivers one. */
+const paste = (field: HTMLElement, files: File[]) =>
+  fireEvent.paste(field, { clipboardData: { files, items: [], getData: () => "" } });
+
+// ── the three ways in ───────────────────────────────────────────────────────
+
+describe("attaching a screenshot", () => {
+  it("uploads a pasted image at once and shows its thumbnail", async () => {
+    const { field } = panel();
+    paste(field, [png()]);
+    await waitFor(() => expect(uploadScreenshot).toHaveBeenCalledWith("u1", expect.any(File)));
+    const tray = screen.getByTestId("tutor-screenshots");
+    await waitFor(() => expect(within(tray).getByTestId("tutor-screenshot-shot1")).toBeTruthy());
+    expect(within(tray).getByAltText("Screenshot 1").getAttribute("src")).toBe("blob:preview");
+  });
+
+  it("takes a dropped image too", async () => {
+    panel();
+    fireEvent.drop(screen.getByTestId("tutor-composer"), { dataTransfer: { files: [png()] } });
+    await waitFor(() => expect(uploadScreenshot).toHaveBeenCalledTimes(1));
+  });
+
+  it("takes one picked with the camera button", async () => {
+    panel();
+    fireEvent.change(screen.getByTestId("tutor-screenshot-input"), { target: { files: [png()] } });
+    await waitFor(() => expect(uploadScreenshot).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves a pasted or dropped NON-image alone", () => {
+    const { field } = panel();
+    const pdf = new File(["x"], "notes.pdf", { type: "application/pdf" });
+    paste(field, [pdf]);
+    fireEvent.drop(screen.getByTestId("tutor-composer"), { dataTransfer: { files: [pdf] } });
+    expect(uploadScreenshot).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
+  });
+
+  it("offers nothing at all without a student to attach for", () => {
+    panel({ screenshotUser: undefined });
+    expect(screen.queryByTestId("tutor-screenshot-button")).toBeNull();
+  });
+
+  it("offers nothing on an open written check: that box is answered, not chatted at", () => {
+    panel({ answer: { label: "Your answer", hint: null, skip: null } as never });
+    expect(screen.queryByTestId("tutor-screenshot-button")).toBeNull();
+  });
+});
+
+describe("imageFilesOf", () => {
+  it("keeps the images, in order, and tolerates no transfer at all", () => {
+    const a = png("a.png");
+    const b = new File(["x"], "b.txt", { type: "text/plain" });
+    expect(imageFilesOf({ files: [a, b] } as unknown as DataTransfer)).toEqual([a]);
+    expect(imageFilesOf(null)).toEqual([]);
+  });
+});
+
+// ── sending ─────────────────────────────────────────────────────────────────
+
+describe("sending", () => {
+  it("sends the ids with the message, then clears the tray", async () => {
+    const { onSend, field } = panel();
+    paste(field, [png()]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    fireEvent.change(field, { target: { value: "what did I get wrong?" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
+    expect(onSend).toHaveBeenCalledWith("what did I get wrong?", [], ["shot1"]);
+    expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
+  });
+
+  it("waits for an upload rather than sending a message without its picture", async () => {
+    let finish: (v: { id: string; width: number; height: number }) => void = () => {};
+    uploadScreenshot.mockImplementationOnce(() => new Promise((res) => { finish = res; }));
+    const { onSend, field } = panel();
+    paste(field, [png()]);
+    fireEvent.change(field, { target: { value: "look" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
+    expect(onSend).not.toHaveBeenCalled();
+    finish({ id: "shot9", width: 10, height: 10 });
+    await screen.findByTestId("tutor-screenshot-shot9");
+    fireEvent.click(screen.getByTestId("tutor-send"));
+    expect(onSend).toHaveBeenCalledWith("look", [], ["shot9"]);
+  });
+
+  it("says so on a thumbnail whose upload failed, and sends without it", async () => {
+    uploadScreenshot.mockRejectedValueOnce(new Error("415"));
+    const { onSend, field } = panel();
+    paste(field, [png()]);
+    await screen.findByText("Couldn't attach");
+    fireEvent.change(field, { target: { value: "anyway" } });
+    fireEvent.click(screen.getByTestId("tutor-send"));
+    expect(onSend).toHaveBeenCalledWith("anyway", [], []);
+  });
+
+  it("refuses an oversize file before it is uploaded", async () => {
+    const { field } = panel();
+    const huge = new File([new Uint8Array(1)], "big.png", { type: "image/png" });
+    Object.defineProperty(huge, "size", { value: 6 * 1024 * 1024 });
+    paste(field, [huge]);
+    await screen.findByText("Too large (max 5 MB)");
+    expect(uploadScreenshot).not.toHaveBeenCalled();
+  });
+});
+
+// ── the cap and removal ─────────────────────────────────────────────────────
+
+describe("the cap", () => {
+  it("takes at most ATTACHED_SCREENSHOTS_MAX and then disables the camera", async () => {
+    const { field } = panel();
+    paste(field, Array.from({ length: ATTACHED_SCREENSHOTS_MAX + 2 }, (_, i) => png(`s${i}.png`)));
+    await waitFor(() => expect(uploadScreenshot).toHaveBeenCalledTimes(ATTACHED_SCREENSHOTS_MAX));
+    const tray = await screen.findByTestId("tutor-screenshots");
+    expect(within(tray).getAllByRole("listitem")).toHaveLength(ATTACHED_SCREENSHOTS_MAX);
+    expect((screen.getByTestId("tutor-screenshot-button") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("removes one and frees its preview", async () => {
+    const { field } = panel();
+    paste(field, [png()]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    fireEvent.click(screen.getByLabelText("Remove screenshot 1"));
+    expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+  });
+});
+
+// ── the sent message ────────────────────────────────────────────────────────
+
+describe("under the student's bubble", () => {
+  const sent: ChatMsg[] = [
+    { id: "m1", role: "user", content: "what did I get wrong?", screenshots: [{ id: "shot1", width: 800, height: 600 }] },
+    { id: "m2", role: "assistant", content: "Here it is." },
+  ];
+
+  it("draws each from the owner-checked route, never a bucket URL", () => {
+    panel({ messages: sent });
+    const under = screen.getByTestId("tutor-sent-screenshots");
+    const img = within(under).getByAltText("Screenshot 1");
+    expect(img.getAttribute("src")).toBe("/api/learn/loop/screenshot/shot1?user_id=u1");
+    expect(under.previousElementSibling?.getAttribute("data-role") ?? under.parentElement?.textContent).toBeTruthy();
+  });
+
+  it("shows nothing under a message that carried none", () => {
+    panel({ messages: [sent[1]] });
+    expect(screen.queryByTestId("tutor-sent-screenshots")).toBeNull();
+  });
+});
