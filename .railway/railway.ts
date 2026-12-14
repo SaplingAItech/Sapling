@@ -150,10 +150,6 @@ const FLAG_KILL_SWITCHES = [
   "llm_fallback",
   "jobs_queue",
   "db_user_scope",
-  // Kept only while realtime_rls stays registered for old frontend bundles
-  // (backend/services/feature_flags.py); never set it to off. Deleted with
-  // the flag in the follow-up.
-  "realtime_rls",
   "llm_budget",
   "llm_outage_drill",
   "async_db_client",
@@ -194,9 +190,6 @@ const FLAG_KILL_SWITCHES = [
   // services/check_item_service.py: the stricter check-item key rule (Trov
   // #174). The worker's check_items.document job drafts items, so it reads it.
   "check_item_corroborated_keys",
-  // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
-  // graph context on an acknowledgement turn (#639). No job reads it today;
-  // shared so the switch reads the same everywhere.
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

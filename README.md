@@ -307,9 +307,7 @@ Sapling/
 ├── supabase/               Local Supabase stack config
 ├── docs/                   Architecture, ADRs, API reference, runbooks
 │   ├── assets/             Images used by this README
-│   ├── audits/             Point-in-time frontend and backend audits
 │   └── design/             Design docs for cross-cutting changes
-├── specs/                  Feature specs referenced by code and CI
 ├── scripts/                Local stack, E2E, and screenshot scripts
 ├── loadtest/               Locust load tests
 ├── .github/                CI workflows, PR and issue templates
@@ -342,7 +340,7 @@ Conventions that keep the codebase consistent:
 - [`docs/local-supabase.md`](docs/local-supabase.md): local database setup
 - [`docs/e2e-exploration.md`](docs/e2e-exploration.md): the Playwright E2E lane and its oracles
 - [`docs/program.md`](docs/program.md): state of the cleanup-and-hardening program
-- [`docs/design/`](docs/design/) and [`docs/audits/`](docs/audits/): design docs and point-in-time audits
+- [`docs/design/`](docs/design/): design docs
 - [`docs/staging/`](docs/staging/), [`docs/deploy/`](docs/deploy/), [`docs/releases/`](docs/releases/): environments, deploys, and release plans
 - [`docs/security/`](docs/security/) and [SECURITY.md](SECURITY.md): security controls and how to report a vulnerability
 - [`docs/README.md`](docs/README.md): index of everything else in `docs/`

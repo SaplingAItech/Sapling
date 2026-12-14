@@ -6,7 +6,7 @@ Quiz generation: the agent run (`_quiz_via_agent`), its error contract
 handler body.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import asyncio
 import logging
