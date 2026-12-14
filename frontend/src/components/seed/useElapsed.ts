@@ -28,3 +28,16 @@ export function useElapsed(startedAt: string | number | null | undefined, active
   const start = given ?? clock.start;
   return start === null || clock.now === 0 ? 0 : Math.max(0, clock.now - start);
 }
+
+/** The clock, ticking once a second while `active` (0 until the first tick). */
+export function useNow(active: boolean): number {
+  const [now, setNow] = React.useState(0);
+  React.useEffect(() => {
+    if (!active) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
