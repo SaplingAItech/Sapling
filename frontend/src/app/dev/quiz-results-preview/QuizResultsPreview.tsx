@@ -170,10 +170,19 @@ const ITEMS: QuizV2Item[] = [
   ),
 ];
 
+// Five concepts and two exits: a middling real quiz, not a small one. The
+// screen has to fit THIS on a laptop, so the preview is built from it.
 const MASTERY = [
   { concept_id: "c_meiosis", name: "Meiosis", before: 0.41, after: 0.58 },
   { concept_id: "c_crossing", name: "Crossing over", before: 0.52, after: 0.52 },
   { concept_id: "c_gametes", name: "Gametes", before: 0.68, after: 0.74 },
+  { concept_id: "c_phases", name: "Phases of meiosis I", before: 0.3, after: 0.46 },
+  { concept_id: "c_indep", name: "Independent assortment", before: 0.61, after: 0.69 },
+];
+
+const HANDOFFS = [
+  { key: "study" as const, label: "Review these in Study", href: "/study", testId: "quiz-v2-handoff-study" },
+  { key: "tutor" as const, label: "Ask the Tutor about anaphase", href: "/learn", testId: "quiz-v2-handoff-tutor" },
 ];
 
 const TYPE_NAMES: Record<string, string> = {
@@ -188,6 +197,7 @@ export default function QuizResultsPreview() {
       <QuizV2Summary
         items={ITEMS}
         mastery={MASTERY}
+        handoffs={HANDOFFS}
         onRunAgain={() => undefined}
         typeName={(type) => TYPE_NAMES[type]}
       />

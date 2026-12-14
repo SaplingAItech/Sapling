@@ -3,11 +3,19 @@
 /**
  * The end of a quiz (Phase 3 step 14; spec §9.5).
  *
- * A plain stack, laid out like the Flashcards "Deck complete" screen: the
- * result, the two counts the result does not carry, the mastery rows, the
- * next step the server suggests, and the two actions. It brings no page
+ * The result, the two counts the result does not carry, the mastery rows,
+ * the next step the server suggests, and the one action. It brings no page
  * padding, width or title of its own: the session frame supplies the
  * column and the TopBar names the quiz.
+ *
+ * **It is two columns on a desktop, and it fits.** As one tall stack it ran
+ * past the fold on an ordinary laptop as soon as a quiz touched four or
+ * five concepts — and a student scrolling to find out how they did is
+ * reading the screen twice. The column is 1120px wide and the stack used a
+ * third of it, so the room was already there: what HAPPENED (the result and
+ * the two counts) on the left, what it MOVED (the meters and the next step)
+ * on the right, the action under both. A narrow window keeps the single
+ * stack, in the same order.
  *
  * **Each fact is said once.** The result is one sentence over the squares
  * ("9 correct · 1 partly · 2 missed"), counted from the same main-round
@@ -56,8 +64,12 @@ export interface QuizV2SummaryProps {
   typeName?: (type: string) => string | undefined;
 }
 
-/** A section of the stack: a hairline, its name, then its content. */
-const SECTION = "flex flex-col gap-2 border-t border-t-border pt-4";
+/** A section of the stack: a hairline, its name, then its content.
+ *
+ *  The hairline closes the section above it, which in two columns would be
+ *  a rule hanging over the top of the right-hand one — so it is drawn only
+ *  where the sections really do stack, below the fold-in breakpoint. */
+const SECTION = "flex flex-col gap-2 border-t border-t-border pt-4 lg:border-t-0 lg:pt-0";
 
 export function QuizV2Summary({
   items,
@@ -105,6 +117,11 @@ export function QuizV2Summary({
       animate={m.fadeUp.animate}
       transition={m.fadeUp.transition}
     >
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+      {/* `contents` until the fold-in: on one column the five pieces are
+          the grid's own items, so the action can be ordered last among
+          them. Side by side they are two stacks. */}
+      <div className="contents lg:col-start-1 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
       <section
         aria-labelledby={titleId}
         className="flex flex-col gap-3"
@@ -140,10 +157,21 @@ export function QuizV2Summary({
         </div>
       </div>
 
+      {/* What the quiz MOVED, beside what happened in it. */}
+      </div>
+      <div className="contents lg:col-start-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
       {mastery.length > 0 && (
         <section aria-label="Mastery" className={SECTION}>
           <h3 className="label-micro m-0">Mastery</h3>
-          <div className="flex flex-col" data-testid="quiz-v2-summary-mastery">
+          <div
+            // Tied to the WINDOW, not to a row count: the screen has to
+            // fit a 768px laptop and a 1440px monitor, and a fixed cap
+            // either scrolls on the first or wastes the second. Past what
+            // fits, the ROWS scroll and the page does not — the result
+            // above them is what the student came for.
+            className="flex max-h-[40vh] flex-col overflow-y-auto"
+            data-testid="quiz-v2-summary-mastery"
+          >
             {mastery.map((change) => (
               <MasteryRow
                 key={change.concept_id}
@@ -175,7 +203,12 @@ export function QuizV2Summary({
 
       {/* "Run it again" is the one primary: a student who finished a quiz
           and is still here usually wants another. The way out is the frame's
-          exit, in the bar above, so it is not said again here. */}
+          exit, in the bar above, so it is not said again here.
+
+          It sits under the two counts, at the foot of the left-hand stack,
+          where the eye already is once the result has been read — and last
+          of all on a phone, after the meters, which is the order the screen
+          has always had. */}
       {onRunAgain && (
         <div className="flex flex-wrap items-center gap-2">
           <Raised
@@ -188,6 +221,8 @@ export function QuizV2Summary({
           </Raised>
         </div>
       )}
+      </div>
+      </div>
     </motion.div>
   );
 }
