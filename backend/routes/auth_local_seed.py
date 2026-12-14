@@ -73,7 +73,7 @@ async def local_seed_status(request: Request):
 async def local_seed_reseed(request: Request):
     """Fill the caller's own account again. LOCAL ONLY.
 
-    Body `{"source": "local_demo" | <major key>}`: `local_demo` wipes the
+    Body: a `source` of `local_demo` or a major key. `local_demo` wipes the
     account's study data and writes the local demo (rich copy + study layer);
     a major runs the admin seed's pack. Answers 202 `{"state": "seeding",
     "source"}` at once; progress is `GET /local-seed`. 400 for an unknown
