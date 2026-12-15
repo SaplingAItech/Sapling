@@ -34,6 +34,7 @@ from services.quiz_v2.checking import (
 from services.quiz_v2.shared.identity import (
     CHOICE_KEYS,
     NOT_THE_QUESTION,
+    payload_hash,
     question_hash,
 )
 from services.quiz_v2.usefulness import MIN_USEFULNESS, Signals
@@ -233,6 +234,23 @@ def test_where_a_question_came_from_is_not_what_it_asks():
     moved = {**base, "source": {"kind": "material", "chunk_ids": ["c9"], "relevance": 0.9},
              "explanation": "Said another way."}
     assert candidate("tf").hash_of() == candidate("tf", payload=moved).hash_of()
+
+
+def test_a_renamed_gap_is_the_same_fill_question():
+    """The student sees a gap by its place in the sentence, never its id."""
+    base = ITEMS["fill"]["payload"]
+    renamed = {**base, "segments": [
+        {"blank": "gap1", "width": 12} if isinstance(s, dict) else s
+        for s in base["segments"]]}
+    assert candidate("fill").hash_of() == candidate("fill", payload=renamed).hash_of()
+
+
+def test_a_whole_float_is_the_number_it_shows():
+    """40 and 40.0 render the same; 40 and 40.5 do not."""
+    one = question_hash("p", [], content=["40"])
+    assert payload_hash({"prompt": "p", "values": [40.0]}) == payload_hash(
+        {"prompt": "p", "values": [40]}) == one
+    assert payload_hash({"prompt": "p", "values": [40.5]}) != one
 
 
 def _reword(value):

@@ -1580,18 +1580,21 @@ def _seed_owner_chunks(writer) -> None:
         })
 
 
-def _seed_owner_study(owner_id: str, *, report: bool, stage=None) -> dict[str, int]:
+def _seed_owner_study(owner_id: str, *, report: bool, stage=None, strict=False) -> dict[str, int]:
     """Add the study dataset to an account's first seed; returns the rows it
-    added per table (empty when it failed). Never raises.
+    added per table (empty when it failed). Never raises unless ``strict``.
 
     A new account must not sit on /setting-up for data it can do without, so
     a failure is one warning line and the account goes on with the rich copy
-    alone. No traceback: the E2E logscan oracle reads one as a crash.
+    alone. No traceback: the E2E logscan oracle reads one as a crash. A reseed
+    (``strict``) wiped the study rows first: its failure is raised, not Ready.
     """
     created: dict[str, int] = {}
     try:
         written = seed_local_study.apply(owner_id, report=report, on_stage=stage, created=created)
     except Exception as exc:
+        if strict:
+            raise
         reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:_MAX_REASON_CHARS]
         logger.warning(
             "[local-seed] the study dataset was not written onto %s (%s); the account keeps "
@@ -1729,7 +1732,8 @@ def run_owner_seed(
     created = dict(writer.created)
     onboarded = bool(owner.get("onboarding_completed"))
     if (not onboarded) if study is None else study:
-        for name, count in _seed_owner_study(owner["id"], report=report, stage=stage).items():
+        study_rows = _seed_owner_study(owner["id"], report=report, stage=stage, strict=study is True)
+        for name, count in study_rows.items():
             created[name] = created.get(name, 0) + count
     stage("finish")
     # OAuth creates the profile; retain its name, email, and settings. Completing

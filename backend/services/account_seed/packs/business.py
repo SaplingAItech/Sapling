@@ -241,7 +241,7 @@ SM131 = Course(
         Flashcard(concept="Market Structures", front="Which market structure has a few large firms whose decisions depend on each other?", back="Oligopoly (e.g. U.S. airlines, wireless carriers)."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam review", concepts=["Corporate Governance", "Price Elasticity of Demand", "Externalities", "Market Structures", "Corporate Social Responsibility"],
+        CardSet(name="Midterm Exam review", concepts=["Price Elasticity of Demand", "Externalities", "Market Structures", "Corporate Social Responsibility"],
                 exam="Midterm Exam", days_ago=2),
         CardSet(name="Weak spots", concepts=["Corporate Governance", "Price Elasticity of Demand"],
                 only_due=True, shuffle=False, days_ago=6),

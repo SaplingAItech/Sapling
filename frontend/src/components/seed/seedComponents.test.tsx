@@ -13,6 +13,7 @@ import { SeedSourcePicker } from "./SeedSourcePicker";
 import { SeedProgress } from "./SeedProgress";
 import { SeedResultPanel } from "./SeedResultPanel";
 import { EnvBanner, envTone } from "./EnvBanner";
+import { LocalSeedHold } from "./LocalSeedHold";
 
 afterEach(() => {
   cleanup();
@@ -97,7 +98,9 @@ describe("SeedProgress", () => {
   it("has its live region from the first render and says 'waiting' before a run", () => {
     render(<SeedProgress state="waiting" testid="p" />);
     expect(screen.getByRole("status")).toHaveTextContent("Waiting to start");
-    expect(screen.getByTestId("p")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("p-steps")).toHaveAttribute("aria-busy", "true");
+    // The live region is not inside the busy list: its announcements are not held back.
+    expect(screen.getByRole("status").closest('[aria-busy="true"]')).toBeNull();
     expect(screen.queryByTestId("p-elapsed")).toBeNull();
     expect([...screen.getByTestId("p").querySelectorAll("li")].every((li) => li.dataset.status === "todo")).toBe(true);
   });
@@ -138,7 +141,7 @@ describe("SeedProgress", () => {
 
   it("is done, not busy, once finished; and says where a failed run stopped", () => {
     const { rerender } = render(<SeedProgress state="done" stage="study" testid="p" />);
-    expect(screen.getByTestId("p")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByTestId("p-steps")).toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("status")).toHaveTextContent("All steps done");
     rerender(<SeedProgress state="failed" stage="coursework" testid="p" />);
     expect(screen.getByRole("status")).toHaveTextContent("Stopped at step 4 of 6: Writing materials and coursework");
@@ -223,5 +226,26 @@ describe("EnvBanner", () => {
     expect(screen.getByTestId("p")).toHaveTextContent(/production database/);
     expect(screen.getByTestId("s")).toHaveAttribute("data-tone", "staging");
     expect(screen.getByTestId("s")).toHaveTextContent("Actions here write to the staging database.");
+  });
+});
+
+describe("LocalSeedHold focus", () => {
+  const base = {
+    status: null, source: null, accountName: "Ada", retrying: false, retryNote: null,
+    onRetry: () => {}, onContinue: () => {}, onDashboard: () => {},
+  };
+  const failure = { error: "Boom.", detail: null, attempt: 1, retryAt: null };
+
+  it("moves focus to the retry banner when Retry now replaces the failure", () => {
+    const { rerender } = render(<LocalSeedHold {...base} phase="failed" failure={failure} />);
+    screen.getByTestId("setup-retry").focus();
+    rerender(<LocalSeedHold {...base} phase="seeding" failure={failure} />);
+    expect(document.activeElement).toBe(screen.getByTestId("setup-retrying-frame"));
+  });
+
+  it("focuses the ready result when a failed run recovers between polls", () => {
+    const { rerender } = render(<LocalSeedHold {...base} phase="failed" failure={failure} />);
+    rerender(<LocalSeedHold {...base} phase="ready" failure={failure} autoContinue={false} />);
+    expect(document.activeElement?.textContent).toBe("Added to your account");
   });
 });

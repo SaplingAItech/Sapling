@@ -612,3 +612,34 @@ def test_status_failed_carries_the_error(client, db, monkeypatch):
     body = _status(client).json()
     assert body["state"] == "failed" and body["error"] == "RuntimeError: seed exploded"
     assert body["attempt"] == 1 and 0 < body["retry_in_s"] <= watcher.BACKOFF_BASE_SECONDS
+
+
+def test_a_finished_reseed_worker_leaves_a_newer_claim_alone(monkeypatch):
+    """Its run released its own claim and another reseed claimed the account
+    before the worker's cleanup: that claim stays until its own run ends."""
+    def run_then_reclaimed(user_id, *_a, **_k):
+        with watcher._state_lock:
+            watcher._runs.pop(user_id)
+        assert watcher._claim(user_id, "cs", reseed=True)
+
+    monkeypatch.setattr(watcher, "_run", run_then_reclaimed)
+    assert watcher._claim(GOOGLE, "local_demo", reseed=True)
+    watcher._reseed_worker(GOOGLE, "local_demo")
+    assert watcher._runs[GOOGLE].source == "cs"
+
+
+def test_a_successful_run_replaces_the_failure_while_it_still_holds_the_claim(monkeypatch):
+    """A poll sees the claim or the new result, never the failure the run replaced."""
+    seen = []
+    real_release = watcher._release_locked
+
+    def release(user_id, run):
+        seen.append((user_id in watcher._failures, user_id in watcher._results))
+        real_release(user_id, run)
+
+    monkeypatch.setattr(watcher, "_release_locked", release)
+    monkeypatch.setattr(watcher, "_clear_account_cache", lambda _uid: None)
+    watcher._record_failure(GOOGLE, "local_demo", RuntimeError("no"), reseed=True, now=0.0)
+    assert watcher._claim(GOOGLE, "local_demo", reseed=True)
+    assert watcher._run(GOOGLE, "local_demo", lambda _stage: {}, reseed=True, now=0.0) is True
+    assert seen[0] == (False, True) and GOOGLE not in watcher._runs

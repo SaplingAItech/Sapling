@@ -405,7 +405,7 @@ describe("AccountToolsDialog", () => {
     confirm();
     fireEvent.click(btn("admin-account-review-confirm"));
     const progress = await screen.findByTestId("admin-account-progress");
-    expect(progress.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByTestId("admin-account-progress-steps").getAttribute("aria-busy")).toBe("true");
     expect(screen.getByTestId("admin-account-progress-status").textContent).toBe("Step 1 of 6: Checking the account");
     expect(progress.textContent).toMatch(/estimated/);
     await act(async () => { resolveSeed({ major: "cs", source: "cs", wiped: {}, created: { notes: 1 } }); });
@@ -422,6 +422,22 @@ describe("AccountToolsDialog", () => {
     fireEvent.click(btn("admin-account-review-confirm"));
     await screen.findByTestId("admin-account-running");
     rerender(<AccountToolsDialog user={null} onClose={onClose} />);
+    await act(async () => { resolveSeed({ major: "cs", wiped: { notes: 2 }, created: { notes: 8 } }); });
+    expect(toastSpies.success).toHaveBeenCalledWith(
+      "Computer Science is on Ada Lovelace's account: added 8 items, replaced 2 items.",
+    );
+  });
+
+  it("reports by toast a run that ends after the dialog unmounted (in-app navigation)", async () => {
+    let resolveSeed: (v: unknown) => void = () => {};
+    api.adminSeedAccount.mockReturnValue(new Promise((r) => { resolveSeed = r; }));
+    const { unmount } = render(<AccountToolsDialog user={ADA} onClose={onClose} />);
+    await screen.findByTestId("admin-account-env-badge");
+    await review("admin-account-seed");
+    confirm();
+    fireEvent.click(btn("admin-account-review-confirm"));
+    await screen.findByTestId("admin-account-running");
+    unmount();
     await act(async () => { resolveSeed({ major: "cs", wiped: { notes: 2 }, created: { notes: 8 } }); });
     expect(toastSpies.success).toHaveBeenCalledWith(
       "Computer Science is on Ada Lovelace's account: added 8 items, replaced 2 items.",

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import { getLocalSeedSources, getLocalSeedStatus, startLocalSeed, type LocalSeedStatus } from '@/lib/api';
 import { statusOf } from '@/lib/errorMessage';
+import { escapeSetupHold } from '@/lib/localSeed';
 import type { SeedSource } from '@/lib/types';
 import { LocalSeedHold, type HoldFailure, type HoldPhase } from '@/components/seed/LocalSeedHold';
 
@@ -160,7 +161,7 @@ export default function SettingUpPage() {
       retryNote={retryNote}
       autoContinue={autoContinue}
       onRetry={() => void retry()}
-      onContinue={() => router.push('/onboarding')}
+      onContinue={() => { escapeSetupHold(); router.push('/onboarding'); }}
       onDashboard={goDashboard}
     />
   );

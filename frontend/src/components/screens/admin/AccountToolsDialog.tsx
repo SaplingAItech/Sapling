@@ -107,6 +107,10 @@ export function AccountToolsDialog({ user, onClose }: {
   // Fresh state per opened account: no review, confirm, run, result or
   // chosen source carries over to the next row, and meta is re-read (the
   // peer can go up or down between opens).
+  // Unmounted mid-run (in-app navigation): the run's end is a toast, like a
+  // run whose account was switched, since no dialog is left to show it.
+  React.useEffect(() => () => { session.current += 1; }, []);
+
   React.useEffect(() => {
     session.current += 1;
     if (!userId) return;

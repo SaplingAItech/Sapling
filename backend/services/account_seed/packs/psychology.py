@@ -236,7 +236,7 @@ PS101 = Course(
         Flashcard(concept="Research Methods in Psychology", front="Independent vs dependent variable", back="IV is manipulated by the experimenter; DV is measured to see the effect."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam review", concepts=["Personality Theories", "Sensation and Perception", "Memory Encoding and Retrieval", "Social Influence", "Research Methods in Psychology"],
+        CardSet(name="Midterm Exam review", concepts=["Classical Conditioning", "Sensation and Perception", "Memory Encoding and Retrieval", "Operant Conditioning", "Research Methods in Psychology"],
                 exam="Midterm Exam", days_ago=2),
         CardSet(name="Weak spots", concepts=["Personality Theories", "Sensation and Perception"],
                 only_due=True, shuffle=False, days_ago=6),
@@ -248,6 +248,7 @@ PS101 = Course(
     ],
     study_guide=StudyGuide(
         goal="exam_prep", depth="standard",
+        exam_concepts=["Research Methods in Psychology", "Neurons and Neurotransmission", "Sensation and Perception", "Classical Conditioning", "Operant Conditioning", "Memory Encoding and Retrieval"],
         overview=(
             "The midterm covers chapters 1-7: research methods, biology of behavior, sensation and "
             "perception, learning and memory. Questions are mostly applied multiple choice, so practice "
@@ -612,6 +613,7 @@ PS211 = Course(
     ],
     study_guide=StudyGuide(
         goal="review", depth="deep",
+        exam_concepts=["Scales of Measurement", "Descriptive Statistics", "Normal Distribution and z-Scores", "Sampling Distributions", "Hypothesis Testing", "Type I and Type II Errors"],
         overview=(
             "The midterm covers descriptive statistics through the logic of hypothesis testing with "
             "z-scores. Every computation question also asks for an interpretation sentence, so practice "
@@ -977,6 +979,7 @@ PS231 = Course(
     ],
     study_guide=StudyGuide(
         goal="practice", depth="cram",
+        exam_concepts=["Neuron Structure", "Resting Membrane Potential", "Action Potential", "Synaptic Transmission", "Neurotransmitter Systems", "Neuroanatomy: Brain Regions"],
         overview=(
             "The midterm covers cellular neuroscience and neuroanatomy: neurons and glia, membrane and "
             "action potentials, synaptic transmission, neurotransmitters and drugs, and major brain "
@@ -1323,6 +1326,7 @@ PS241 = Course(
     ],
     study_guide=StudyGuide(
         goal="exam_prep", depth="deep",
+        exam_concepts=["Prenatal Development and Teratogens", "Infant Research Methods", "Piaget's Stages of Cognitive Development", "Vygotsky's Sociocultural Theory"],
         overview=(
             "The midterm covers prenatal development, infant perception and research methods, and the "
             "major theories of cognitive development. Expect to compare Piaget and Vygotsky and to "

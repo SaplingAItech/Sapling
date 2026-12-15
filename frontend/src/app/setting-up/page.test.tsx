@@ -99,7 +99,7 @@ describe('#715 setting-up hold screen', () => {
     render(<SettingUpPage />);
     const live = screen.getByTestId('setup-progress-status');
     await waitFor(() => expect(live.textContent).toBe('Step 3 of 6: Enrolling in courses'));
-    expect(screen.getByTestId('setup-progress').getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByTestId('setup-progress-steps').getAttribute('aria-busy')).toBe('true');
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     await waitFor(() => expect(screen.getByTestId('setup-progress-status').textContent).toBe('Step 5 of 6: Writing quizzes, flashcards, guides and tutor history'));
     // The region was on the page before its text changed.

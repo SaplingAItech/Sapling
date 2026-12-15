@@ -250,7 +250,7 @@ BI107 = Course(
                   back="Rhagoletis pomonella host races on hawthorn vs apple; also plant polyploidy."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam 1 review", concepts=["Ecosystem Energy Flow", "Hardy-Weinberg Equilibrium", "Community Interactions", "Speciation", "Genetic Drift"],
+        CardSet(name="Midterm Exam 1 review", concepts=["Phylogenetics", "Hardy-Weinberg Equilibrium", "Speciation", "Genetic Drift"],
                 exam="Midterm Exam 1", days_ago=2),
         CardSet(name="Weak spots", concepts=["Ecosystem Energy Flow", "Hardy-Weinberg Equilibrium", "Community Interactions"],
                 only_due=True, shuffle=False, days_ago=6),
@@ -261,6 +261,7 @@ BI107 = Course(
     ],
     study_guide=StudyGuide(
         goal="exam_prep", depth="standard",
+        exam_concepts=["Natural Selection", "Genetic Drift", "Hardy-Weinberg Equilibrium", "Speciation", "Phylogenetics"],
         overview=(
             "Midterm 1 covers the evolution half of the course: the mechanisms of evolution, Hardy-"
             "Weinberg calculations, speciation and phylogenetics. Expect roughly a third of points from "
@@ -625,6 +626,7 @@ BI108 = Course(
     ],
     study_guide=StudyGuide(
         goal="review", depth="deep",
+        exam_concepts=["Cellular Respiration", "Photosynthesis", "Meiosis", "Mendelian Inheritance", "Linkage and Recombination", "DNA Replication", "Transcription", "Translation"],
         overview=(
             "The midterm covers energetics through translation: respiration and photosynthesis, meiosis, "
             "Mendelian genetics and the central dogma. Linkage mapping is the heaviest calculation "
@@ -949,6 +951,7 @@ CH101 = Course(
     ],
     study_guide=StudyGuide(
         goal="practice", depth="cram",
+        exam_concepts=["Mole Concept and Molar Mass", "Stoichiometry", "Limiting Reagents", "Ideal Gas Law"],
         overview=(
             "Midterm 1 covers chapters 1-5: measurement, the mole, stoichiometry, solution reactions and "
             "gases. Most points come from multi-step calculations, so show units on every line and watch "
@@ -1290,6 +1293,7 @@ BI203 = Course(
     ],
     study_guide=StudyGuide(
         goal="exam_prep", depth="deep",
+        exam_concepts=["Membrane Structure", "Membrane Transport", "Mitochondria and Oxidative Phosphorylation", "Endomembrane System", "Vesicle Trafficking"],
         overview=(
             "The midterm covers Parts I and II: membranes, transport, bioenergetics and the endomembrane "
             "system. Expect experiment-interpretation questions in the style of the Palade paper, so know "

@@ -144,6 +144,15 @@ class StudyGuide(BaseModel):
     topics: list[StudyGuideTopic] = Field(min_length=2)
     goal: GuideGoal = "exam_prep"
     depth: GuideDepth = "standard"
+    #: The Concept.names the midterm covers, for a guide whose topics list
+    #: prose rather than concept names (the outline links the midterm to
+    #: these). Empty = the topics' entries that ARE concept names.
+    exam_concepts: list[str] = Field(default_factory=list)
+
+    def covered(self, names: set[str]) -> set[str]:
+        """The concepts the midterm covers, of ``names``."""
+        listed = self.exam_concepts or [n for t in self.topics for n in t.concepts]
+        return {n for n in listed if n in names}
 
 
 class QuizQuestion(BaseModel):
@@ -334,7 +343,16 @@ def _study_layer_problems(course: Course, names: set[str]) -> list[str]:
                  if s.exam is not None and s.exam not in titles]
     if not course.tutor_sessions:
         problems.append("a course needs a tutor session")
+    problems += [f"study guide exam concept {c}" for c in course.study_guide.exam_concepts
+                 if c not in names]
+    midterm = next((a.title for a in course.assignments if a.is_midterm), None)
+    covered = course.study_guide.covered(names)
+    problems += [f"card set {s.name!r} names {c}, which the midterm does not cover"
+                 for s in course.card_sets if s.exam == midterm and covered
+                 for c in s.concepts if c not in covered]
     if course.units:
+        if not covered:
+            problems.append("an outline needs the concepts the midterm covers")
         grouped = [c for u in course.units for c in u.concepts]
         problems += [f"unit concept {c}" for c in grouped if c not in names]
         if sorted(grouped) != sorted(names):

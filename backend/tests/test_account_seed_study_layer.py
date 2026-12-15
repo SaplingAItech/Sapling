@@ -90,6 +90,11 @@ def test_outline_is_a_valid_outline_of_the_seeded_evidence(seeded):
         concepts = [t for t in outline.topics if t.parent]
         assert all(len(t.concept_ids) == 1 for t in concepts)
         assert any(t.assessment_ids for t in concepts), key
+    # Each midterm (the study guide's exam) is linked to the concepts it covers.
+    linked = {a for row in outlines for t in TopicOutline.model_validate(decrypt_json(
+        row["content"], bind=bind("topic_checklists", "content", row))).topics
+        for a in t.assessment_ids}
+    assert {g["exam_id"] for g in rows["study_guides"]} <= linked, key
 
 
 def test_flashcards_are_per_concept_decks_with_review_state(seeded):
@@ -107,6 +112,10 @@ def test_flashcards_are_per_concept_decks_with_review_state(seeded):
             assert _when(card["last_reviewed_at"]) >= _when(card["created_at"])
     assert any(c["last_reviewed_at"] and _when(c["last_reviewed_at"]).date() == SEED_DAY
                for c in cards), key
+    # Reviewed cards are scheduled (some due now, some later); new ones are not.
+    assert all((c.get("due_at") is not None) == (c["times_reviewed"] > 0) for c in cards), key
+    due = [_when(c["due_at"]) <= NOW for c in cards if c.get("due_at")]
+    assert any(due) and not all(due), key
 
 
 def test_flashcard_sets_name_concepts_and_link_exams(seeded):
@@ -254,3 +263,19 @@ def test_outline_hash_is_the_outline_services_own(db, monkeypatch):  # noqa: F81
     assert scope["enrollment_id"] == "enr-1" and scope["offering_id"] == "off-1"
     assert scope["course"]["id"] == "course-1"
     assert scope["course"]["course_code"] == "CAS XX 101"
+
+
+def test_a_midterm_set_names_only_what_the_midterm_covers():
+    """PS 101's syllabus puts Personality Theories after the midterm."""
+    from services.account_seed.schema import Course
+
+    course = next(c for c in PACKS["psychology"].courses if c.code == "CAS PS 101")
+    data = course.model_dump()
+    midterm_set = next(s for s in data["card_sets"] if s["exam"] == "Midterm Exam")
+    midterm_set["concepts"] = [*midterm_set["concepts"], "Personality Theories"]
+    with pytest.raises(ValueError, match="the midterm does not cover"):
+        Course.model_validate(data)
+    data = course.model_dump()
+    data["study_guide"]["exam_concepts"] = ["Not A Concept"]
+    with pytest.raises(ValueError, match="study guide exam concept"):
+        Course.model_validate(data)

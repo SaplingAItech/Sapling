@@ -298,7 +298,7 @@ MA225 = Course(
                        "surface S bounded by C. Green's theorem is the flat, two-dimensional case."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam 1 review", concepts=["Stokes's Theorem", "Scalar and Vector Fields", "Cylindrical and Spherical Coordinates", "Multivariate Minimization", "The Gradient"],
+        CardSet(name="Midterm Exam 1 review", concepts=["Directional Derivatives", "Multivariate Minimization", "The Gradient"],
                 exam="Midterm Exam 1", days_ago=2),
         CardSet(name="Weak spots", concepts=["Stokes's Theorem", "Scalar and Vector Fields", "Cylindrical and Spherical Coordinates"],
                 only_due=True, shuffle=False, days_ago=6),

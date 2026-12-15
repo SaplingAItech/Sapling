@@ -7,16 +7,23 @@ import { SeedResultPanel } from "@/components/seed/SeedResultPanel";
 import { contentsSentence } from "@/components/seed/seedSummary";
 import { useUser } from "@/context/UserContext";
 import { getLocalSeedSources, getLocalSeedStatus, startLocalSeed, type LocalSeedStatus } from "@/lib/api";
+import { invalidateReads } from "@/lib/readCache";
 import { extractErrorDetail, humanizeError, statusOf } from "@/lib/errorMessage";
 import type { SeedSource } from "@/lib/types";
 
 const POLL_MS = 2000;
 const DEMO = "local_demo";
+const BUSY_MESSAGE = "Another account operation is running on this account. Try again in a moment.";
+
+/** Focus an element as it appears (a step that replaced the focused control). */
+const focusOnMount = (el: HTMLElement | null) => { el?.focus(); };
 
 type Phase =
   | { kind: "choose" }
   | { kind: "confirm" }
-  | { kind: "running"; status: LocalSeedStatus | null }
+  // `focus`: this card started the run, so its title takes the focus the
+  // confirm button had (a run found on opening Settings leaves focus be).
+  | { kind: "running"; status: LocalSeedStatus | null; focus?: boolean }
   | { kind: "done"; status: LocalSeedStatus }
   | { kind: "failed"; message: string; detail: string | null };
 
@@ -40,7 +47,16 @@ export function DeveloperReseedCard() {
   const [starting, setStarting] = React.useState(false);
   const alive = React.useRef(true);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restoreFocus = React.useRef(false);
+  const startRef = React.useRef<HTMLButtonElement>(null);
   const id = React.useId();
+
+  // Cancel and Done take their own button away: focus goes back to the start.
+  React.useEffect(() => {
+    if (phase.kind !== "choose" || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    startRef.current?.focus();
+  }, [phase]);
 
   const follow = React.useCallback(() => {
     clearTimeout(timer.current);
@@ -48,8 +64,13 @@ export function DeveloperReseedCard() {
       try {
         const s = await getLocalSeedStatus();
         if (!alive.current) return;
+        // The run followed is the one named, whatever was picked here: its
+        // label shows, and Try again retries it.
+        if (s.source) setValue(s.source);
         if (s.state === "ready") {
           setPhase({ kind: "done", status: s });
+          // The POST's own invalidation ran at 202, before the worker wrote.
+          invalidateReads("all");
           void refreshProfile();
           return;
         }
@@ -57,7 +78,7 @@ export function DeveloperReseedCard() {
           setPhase({ kind: "failed", message: s.error || "The reseed did not finish.", detail: s.error_detail ?? null });
           return;
         }
-        setPhase({ kind: "running", status: s });
+        setPhase((p) => ({ kind: "running", status: s, focus: p.kind === "running" && p.focus }));
       } catch (err) {
         if (!alive.current) return;
         if (statusOf(err) === 404 || statusOf(err) === 401) {
@@ -86,6 +107,7 @@ export function DeveloperReseedCard() {
       // A run already going (another tab, the sign-in seed): follow it.
       const s = await getLocalSeedStatus().catch(() => null);
       if (alive.current && s?.state === "seeding") {
+        if (s.source) setValue(s.source);
         setPhase({ kind: "running", status: s });
         follow();
       }
@@ -106,14 +128,22 @@ export function DeveloperReseedCard() {
     try {
       await startLocalSeed(chosen.key);
       if (!alive.current) return;
-      setPhase({ kind: "running", status: { state: "seeding", source: chosen.key, started_at: new Date().toISOString() } });
+      setPhase({ kind: "running", status: { state: "seeding", source: chosen.key, started_at: new Date().toISOString() }, focus: true });
       follow();
     } catch (err) {
       if (!alive.current) return;
       if (statusOf(err) === 409) {
-        // A run is going already: follow it instead.
-        setPhase({ kind: "running", status: null });
-        follow();
+        // A seed already going: follow it. Anything else holding the account
+        // (an admin operation) started nothing here, so the reseed stays to retry.
+        const s = await getLocalSeedStatus().catch(() => null);
+        if (!alive.current) return;
+        if (s?.state === "seeding") {
+          if (s.source) setValue(s.source);
+          setPhase({ kind: "running", status: s, focus: true });
+          follow();
+        } else {
+          setPhase({ kind: "failed", message: BUSY_MESSAGE, detail: null });
+        }
         return;
       }
       setPhase({ kind: "failed", message: humanizeError(err, "Couldn't start the reseed."), detail: extractErrorDetail(err).detail ?? null });
@@ -122,7 +152,10 @@ export function DeveloperReseedCard() {
     }
   };
 
-  const reset = () => setPhase({ kind: "choose" });
+  const reset = () => {
+    restoreFocus.current = true;
+    setPhase({ kind: "choose" });
+  };
   const label = chosen?.label ?? value;
 
   return (
@@ -145,12 +178,13 @@ export function DeveloperReseedCard() {
         onReview={() => setPhase({ kind: "confirm" })}
         onStart={() => void start()}
         onReset={reset}
+        startRef={startRef}
       />
     </section>
   );
 }
 
-function Body({ phase, sources, value, onValue, chosen, label, starting, onReview, onStart, onReset }: {
+function Body({ phase, sources, value, onValue, chosen, label, starting, onReview, onStart, onReset, startRef }: {
   phase: Phase;
   sources: SeedSource[];
   value: string;
@@ -161,11 +195,13 @@ function Body({ phase, sources, value, onValue, chosen, label, starting, onRevie
   onReview: () => void;
   onStart: () => void;
   onReset: () => void;
+  startRef: React.Ref<HTMLButtonElement>;
 }) {
   if (phase.kind === "running") {
     return (
       <SeedProgress
         testid="settings-reseed-progress"
+        titleRef={phase.focus ? focusOnMount : undefined}
         title={`Reseeding with ${label}`}
         state="running"
         stage={phase.status?.stage ?? null}
@@ -213,7 +249,7 @@ function Body({ phase, sources, value, onValue, chosen, label, starting, onRevie
     const what = contentsSentence(chosen);
     return (
       <div data-testid="settings-reseed-confirm-step" className="rounded-md border border-err bg-err-soft p-4 grid gap-3">
-        <p className="text-md text-text m-0">
+        <p ref={focusOnMount} tabIndex={-1} data-testid="settings-reseed-confirm-text" className="text-md text-text m-0">
           This replaces your study data with <strong>{chosen.label}</strong>{what ? `: ${what}` : ""}. Your
           account, profile and settings stay.
         </p>
@@ -230,7 +266,7 @@ function Body({ phase, sources, value, onValue, chosen, label, starting, onRevie
     <>
       <SeedSourcePicker sources={sources} value={value} onChange={onValue} label="Sample data" testid="settings-reseed-source" />
       <div>
-        <Button data-testid="settings-reseed-start" disabled={!chosen} onClick={onReview}>
+        <Button ref={startRef} data-testid="settings-reseed-start" disabled={!chosen} onClick={onReview}>
           {chosen ? `Reseed with ${chosen.label}…` : "Reseed…"}
         </Button>
       </div>

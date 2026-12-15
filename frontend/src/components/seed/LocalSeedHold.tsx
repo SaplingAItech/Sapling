@@ -68,10 +68,15 @@ function ContinueButton({ onContinue, variant = "secondary" }: { onContinue: () 
   );
 }
 
+const focusOnMount = (el: HTMLElement | null) => { el?.focus(); };
+
 function Body(p: LocalSeedHoldProps & { now: number }) {
   if (p.phase === "ready") {
     return (
       <SeedResultPanel
+        // Its own key: a failed run that recovers between polls mounts a new
+        // panel (and so takes focus) instead of reusing the failure's.
+        key="ready"
         tone="success"
         testid="setup-ready"
         autoFocus
@@ -90,6 +95,7 @@ function Body(p: LocalSeedHoldProps & { now: number }) {
   if (p.phase === "failed" && p.failure) {
     return (
       <SeedResultPanel
+        key="failed"
         tone="error"
         testid="setup-failed"
         messageTestid="setup-error"
@@ -118,7 +124,8 @@ function Body(p: LocalSeedHoldProps & { now: number }) {
   return (
     <div className="grid gap-3">
       {p.failure && (
-        <div className="rounded-md border border-border overflow-hidden">
+        // Retry now took its own button away: focus lands on what replaced it.
+        <div ref={focusOnMount} tabIndex={-1} data-testid="setup-retrying-frame" className="rounded-md border border-border overflow-hidden">
           <InlineBanner tone="neutral" testid="setup-retrying" actions={<ContinueButton onContinue={p.onContinue} variant="ghost" />}>
             The last attempt failed. This is a retry.
           </InlineBanner>

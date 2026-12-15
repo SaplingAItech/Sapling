@@ -111,9 +111,43 @@ describe("DeveloperReseedCard", () => {
     api.startLocalSeed.mockRejectedValue(Object.assign(new Error("busy"), { status: 409, body: { detail: "busy" } }));
     render(<DeveloperReseedCard />);
     fireEvent.click(await screen.findByTestId("settings-reseed-start"));
-    api.getLocalSeedStatus.mockResolvedValueOnce({ state: "seeding", stage: "study" });
+    api.getLocalSeedStatus.mockResolvedValue({ state: "seeding", stage: "study", source: "cs" });
     await act(async () => { fireEvent.click(screen.getByTestId("settings-reseed-confirm")); });
     await waitFor(() => expect(screen.getByTestId("settings-reseed-progress-status").textContent).toContain("Step 5 of 6"));
+    expect(screen.getByTestId("settings-reseed-progress").textContent).toContain("Reseeding with Computer Science");
+  });
+
+  it("says the account is busy, not reseeded, when the 409 was another operation", async () => {
+    api.startLocalSeed.mockRejectedValue(Object.assign(new Error("busy"), { status: 409, body: { detail: "busy" } }));
+    render(<DeveloperReseedCard />);
+    fireEvent.click(await screen.findByTestId("settings-reseed-start"));
+    await act(async () => { fireEvent.click(screen.getByTestId("settings-reseed-confirm")); });
+    const err = await screen.findByTestId("settings-reseed-error");
+    expect(err.textContent).toContain("Another account operation is running");
+    expect(screen.queryByTestId("settings-reseed-result")).toBeNull();
+    expect(screen.getByTestId("settings-reseed-retry")).toBeTruthy();
+  });
+
+  it("names and retries the run it followed, not the source picked by default", async () => {
+    api.getLocalSeedStatus
+      .mockResolvedValueOnce({ state: "seeding", stage: "coursework", source: "cs" })
+      .mockResolvedValueOnce({ state: "failed", error: "Seeding stopped.", source: "cs" });
+    render(<DeveloperReseedCard />);
+    await screen.findByTestId("settings-reseed-error");
+    await act(async () => { fireEvent.click(screen.getByTestId("settings-reseed-retry")); });
+    expect(api.startLocalSeed).toHaveBeenCalledWith("cs");
+  });
+
+  it("hands focus on when a step replaces the control that opened it", async () => {
+    render(<DeveloperReseedCard />);
+    fireEvent.click(await screen.findByTestId("settings-reseed-start"));
+    expect(document.activeElement).toBe(screen.getByTestId("settings-reseed-confirm-text"));
+    fireEvent.click(screen.getByTestId("settings-reseed-cancel"));
+    expect(document.activeElement).toBe(screen.getByTestId("settings-reseed-start"));
+    fireEvent.click(screen.getByTestId("settings-reseed-start"));
+    api.getLocalSeedStatus.mockResolvedValue({ state: "seeding", stage: "prepare" });
+    await act(async () => { fireEvent.click(screen.getByTestId("settings-reseed-confirm")); });
+    expect(document.activeElement?.textContent).toBe("Reseeding with Sapling demo");
   });
 
   it("picks up a run already going when it opens", async () => {

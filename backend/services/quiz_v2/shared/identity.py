@@ -61,6 +61,9 @@ CHOICE_KEYS = ("options", "items", "blocks", "chips")
 #: another passage, or explained in other words, is still the same question.
 NOT_THE_QUESTION = ("concept", "source", "explanation")
 
+#: What a fill item's gap is in its identity and its do-not-repeat line.
+BLANK_MARK = "___"
+
 #: How much of an item a do-not-repeat list shows the writer.
 MAX_STEM_CHARS = 240
 
@@ -139,6 +142,9 @@ def _leaves(value: Any) -> list[str]:
         return []
     if isinstance(value, str):
         return [value] if value.strip() else []
+    if isinstance(value, float) and value.is_integer():
+        # 40.0 is the 40 the student sees (JSON keeps the two apart).
+        return [repr(int(value))]
     if isinstance(value, (int, float)):
         return [repr(value)]
     if isinstance(value, dict):
@@ -162,6 +168,10 @@ def _split(payload: dict) -> tuple[str, list[str], list[str]]:
     if isinstance(seen.get("media"), list):
         seen["media"] = [m.get("alt") if isinstance(m, dict) else m
                          for m in seen["media"]]
+    # A fill gap is shown by its place in the sentence, not its id or width.
+    if isinstance(seen.get("segments"), list):
+        seen["segments"] = [BLANK_MARK if isinstance(s, dict) and "blank" in s else s
+                            for s in seen["segments"]]
     return prompt, choices, _leaves(seen)
 
 

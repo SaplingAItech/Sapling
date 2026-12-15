@@ -849,7 +849,7 @@ MA225 = Course(
         Flashcard(concept="Triple Integrals", front="Spherical volume element", back="dV = ρ² sin φ dρ dφ dθ"),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam review", concepts=["Triple Integrals", "Double Integrals in Polar Coordinates", "Lagrange Multipliers", "Gradient and Directional Derivatives", "Partial Derivatives"],
+        CardSet(name="Midterm Exam review", concepts=["Dot and Cross Products", "Double Integrals in Polar Coordinates", "Lagrange Multipliers", "Gradient and Directional Derivatives", "Partial Derivatives"],
                 exam="Midterm Exam", days_ago=2),
     ],
     units=[

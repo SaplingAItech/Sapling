@@ -256,7 +256,7 @@ CS111 = Course(
         Flashcard(concept="Recursion", front="What is the use-it-or-lose-it strategy?", back="Make one recursive call that includes the first element and one that excludes it, then combine (often with max)."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam 1 review", concepts=["Memoization", "Higher-Order Functions", "List Comprehensions", "Recursion", "Lists and String Slicing"],
+        CardSet(name="Midterm Exam 1 review", concepts=["Variables and Expressions", "Higher-Order Functions", "List Comprehensions", "Recursion", "Lists and String Slicing"],
                 exam="Midterm Exam 1", days_ago=2),
         CardSet(name="Weak spots", concepts=["Memoization", "Higher-Order Functions"],
                 only_due=True, shuffle=False, days_ago=6),

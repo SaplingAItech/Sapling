@@ -20,6 +20,8 @@ export interface SeedProgressProps {
   estimated?: boolean;
   /** A heading above the steps ("Adding Biology to Maya's account"). */
   title?: React.ReactNode;
+  /** The title heading, focusable (tabIndex -1), for a caller that moves focus to it. */
+  titleRef?: React.Ref<HTMLHeadingElement>;
   testid?: string;
   className?: string;
 }
@@ -39,9 +41,11 @@ function liveText(state: SeedProgressState, stages: StageView[]): string {
  * failed. The line above the list says which step of how many, in a
  * `role="status"` region that is on the page from the first render, so each
  * new step is announced; the elapsed time sits outside it (a ticking clock
- * would be read out every second). The list is `aria-busy` while the run goes.
+ * would be read out every second). The list (never the status line's
+ * ancestor, which would hold its announcements back) is `aria-busy` while the
+ * run goes.
  */
-export function SeedProgress({ state, stage = null, skipWipe = false, startedAt, estimated = false, title, testid, className }: SeedProgressProps) {
+export function SeedProgress({ state, stage = null, skipWipe = false, startedAt, estimated = false, title, titleRef, testid, className }: SeedProgressProps) {
   const running = state === "running" || state === "waiting";
   const elapsed = useElapsed(startedAt, state === "running");
   const stages = stageStatuses(state === "waiting" ? null : stage, {
@@ -55,8 +59,8 @@ export function SeedProgress({ state, stage = null, skipWipe = false, startedAt,
     : stages;
 
   return (
-    <div data-testid={testid} data-state={state} aria-busy={running} className={cn("grid gap-2", className)}>
-      {title && <h3 className="text-lg font-semibold text-text m-0">{title}</h3>}
+    <div data-testid={testid} data-state={state} className={cn("grid gap-2", className)}>
+      {title && <h3 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-lg font-semibold text-text m-0">{title}</h3>}
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <p role="status" data-testid={testid ? `${testid}-status` : undefined} className="text-md font-medium text-text m-0">
           {liveText(state, view)}
@@ -67,7 +71,7 @@ export function SeedProgress({ state, stage = null, skipWipe = false, startedAt,
           </span>
         )}
       </div>
-      <ol className="list-none p-0 m-0 rounded-md border border-border bg-bg-panel">
+      <ol data-testid={testid ? `${testid}-steps` : undefined} aria-busy={running} className="list-none p-0 m-0 rounded-md border border-border bg-bg-panel">
         {view.map((s, i) => (
           <li
             key={s.key}

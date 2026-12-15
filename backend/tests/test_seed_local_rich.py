@@ -662,6 +662,15 @@ def test_a_failed_study_layer_leaves_its_tables_out_of_the_result(local_database
     assert result["created"]["documents"] == 3 and "flashcard_sets" not in result["created"]
 
 
+def test_a_reseed_that_asked_for_the_study_layer_fails_when_it_fails(local_database, monkeypatch):
+    """The reseed wiped the study rows first: Ready over half a dataset would
+    hide the failure, so it reaches the watcher (Failed, Retry)."""
+    local_database.rows["users"][0]["onboarding_completed"] = True
+    monkeypatch.setattr(study, "apply", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no")))
+    with pytest.raises(RuntimeError, match="no"):
+        rich.run_owner_seed(local_database.rows["users"][0], study=True)
+
+
 def test_seed_owner_keeps_its_count_of_rich_rows(local_database):
     """The CLI's return value, unchanged: the rich copy's rows created."""
     created = rich.seed_owner({"id": "user-personal", "onboarding_completed": False}, report=False)

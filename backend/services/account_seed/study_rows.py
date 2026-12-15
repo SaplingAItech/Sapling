@@ -14,6 +14,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from learning.bkt import tier_for
+from learning.flashcard_fsrs import flashcard_fsrs_update
 from models.study_guide import GUIDE_FORMAT
 from services.encryption import bind, encrypt_if_present, encrypt_json
 from services.quiz.distractors import DIGEST_SCHEMA_VERSION
@@ -46,6 +47,21 @@ _CARD_STATES = {
 }
 
 
+#: Days between a seeded card's replayed reviews.
+_REVIEW_GAP_DAYS = 2
+
+
+def _schedule(times: int, rating: int, last: datetime) -> dict:
+    """A reviewed card's FSRS columns: its reviews replayed through the
+    app's own rating update, the last one at ``last``, so the decks' due
+    counts and a set's "only due" have dates to read (a mix of due and later)."""
+    state: dict = {}
+    for n in range(times):
+        at = last - timedelta(days=_REVIEW_GAP_DAYS * (times - 1 - n))
+        state = {**state, **flashcard_fsrs_update(state, rating, now=at)}
+    return {k: state[k] for k in ("fsrs_d", "fsrs_s", "due_at", "reps", "lapses")}
+
+
 def flashcard_rows(c: CourseRows) -> None:
     """One deck per concept (``topic`` = the concept's name), each card with
     the review state its concept's mastery tier gives it."""
@@ -60,11 +76,14 @@ def flashcard_rows(c: CourseRows) -> None:
         seen[card.concept or ""] = number + 1
         states = _CARD_STATES[tier]
         times, rating, days = states[(number + i) % len(states)]
-        reviewed = None
+        # Every row carries every key: PostgREST inserts a batch on one key set.
+        reviewed, schedule = None, {"fsrs_d": None, "fsrs_s": None, "due_at": None,
+                                    "reps": 0, "lapses": 0}
         if days is not None:
             at = (clock.minutes_ago(20 + 3 * i) if days == 0
                   else clock.moment(clock.past(days), 21, (7 * i) % 60))
             reviewed = max(made, at).isoformat()
+            schedule = _schedule(times, rating, max(made, at))
         c.rows["flashcards"].append({
             "id": card_id,
             "user_id": c.user_id,
@@ -75,6 +94,7 @@ def flashcard_rows(c: CourseRows) -> None:
             "times_reviewed": times,
             "last_rating": rating,
             "last_reviewed_at": reviewed,
+            **schedule,
             "created_at": made.isoformat(),
         })
 

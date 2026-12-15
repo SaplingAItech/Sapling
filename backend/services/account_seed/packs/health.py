@@ -235,7 +235,7 @@ HP151 = Course(
         Flashcard(concept="Scope of Practice", front="Direct access (PT)", back="A patient can see a physical therapist without a physician referral; allowed in Massachusetts."),
     ],
     card_sets=[
-        CardSet(name="Midterm Exam review", concepts=["Licensure and Credentialing", "Health Insurance and Payers", "Evidence-Based Practice", "Social Determinants of Health", "HIPAA and Patient Privacy"],
+        CardSet(name="Midterm Exam review", concepts=["Licensure and Credentialing", "Interprofessional Collaboration", "Scope of Practice", "Social Determinants of Health", "HIPAA and Patient Privacy"],
                 exam="Midterm Exam", days_ago=2),
         CardSet(name="Weak spots", concepts=["Licensure and Credentialing", "Health Insurance and Payers", "Evidence-Based Practice"],
                 only_due=True, shuffle=False, days_ago=6),

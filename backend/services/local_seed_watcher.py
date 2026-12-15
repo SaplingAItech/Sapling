@@ -199,6 +199,12 @@ def _claim(user_id: str, source: str, *, reseed: bool) -> bool:
         return True
 
 
+def _release_locked(user_id: str, run: _Run | None) -> None:
+    """Drop `run`'s claim, never a newer run's. Caller holds `_state_lock`."""
+    if run is not None and _runs.get(user_id) is run:
+        del _runs[user_id]
+
+
 def _stage_recorder(user_id: str) -> Callable[[str], None]:
     def record(key: str) -> None:
         with _state_lock:
@@ -223,6 +229,8 @@ def _run(user_id: str, source: str, work: Callable[[StageReporter], dict], *,
     it and release the claim. True = seeded, False = failed, None = another
     account operation held the lock (nothing ran)."""
     stage = StageReporter(_stage_recorder(user_id))
+    with _state_lock:
+        mine = _runs.get(user_id)
     try:
         with account_op(user_id):
             result = _seed_result(work(stage), source)
@@ -242,12 +250,16 @@ def _run(user_id: str, source: str, work: Callable[[StageReporter], dict], *,
             source, user_id, attempts, delay,
         )
         return False
+    else:
+        # One section: a poll sees the claim or this result, never the
+        # failure this run replaced.
+        with _state_lock:
+            _failures.pop(user_id, None)
+            _results[user_id] = result
+            _release_locked(user_id, mine)
     finally:
         with _state_lock:
-            _runs.pop(user_id, None)
-    with _state_lock:
-        _failures.pop(user_id, None)
-        _results[user_id] = result
+            _release_locked(user_id, mine)
     _clear_account_cache(user_id)
     logger.info(
         "[local-seed] seeded %s onto %s (%d rows created)",
@@ -420,13 +432,15 @@ def _reseed_work(user_id: str, source: str, stage: StageReporter) -> dict:
 
 
 def _reseed_worker(user_id: str, source: str) -> None:
+    with _state_lock:
+        mine = _runs.get(user_id)  # start_reseed's claim, made before this thread
     try:
         with _scan_lock:  # waits out a watcher scan; one run at a time
             _run(user_id, source, lambda stage: _reseed_work(user_id, source, stage),
                  reseed=True, now=time.monotonic())
     finally:
-        with _state_lock:  # never leave a claim behind, whatever happened
-            _runs.pop(user_id, None)
+        with _state_lock:  # never leave this claim behind, nor drop a newer one
+            _release_locked(user_id, mine)
 
 
 def start_reseed(user_id: str, source: object) -> dict:

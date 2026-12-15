@@ -37,8 +37,7 @@ def _teaching_docs(c: CourseRows, concepts: set[str]) -> list[str]:
 
 def _midterm_concepts(course: Course) -> set[str]:
     """What the midterm covers: the concepts its study guide names."""
-    names = {k.name for k in course.concepts}
-    return {n for t in course.study_guide.topics for n in t.concepts if n in names}
+    return course.study_guide.covered({k.name for k in course.concepts})
 
 
 def _exam_ids(c: CourseRows, concept: str) -> list[str]:
