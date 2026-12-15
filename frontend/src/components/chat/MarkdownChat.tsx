@@ -21,7 +21,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { FunctionPlot } from "./FunctionPlot";
 import { INERT_COMPONENTS, type MarkdownProfile } from "./inertMarkdown";
 import { normalizeMathDelimiters } from "./mathDelimiters";
-import { remarkDollarDisplayMath } from "./displayMath";
+import { rehypeFocusableDisplayMath, remarkDollarDisplayMath } from "./displayMath";
 import { GEOGEBRA_ORIGIN } from "@/lib/securityHeaders";
 import styles from "./MarkdownChat.module.css";
 
@@ -362,7 +362,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
     [children],
   );
   return (
-    <div className="leading-[1.55]">
+    <div className={`leading-[1.55] ${styles.root}`}>
       <ReactMarkdown
         remarkPlugins={
           inert
@@ -372,6 +372,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
         rehypePlugins={[
           // Z32: inert, a fresh copy of the pristine table per render
           [rehypeKatex, { macros: inert ? { ...KATEX_MACROS } : SHARED_KATEX_MACROS, strict: "ignore", errorColor: KATEX_ERROR_COLOR }],
+          rehypeFocusableDisplayMath,
           rehypeExtractDiagramBlocks,
           [rehypeHighlight, { detect: true, ignoreMissing: true }],
         ]}
