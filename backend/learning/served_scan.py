@@ -58,13 +58,11 @@ the fold rewrites, `leak_views.differs`):
   half-streamed "\\frac{1}{", an unclosed brace) is one unit whose span
   reaches past it, so it counts as new;
 - `stated` renders the WHOLE text once and hands the detector the slices of
-  those renderings the window covers (`_window`), with the markup that lies
-  there — never a re-reading of a cut source, which would read the tail of a
-  cut "\\frac{x}{2}" as "x2". The dismissals (leak.py DISMISSALS) read the
-  window's markup, its sure spans and its rendered copies of `given` (the
-  spans are paired over the WHOLE text, so a window never re-pairs them),
-  so the scan stays
-  `detect_leak(strict=True, given=…)`'s twin.
+  those renderings the window covers (`_window`) — never a re-reading of a
+  cut source, which would read the tail of a cut "\\frac{x}{2}" as "x2", or
+  re-pair its math spans. The raw view reads the window as written, exactly
+  as before A173, so the scan stays `detect_leak(strict=True, given=…)`'s
+  twin.
 
 A text with no rendering takes none of these steps: its window and its scan
 are exactly as before. The cost on a LaTeX text is one rendering of the text
@@ -336,19 +334,18 @@ class ScanSet:
     def _window(self, text: str, start: int) -> TextViews | None:
         """The renderings of the window `text[start:]` (A173): each the slice
         of the WHOLE text's rendering that comes from source at or after
-        `start`, with the markup that lies there. None when the text is its
-        own rendering."""
+        `start`. None when the text is its own rendering."""
         views = self._rendering(text)
         if views is None or start <= 0:
             return views
-        return TextViews(_slice(views.seen, start), _slice(views.math, start), views.tex)
+        return TextViews(_slice(views.seen, start), _slice(views.math, start))
 
 
 def _slice(rendering: Detexed | None, start: int) -> Detexed | None:
     """The part of a rendering that comes from source at or after `start`,
     begun at a word boundary of the rendering (a control word swallows the
     space after it, so a source word boundary may fall inside a rendered word:
-    "2\\pi r" is "2πr"). Spans and markup are relative to the window; what the
+    "2\\pi r" is "2πr"). Spans are relative to the window; what the
     word boundary adds from before it is clamped to its start."""
     if rendering is None:
         return None
@@ -356,6 +353,4 @@ def _slice(rendering: Detexed | None, start: int) -> Detexed | None:
     while k > 0 and not rendering.text[k - 1].isspace():
         k -= 1
     spans = [(max(a - start, 0), max(b - start, 0)) for a, b in rendering.spans[k:]]
-    markup = tuple((max(a, start) - start, b - start) for a, b in rendering.markup if b > start)
-    typeset = tuple((max(a, start) - start, b - start) for a, b in rendering.typeset if b > start)
-    return Detexed(rendering.text[k:], spans, markup, typeset)
+    return Detexed(rendering.text[k:], spans)

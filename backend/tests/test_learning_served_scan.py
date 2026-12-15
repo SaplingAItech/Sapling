@@ -910,13 +910,12 @@ def test_a_long_streamed_latex_turn_over_200_items_stays_within_a_cpu_budget():
     assert set(ScanSet.build(items, given="").stated(text)) <= set(turn.reveal_hashes)
 
 
-# ── spec §13 A173 round 2: the math view, the fold and the dismissals ───────
+# ── spec §13 A173 round 2: the math view and the fold ─────────────────────
 #
 # The math view reads a key across MORE source than either other view ("P V =
 # n R T" for "PV = nRT", a run of thin spaces between two letters), the fold
-# across a longer ASCII spelling ("infinity" for "∞"), and a raw hit may be
-# dismissed (its tokens in markup, or wholly inside a rendered copy of
-# `given`). The compiled scan stays detect_leak's twin, and its window is
+# across a longer ASCII spelling ("infinity" for "∞"), and no raw hit is ever
+# dismissed. The compiled scan stays detect_leak's twin, and its window is
 # measured in every rendering, so none of these outruns it.
 
 _GAS = _item("qh-gas", "PV = nRT", reference="The ideal gas law holds here.")
@@ -948,8 +947,8 @@ def test_the_compiled_scan_states_exactly_what_detect_leak_says_in_every_view(te
     assert ScanSet.build(ROUND2_ITEMS, given=given).stated(text) == _detect_all(text, ROUND2_ITEMS, given)
 
 
-def test_the_round_2_texts_reach_the_math_view_the_fold_and_the_dismissals():
-    """Not vacuous: what the round-2 views find, and what the dismissals clear."""
+def test_the_round_2_texts_reach_the_math_view_and_the_fold():
+    """Not vacuous: what the round-2 views add, and the raw hits they keep."""
     scan = ScanSet.build(ROUND2_ITEMS, given="")
     assert scan.stated(ROUND2_TEXTS[0]) == ["qh-gas"]  # the math view
     assert scan.stated(ROUND2_TEXTS[1]) == ["qh-gas"]
@@ -957,9 +956,10 @@ def test_the_round_2_texts_reach_the_math_view_the_fold_and_the_dismissals():
     assert scan.stated(ROUND2_TEXTS[3]) == ["qh-lim"]  # the fold, on plain text
     assert scan.stated(ROUND2_TEXTS[4]) == ["qh-pi2", "qh-two"]  # the 2 of π/2 shows
     assert scan.stated(ROUND2_TEXTS[5]) == ["qh-ten"]
-    assert scan.stated(ROUND2_TEXTS[6]) == []  # "\right" is markup
-    assert scan.stated(ROUND2_TEXTS[7]) == []  # the "2" of "\\[2pt]" is markup
-    assert ScanSet.build(ROUND2_ITEMS, given=ROUND2_GIVENS[1]).stated(ROUND2_TEXTS[8]) == []  # a rendered copy
+    assert scan.stated(ROUND2_TEXTS[6]) == ["qh-right"]  # "\right" read as written, as before A173
+    assert scan.stated(ROUND2_TEXTS[7]) == ["qh-two"]  # the "2" of "\\[2pt]", likewise
+    # a re-spelled copy of `given`: the raw hit stands (an accepted over-match)
+    assert ScanSet.build(ROUND2_ITEMS, given=ROUND2_GIVENS[1]).stated(ROUND2_TEXTS[8]) == ["qh-two"]
     assert ScanSet.build(ROUND2_ITEMS, given=ROUND2_GIVENS[1]).stated(ROUND2_TEXTS[9]) == ["qh-two"]
     with _tex_reading_off():
         blind = ScanSet.build(ROUND2_ITEMS, given="")

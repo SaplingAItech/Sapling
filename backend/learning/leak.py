@@ -82,8 +82,8 @@ student never sees: "6x^2" is no token run of "$6 \\cdot x^{2}$", "1/2" none
 of "\\frac{1}{2}", "PV = nRT" none of "$P V = n R T$". So EVERY reader —
 detect_leak in default, strict and served mode, leak_spans, served_rules /
 served_text / served_leaked, confront_text_states_answer — judges up to
-three views (learning/leak_views.py reads each), the RAW view's surviving
-hits first, then the RENDERED view's, then the MATH view's:
+three views (learning/leak_views.py reads each), the RAW view's hits first,
+then the RENDERED view's, then the MATH view's:
 
 - RAW: the rules built from the reference, final answer and option text as
   written, against the emitted text as written (and `given` as written). This
@@ -120,52 +120,33 @@ carries the span of the source unit it came from (the whole "\\frac{…}{…}"
 for any character of a fraction), so the stream stops before the sentence
 holding it.
 
-DISMISSALS (to be confirmed in PR review; round 3 made them conservative).
-On a text that holds TeX, a RAW hit stands unless the rendering certainly
-hides it. The math spans are learning/tex_spans.py's — the frontend's pairing
-(remark-math: same-length dollar runs, never across a paragraph, never in
-code) — and a span is SURE only when nothing about it is in doubt: closed, on
-one line, in a paragraph with nothing that could move it (code, tables, links,
-URLs, HTML, "\\(" rewrites) and typeset by KaTeX by a conservative grammar
-whose tables tests/fixtures/katex_visibility.json pins to the frontend's KaTeX.
-Open math and anything in doubt are read as shown.
-
-(a) a raw hit EVERY one of whose tokens (answer tokens and the n-gram rule's
-    ASCII tokens alike) lies in MARKUP of the emitted text is dismissed.
-    Markup (tex_plain's `Detexed.markup`) exists only inside a sure span: its
-    delimiters and braces, the name of a control word that renders as
-    something else, an argument that shows nothing — "\\right" read as
-    "right", "\\times" as "time", the "2" of "\\\\[2pt]" or "\\hspace{2em}", the
-    "red" of "\\textcolor{red}{…}". The rendered and math views judge what that
-    markup shows. A token partly outside markup keeps the hit; an unknown
-    control word is never markup; "\\vspace" and "\\label" are shown by KaTeX.
-(b) served mode: a raw hit inside a sure span is dismissed when the rendered
-    view shows it inside a copied run of the rendered `given`, with STRICT
-    coverage — every source character of the hit lies in the source span of
-    a rendered character of that run, and the run reaches past the hit
-    ("isolating $\\frac{x}{2}$" for a prompt's "x/2" is the copy the plain
-    "isolating x/2" is). Only a copy shown as read counts: a run whose
-    source, or a `given` that, holds TeX outside a sure span covers nothing
-    (leak_views.unread_tex: there the frontend shows the source).
-(c) a hit on a key that holds TeX (it is matched as written), or whose
-    rendered form has no token (a course about LaTeX whose answer is
-    "\\quad"), keeps its raw reading: it is never dismissed.
-
 Construct boundaries are token boundaries in the rendered views: adjacent
 constructs ("\\frac{1}{2}\\frac{1}{2}") and a construct and the run after it
-render apart, as KaTeX sets them.
+render apart, as KaTeX sets them. Inside a rendered view, a hit inside a copy
+of `given` as rendered is not added (that view's own provenance: a prompt's
+"$\\frac{x}{2}$" re-spelled "x/2" adds nothing); it never takes away a hit of
+the raw view.
 
 INVARIANTS.
 
-1. SUPERSET-EXCEPT-MARKUP. Every hit the detector made before A173 is still
-   made, except a raw hit dismissed by (a) or (b) (each inside a sure span,
-   never on a key (c) keeps); where the raw view's surviving hits name a
-   detector, the verdict is that detector.
+1. EXACT SUPERSET. The raw view is the detector as it was before A173, rule
+   for rule, on the text, `given` and keys as written, and nothing takes a
+   raw hit away: every verdict, detector name (the raw view's, by its
+   precedence, whenever it fires), `leak_spans` span, `served_leaked` and
+   `confront_text_states_answer` verdict the detector made before A173 it
+   still makes. The rendered and math views only ADD hits. So source the
+   student never sees still states the answer to the raw view, as it always
+   did: "\\right" for the key "right", "\\times" for "time", the "2" of
+   "\\\\[2pt]", "\\hspace{2em}" or "\\phantom{2}", a comment, a "\\kern" length,
+   the "red" of "\\textcolor{red}{…}", and a copy of a LaTeX prompt re-spelled
+   in plain text (or the reverse). These are accepted over-matches: a flagged
+   turn is replaced by the rung's fixed line, a false pass reveals the
+   answer, and three red-team reviews (#920) each found answers a student
+   sees in source a rule had called hidden, so no raw hit is dismissed.
 2. IDENTITY. When no input — the emitted text, the reference, the final
    answer, the option text, `given` — holds TeX or an ASCII spelling the fold
    rewrites (leak_views.differs), no other view is read: verdicts and spans
-   are exactly the raw view's. With an ASCII spelling but no TeX, the raw
-   view is unchanged (nothing is dismissed on a TeX-free text) and the folded
+   are exactly the raw view's. With an ASCII spelling but no TeX, the folded
    view only adds hits.
 3. No new exception. A final answer that renders to no answer token switches
    the rendered view off for that item (the math view likewise); numbers are
@@ -188,8 +169,8 @@ from learning.leak: learning/leak_option.py (the option rule, WITHHELD),
 learning/leak_answer.py (the final answer, its numbers in other notations,
 token runs up to inflection), learning/leak_served.py (served mode's text
 preparation: answer position, provenance, `GivenText`, `ServedText`,
-`served_text`), learning/leak_views.py (how each view reads a text and a key,
-the dismissal tests). This module builds the rules per view and judges.
+`served_text`), learning/leak_views.py (how each view reads a text and a
+key). This module builds the rules per view and judges.
 
 The reference is never parsed for a final answer (A34): extracting one from
 free text is an unbounded heuristic, and the generator knows the answer, so
@@ -314,11 +295,9 @@ def _seen(text: str) -> str:
 class _ItemRules:
     """One item's rules for every view, built once per call (or per turn)."""
 
-    __slots__ = ("raw", "tex", "plain", "keep", "_inputs", "_math")
+    __slots__ = ("raw", "tex", "plain", "_inputs", "_math")
 
-    def __init__(
-        self, raw: _Rules, tex: _Rules | None, plain: bool, keep: frozenset[str], inputs: tuple
-    ) -> None:
+    def __init__(self, raw: _Rules, tex: _Rules | None, plain: bool, inputs: tuple) -> None:
         self.raw = raw  # built from the reference, final answer and option text as written
         # Built from the same three as rendered; None when the rendered final
         # answer has no answer token (that view then finds nothing — never a
@@ -328,10 +307,6 @@ class _ItemRules:
         # `tex` reads them as `raw` does (with the rendered views' number
         # bounds), so on a text that is its own rendering it is not read.
         self.plain = plain
-        # The detectors whose raw hits are never dismissed (DISMISSALS (c)):
-        # their key holds TeX, or renders to no token, so its reading as
-        # written is all there is.
-        self.keep = keep
         self._inputs = inputs
         self._math: _Rules | None | bool = False  # built on first use
 
@@ -368,11 +343,9 @@ def _rules(
     raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
     option = option_text if strict and option_text else None  # read in strict mode only
     inputs = (reference, final_answer, canonical_answer, strict, option)
-    # (c): a key that holds TeX is matched as written, never dismissed
-    keep = {name for name, key in _keys(reference, final_answer, option) if lv.has_tex(key)}
     if not (lv.differs(reference) or lv.differs(final_answer) or lv.differs(option)):
         tex = raw._replace(mixed=_mixed_target(raw.answer, raw.numeric), bounded=True)
-        return _ItemRules(raw, tex, True, frozenset(keep), inputs)
+        return _ItemRules(raw, tex, True, inputs)
     try:
         tex = _view_rules(
             _seen(reference),
@@ -385,29 +358,7 @@ def _rules(
         )
     except ValueError:
         tex = None
-    if tex is None:  # (c): a key with no token as rendered
-        keep.add("final_answer")
-    if not tokens(_seen(reference)):
-        keep.add("ngram")
-    if option and not answer_run(_seen(option)):
-        keep.add("option")
-    return _ItemRules(raw, tex, False, frozenset(keep), inputs)
-
-
-def _keys(reference: str, final_answer: str, option: str | None) -> tuple[tuple[str, str | None], ...]:
-    """Each detector with the key it matches."""
-    return (("ngram", reference), ("final_answer", final_answer), ("option", option))
-
-
-def _kept(
-    hits: list[tuple[int, int, Detector]], hidden: lv.Hidden, keep: frozenset[str]
-) -> list[tuple[int, int, Detector]]:
-    """The raw view's hits the rendering does not contradict (DISMISSALS):
-    all but those `leak_views.dismissed` names, except a hit of a detector in
-    `keep` (c)."""
-    if hidden is lv.NO_HIDDEN:
-        return hits
-    return [h for h in hits if h[2] in keep or not lv.dismissed(h[0], h[1], hidden)]
+    return _ItemRules(raw, tex, False, inputs)
 
 
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
@@ -461,11 +412,9 @@ def confront_text_states_answer(
     derivative of the inner function") without stating the answer, and the
     tutor reply the line primes is leak-checked on its own."""
     rules = _rules("", final_answer, canonical_answer, correct_option, True, option_text)
-    views = lv.views_of(text)
-    raw = _states_hits(text, rules.raw)
-    if _kept(raw, lv.hidden_of(text, views), rules.keep):
+    if _states_hits(text, rules.raw):
         return True
-    return any(_states_hits(*view) for view in _other_views(text, views, rules))
+    return any(_states_hits(*view) for view in _other_views(text, lv.views_of(text), rules))
 
 
 def _states_hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
@@ -511,8 +460,8 @@ def _math_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detect
 
 
 def _raw_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
-    """The raw view's served-mode hits the rendering does not contradict."""
-    return _kept(_view_hits(st, rules.raw), st.hidden, rules.keep)
+    """The raw view's served-mode hits: the detector before A173's."""
+    return _view_hits(st, rules.raw)
 
 
 def _served_hits_on(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
@@ -642,15 +591,10 @@ def detect_leak(
             or _first_detector(_math_hits(st, rules))
             or _CLEAN
         )
-    views = lv.views_of(emitted)
-    hidden = lv.hidden_of(emitted, views)
-    if hidden is not lv.NO_HIDDEN:  # (a): the raw view's hits, less those markup hides
-        verdict = _first_detector(_kept(_hits(emitted, rules.raw), hidden, rules.keep))
-    else:
-        verdict = _view_verdict(emitted, rules.raw)
-    if verdict is not None and verdict.leaked:
+    verdict = _view_verdict(emitted, rules.raw)
+    if verdict.leaked:
         return verdict
-    for view in _other_views(emitted, views, rules):
+    for view in _other_views(emitted, lv.views_of(emitted), rules):
         verdict = _view_verdict(*view)
         if verdict.leaked:
             return verdict
@@ -680,25 +624,6 @@ def _first_detector(hits: list[tuple[int, int, Detector]]) -> LeakVerdict | None
         if detector in found:
             return LeakVerdict(True, detector)
     return None
-
-
-def _hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
-    """One view's hits outside served mode, with their spans (what
-    `_view_verdict` decides on, for the dismissals)."""
-    hits: list[tuple[int, int, Detector]] = []
-    if rules.grams and rules.n > 0:
-        spans = [m.span() for m in _TOKEN.finditer(text)]
-        words = [text[a:b].lower() for a, b in spans]
-        n = rules.n
-        hits += [
-            (spans[i][0], spans[i + n - 1][1], "ngram")
-            for i in range(len(words) - n + 1)
-            if tuple(words[i : i + n]) in rules.grams
-        ]
-    toks = answer_tokens(text)
-    hits += [(a, b, "final_answer") for a, b in _final_hits(text, toks, rules)]
-    option = _option_hits(text, rules.option, strict=rules.strict) + _option_text_hits(toks, rules)
-    return hits + [(a, b, "option") for a, b in option]
 
 
 def _view_verdict(emitted: str, rules: _Rules) -> LeakVerdict:
