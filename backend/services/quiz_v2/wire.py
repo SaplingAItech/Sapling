@@ -96,13 +96,40 @@ def _commit_evidence(user_id: str, course_id: str | None):
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
         # changes alongside a grade cannot reach the writer unnoticed.
-        return apply_graph_update(
+        changes = apply_graph_update(
             user_id,
             {"evidence": list(mapped.evidence)},
             course_id,
         )
+        return _mastery_lines(user_id, [e.node_id for e in mapped.evidence], changes)
 
     return commit
+
+
+def _mastery_lines(user_id: str, node_ids: list[str], changes: list | None) -> list[dict]:
+    """The writer's changes as the answer's mastery lines (spec §7).
+
+    `apply_graph_update` names a change by the concept's NAME and returns one
+    per observation; the answer shows one line per CONCEPT, by id
+    (`QuizV2MasteryChange`: concept_id, name, before, after). A multi-part
+    item observes one concept several times, so its line runs from the first
+    observation's `before` to the last one's `after`.
+
+    Only the concepts this answer observed are named, in the item's own
+    order; a concept no longer on the student's graph has no line.
+    """
+    by_name: dict[str, dict] = {}
+    for change in changes or []:
+        name = str(change.get("concept") or "")
+        line = by_name.setdefault(name, {"before": change.get("before")})
+        line["after"] = change.get("after")
+    if not by_name:
+        return []
+    return [
+        {"concept_id": known["concept_id"], "name": known["name"], **by_name[known["name"]]}
+        for known in _named_concepts(user_id, list(dict.fromkeys(node_ids)))
+        if known["name"] in by_name
+    ]
 
 
 def _void_evidence(user_id: str, course_id: str | None):

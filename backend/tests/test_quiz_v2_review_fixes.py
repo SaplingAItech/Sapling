@@ -250,3 +250,32 @@ def test_a_chunk_profile_reads_its_course_from_its_document(monkeypatch):
                         lambda offering_id: "course-bio" if offering_id == "off1" else None)
     text, title, course_id = jobs_mod._chunk_text("ch1")
     assert (text, title, course_id) == ("Meiosis I separates homologues.", "Lecture 4", "course-bio")
+
+
+# ── the answer's mastery lines are the wire's shape ─────────────────────────
+
+
+def test_the_writers_changes_come_back_one_line_per_concept_by_id(monkeypatch):
+    """`apply_graph_update` names a change by concept NAME, one per
+    observation. The answer's "Why?" reads `concept_id` and `name`, so with
+    the seam on and no shaping every line drew a blank name."""
+    monkeypatch.setattr(wire, "_named_concepts", lambda user_id, node_ids: [
+        {"concept_id": node_id, "name": {"n1": "Recursion", "n2": "Control Flow"}[node_id],
+         "mastery": 0.0}
+        for node_id in node_ids
+    ])
+    lines = wire._mastery_lines("u1", ["n1", "n1", "n2"], [
+        {"concept": "Recursion", "before": 0.25, "after": 0.4},
+        {"concept": "Recursion", "before": 0.4, "after": 0.5},   # a second part
+        {"concept": "Control Flow", "before": 0.6, "after": 0.62},
+    ])
+    assert lines == [
+        {"concept_id": "n1", "name": "Recursion", "before": 0.25, "after": 0.5},
+        {"concept_id": "n2", "name": "Control Flow", "before": 0.6, "after": 0.62},
+    ]
+
+
+def test_no_change_reads_no_graph(monkeypatch):
+    monkeypatch.setattr(wire, "_named_concepts",
+                        lambda *a, **k: pytest.fail("nothing moved: nothing to name"))
+    assert wire._mastery_lines("u1", ["n1"], []) == []
