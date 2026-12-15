@@ -28,6 +28,7 @@ from services.quiz_v2 import (
     errors,
     grounding,
     items as item_service,
+    mastery_lines,
     misconceptions as misconception_rules,
     passages,
     planner,
@@ -49,20 +50,13 @@ SESSIONS_PER_DAY = 20
 
 # ── THE LEARNING-SYSTEM SEAM (build manual §1b, override 3) ─────────────────
 #
-# #985 shipped quiz v2 WITHOUT the learning system: this constant was False
-# there. #1015 turned it on, and every real implementation below is reached.
-# Nothing else in `services/quiz_v2/` knows the difference. Tests still set
-# it to False to pin the "nothing written" path.
-#
-# Off, it reads as **a student with no learner state**, which is a path the
-# system already handles everywhere — a brand-new student is exactly that.
-# `read_states` answering `{}` makes `shown_mastery(None)` return
-# UNMEASURED_SHOWN, `_band_verdict` return None, and the planner build the
-# quiz it builds for someone it knows nothing about.
-#
-# What the seam never covers: `get_graph`. That is the concept GRAPH — names,
-# node ids, the course's own structure — not learner state, and a quiz with
-# no concepts is no quiz.
+# #985 shipped quiz v2 with this False; #1015 turned it on. Nothing else in
+# `services/quiz_v2/` knows the difference, and tests still set it to False
+# to pin the "nothing written" path. Off, it reads as **a student with no
+# learner state** (a brand-new student): `read_states` answers `{}`, so
+# shown mastery is UNMEASURED_SHOWN and the planner builds the quiz it builds
+# for someone it knows nothing about. It never covers `get_graph`: that is
+# the concept GRAPH, not learner state, and a quiz with no concepts is none.
 LEARNING_SYSTEM = True
 
 
@@ -93,69 +87,16 @@ def _commit_evidence(user_id: str, course_id: str | None):
         if not mapped.evidence:
             return None
         # The shown numbers BEFORE the write: afterwards they are gone.
-        known = _concepts_before(user_id, [e.node_id for e in mapped.evidence])
+        nodes = [e.node_id for e in mapped.evidence]
+        known = mastery_lines.before(_named_concepts, user_id, nodes)
         # A dict literal with exactly one key, and that key is `evidence`.
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
         # changes alongside a grade cannot reach the writer unnoticed.
-        changes = apply_graph_update(
-            user_id,
-            {"evidence": list(mapped.evidence)},
-            course_id,
-        )
-        return _mastery_lines(user_id, known, changes)
+        changes = apply_graph_update(user_id, {"evidence": list(mapped.evidence)}, course_id)
+        return mastery_lines.after(_read_states, user_id, known, changes)
 
     return commit
-
-
-def _concepts_before(user_id: str, node_ids: list) -> list[dict]:
-    """Name and SHOWN mastery of an answer's concepts, before its write.
-
-    Only describes the change, so it never stops one: a failed read is
-    logged and answers nothing, and the evidence is written all the same.
-    """
-    try:
-        return _named_concepts(user_id, list(dict.fromkeys(str(n) for n in node_ids if n)))
-    except Exception:  # noqa: BLE001 - a read that only describes the change never blocks the write
-        logger.warning("quiz_v2: could not read mastery before an answer's evidence",
-                       exc_info=True)
-        return []
-
-
-def _mastery_lines(user_id: str, known: list[dict], changes: list | None) -> list[dict]:
-    """The writer's changes as the answer's mastery lines (spec §7).
-
-    `known` is `_concepts_before`: each concept's id, name and the mastery it
-    SHOWED before the write, in the item's own order. `before` and `after`
-    are both shown mastery (`learning.shown_mastery`: mastered is exactly
-    1.0, a concept with no graded answer of its own is 0.0), the number the
-    tiles draw, never the raw belief `apply_graph_update` reports.
-
-    The writer's changes decide WHICH concepts have a line: it names a
-    change by the concept's NAME, one per observation, and a concept whose
-    evidence it skipped is not listed. One line per concept; a concept no
-    longer on the student's graph has none.
-
-    Runs after the evidence is committed, so it never raises: a failed read
-    is logged and the answer says mastery moved without listing concepts.
-    """
-    moved = {str(change.get("concept") or "") for change in changes or []}
-    kept = [k for k in known if k["name"] in moved]
-    if not kept:
-        return []
-    try:
-        from learning.shown_mastery import shown_mastery
-
-        states = _read_states(user_id, [k["concept_id"] for k in kept])
-        return [
-            {"concept_id": k["concept_id"], "name": k["name"], "before": k["mastery"],
-             "after": shown_mastery(states.get(k["concept_id"]))}
-            for k in kept
-        ]
-    except Exception:  # noqa: BLE001 - the evidence is already written; only its description is lost
-        logger.warning("quiz_v2: could not read mastery after an answer's evidence",
-                       exc_info=True)
-        return []
 
 
 def _void_evidence(user_id: str, course_id: str | None):
@@ -957,9 +898,8 @@ def _preferences(user_id: str, course_id) -> dict[str, float]:
     A format the student is WEAK at is nudged UP — the quiz's job is to move
     mastery, and practising what you are already good at moves none. The
     planner clamps this again and only REORDERS within the types the student
-    selected, so a nudge can never add a type they turned off.
-
-    {} on any failure: a quiz with the preset's own order is a quiz.
+    selected, so a nudge can never add a type they turned off. {} on any
+    failure: a quiz with the preset's own order is a quiz.
     """
     from learning.format_profile import planner_preferences
     from learning.format_profile_store import read_profile

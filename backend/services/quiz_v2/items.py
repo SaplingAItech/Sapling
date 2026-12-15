@@ -526,9 +526,7 @@ def _commit(
         }
     changes = commit_evidence(mapped)
     if changes is None:
-        # Nothing was written (the mapping held no observation, or a test
-        # turned the learning system off; #1015 turned it on): mastery did
-        # not move, so it is not said to.
+        # Nothing was written: mastery did not move, so it is not said to.
         return {"moved": False, "unmoved_reason": None, "concepts": []}
     return {"moved": True, "unmoved_reason": None, "concepts": changes}
 
@@ -759,17 +757,10 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
     a bad question belong in the existing feedback surface, which is
     encrypted.
 
-    Then a void of the evidence this student already earned on the item is
-    ATTEMPTED (§19.4 row 4). Today it is refused for every quiz item: the
-    one void there is (`graph_service`, A123) needs a staff `retired` row in
-    `check_item_reviews`, which a quiz item never has, and raises
-    `EvidenceVoidRefused`. A quiz-scoped void needs SQL and an owner
-    decision and does not exist yet. So a reported item's answer KEEPS the
-    mastery it moved, and the response says so: `evidence_voided` is what
-    happened, and `excluded_from_mastery` is False whenever a void was
-    attempted and refused or failed. It stays True only when nothing was
-    there to void (no evidence written, no question hash) or the void
-    went through.
+    Then a void of the evidence already earned is ATTEMPTED (§19.4 row 4).
+    Today it is refused for every quiz item: the one void there is (A123)
+    needs a staff `retired` row, which a quiz item never has. So the answer
+    KEEPS the mastery it moved, and `excluded_from_mastery` says so.
 
     Then the report joins the loop's own ledger (§19.2.6), which counts
     DISTINCT reporters and quarantines the question at two. A quiz item's
@@ -800,10 +791,8 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
             voided = bool(void_evidence(question_hash))
         except Exception as exc:  # noqa: BLE001 - the report is the thing to keep
             void_refused = True
-            logger.error(
-                "quiz_v2: evidence NOT voided for reported item %s (%s): "
-                "its answer still counts toward mastery",
-                item_id, type(exc).__name__, exc_info=True)
+            logger.error("quiz_v2: evidence NOT voided for reported item %s (%s): its answer "
+                         "still counts toward mastery", item_id, type(exc).__name__, exc_info=True)
 
     quarantined = False
     if record_report is not None and question_hash:
