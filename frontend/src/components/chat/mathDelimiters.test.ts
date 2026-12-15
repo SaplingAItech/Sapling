@@ -189,13 +189,75 @@ describe("normalizeMathDelimiters: what it must not touch", () => {
     expect(norm(src)).toBe(src);
     expect(norm("> $$a\n> b$$")).toBe("> $$a\n> b$$");
     // on one line there is nothing to join
-    expect(norm(R`> So \( x \) and \[ y \].`)).toBe("> So $x$ and $$y$$.");
+    expect(norm(R`> So \( x \) and \[ y^2 \].`)).toBe("> So $x$ and $$y^2$$.");
   });
 
   it("text with none of it is returned as it is", () => {
     const src = "Plain **markdown** with a [link](https://example.com) and $x$.";
     expect(norm(src)).toBe(src);
     expect(norm("")).toBe("");
+  });
+});
+
+describe("normalizeMathDelimiters: a bracket Markdown escapes in prose is not math", () => {
+  it("leaves an opener that follows a letter, a digit, ] or )", () => {
+    for (const src of [
+      R`Read arr\[i\] and then arr\[i + 1\].`,
+      R`Call f\(x\) with f\(x + 1\).`,
+      R`The cell x\[0\]\[1\] of the grid.`,
+      R`m\[i\]\[j\] = m\[j\]\[i\]`,
+      R`In 2024\[a\] and v2\(beta\).`,
+      R`(see above)\[x = 1\] and [link]\(x + 1\)`,
+      R`naïve\[i\] and été\(x\) and 变量\[i\]`, // letters of any script
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+  });
+
+  it("still reads an opener at the start of a line, after a space or after other punctuation", () => {
+    expect(norm(R`\(x\) starts the line.`)).toBe("$x$ starts the line.");
+    expect(norm("Two lines:\n\\(x\\) starts the second.")).toBe("Two lines:\n$x$ starts the second.");
+    expect(norm(R`A lone variable \(x\) in a sentence.`)).toBe("A lone variable $x$ in a sentence.");
+    expect(norm(R`In brackets (\(x\)), after a dash—\(y\)—a colon:\(z\), a comma,\(w\).`)).toBe(
+      "In brackets ($x$), after a dash—$y$—a colon:$z$, a comma,$w$.",
+    );
+    expect(norm(R`**\(x\)** and |\(y\)| and "\(z\)"`)).toBe('**$x$** and |$y$| and "$z$"');
+    expect(norm(R`So:\[ x = 1 \]`)).toBe("So:$$x = 1$$");
+  });
+
+  it("reads a formula that follows one it has just written, though that one ends in )", () => {
+    expect(norm(R`\(a\)\(b\)\[c + d\]`)).toBe("$a$ $b$ $$c + d$$");
+    // nothing was written before this one: its ) is a closing bracket
+    expect(norm(R`f\(a\)\(b\)`)).toBe(R`f\(a\)\(b\)`);
+  });
+
+  it("leaves a \\[…\\] whose body is a reference: runs of letters and digits, a list or a range of them", () => {
+    for (const src of [
+      R`As shown \[1\], and again \[12\].`,
+      R`Sources \[1, 2\] and \[1,2;3\] and \[1-3\] and \[2–5\].`,
+      R`From \[S1\], \[S1, S3\] and \[S1-S3\].`,
+      R`Option \[a\], quoted \[sic\], choices \[a, b\].`,
+      R`\[1\] A numbered reference at the start of a line.`,
+      R`A single token \[ x \], \[ 42 \] or \[2x\] is not enough to be math.`,
+      R`Trailing \[1,\] and \[1-\] too.`,
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+  });
+
+  it("reads a \\[…\\] with an operator, a command, a script or two tokens as math", () => {
+    expect(norm(R`\[ x = 1 \]`)).toBe("$$x = 1$$");
+    expect(norm(R`\[ a - b \] and \[a-b\] and \[n-1\] and \[-1\]`)).toBe("$$a - b$$ and $$a-b$$ and $$n-1$$ and $$-1$$");
+    expect(norm(R`\[ x^2 \] and \[ a_1 \] and \[ \pi \] and \[ a/b \] and \[ |x| \] and \[ a < b \]`)).toBe(
+      R`$$x^2$$ and $$a_1$$ and $$\pi$$ and $$a/b$$ and $$|x|$$ and $$a < b$$`,
+    );
+    expect(norm(R`\[ 2 x \] and \[ a + b \] and \[ 1 - 3 \]`)).toBe("$$2 x$$ and $$a + b$$ and $$1 - 3$$");
+    // over several lines it is a display block, whatever it holds
+    expect(norm("The answer:\n\\[\n42\n\\]")).toBe("The answer:\n$$42$$");
+  });
+
+  it("has no such test for \\(…\\): a lone variable or number is inline math", () => {
+    expect(norm(R`Let \(x\) be \(2\) or \(n\), with \(a, b\) given.`)).toBe("Let $x$ be $2$ or $n$, with $a, b$ given.");
   });
 });
 
@@ -213,6 +275,7 @@ function rng(seed: number): () => number {
 const PIECES = [
   "\\(", "\\)", "\\[", "\\]", "\\\\", "\\", "$", "$$", "$$$", "\\$", "`", "``", "```", "~~~",
   "\n", "\n\n", "    ", "  ", " ", "> ", "- ", "1. ", "%", "x", "a = b", "\\frac{1}{2}", "&", "\t",
+  "1", "S1", ", ", "-", "arr", "(", ")", "]", ":",
 ];
 
 describe("normalizeMathDelimiters: properties", () => {
@@ -223,6 +286,8 @@ describe("normalizeMathDelimiters: properties", () => {
       R`\( a \( b \) c \)`,
       R`$\(x\)$`,
       R`$\[x\]`,
+      R`\(a\)\[1\]\[x + y\]`,
+      R`arr\[i\]\(a\)\[b + c\]`,
       "$$\\begin{bmatrix}\n1 & 2\n\\end{bmatrix}$$",
       "1. \\[\n   x\n   \\]\n\n    \\( y \\)",
     ]) {
@@ -257,6 +322,10 @@ describe("normalizeMathDelimiters: properties", () => {
       ("\\( x" + " ".repeat(40) + "\n").repeat(n / 4), // many lines, each looked ahead for a blank one
       "\\( a $ ".repeat(n),
       "- ".repeat(2 * n) + "\\( x \\)",
+      "a\\[".repeat(n) + "i\\]", // openers after a letter: none can open math
+      " \\[1\\]".repeat(n), // references, each read and left
+      "\\[" + "a".repeat(4 * n) + "\\]", // one long body that is not math
+      "\\[" + "1, ".repeat(n) + "x = 1\\]", // a long list that turns out to be math
     ];
     for (const src of hostile) {
       const started = performance.now();

@@ -104,6 +104,27 @@ describe.each(PROFILES)("math a tutor writes (%s)", (profile) => {
   });
 });
 
+describe.each(PROFILES)("brackets Markdown escapes in prose (%s)", (profile) => {
+  // MarkdownChat also draws study guides, quiz answers and flashcards, where
+  // `\[` and `\(` are escaped brackets far more often than math.
+  it.each([
+    [R`Read arr\[i\] and then arr\[i + 1\].`, "Read arr[i] and then arr[i + 1]."],
+    [R`Call f\(x\) on the cell x\[0\]\[1\].`, "Call f(x) on the cell x[0][1]."],
+    [R`As shown \[1\], and in \[2, 3\] and \[S1-S3\].`, "As shown [1], and in [2, 3] and [S1-S3]."],
+  ])("draws %s as Markdown always has: no math", (markdown, text) => {
+    const c = draw(markdown, profile);
+    expect(c.querySelector(".katex")).toBeNull();
+    expect(c.querySelector(".katex-error")).toBeNull();
+    expect(c.textContent).toBe(text);
+  });
+
+  it("still sets a lone variable in \\(…\\) as math, beside an escaped index", () => {
+    const c = draw(R`With \(x\) the index, arr\[i\] is read.`, profile);
+    expect(sources(c)).toEqual(["x"]);
+    expect(c.textContent).toContain("arr[i] is read.");
+  });
+});
+
 describe.each(PROFILES)("dollar signs that are money (%s)", (profile) => {
   it("shows \\$5 as a literal $5, not math", () => {
     const c = draw(R`It costs \$5 today.`, profile);

@@ -24,9 +24,24 @@
  * fences stand alone on their lines (remark-math reads that one itself), and
  * math over several lines of a block quote.
  *
- * One pass, no regular expression: every character is read a bounded number
- * of times, so a long unclosed opener costs what its length costs. The result
- * holds nothing this function would rewrite again.
+ * `\[` and `\(` are also how Markdown escapes a bracket, and this renderer
+ * draws study guides, quiz answers and flashcards too. Two rules keep an
+ * escaped bracket in prose as Markdown reads it:
+ *
+ *   - An opener directly after a letter, a digit, `]` or `)` is not math:
+ *     `arr\[i\]`, `f\(x\)`, `x\[0\]\[1\]`. Math starts a line or follows a
+ *     space or other punctuation (or a formula this function just wrote).
+ *   - A `\[…\]` on one line whose body is a reference, not math, stays:
+ *     nothing but runs of letters and digits, one of them (`1`, `S1`, `a`,
+ *     `sic`) or a list joined by commas or semicolons (`1, 2`), or a range
+ *     written tight between runs that hold a digit (`1-3`). Math has an
+ *     operator, a command, a script, or two tokens side by side. `\(…\)` has
+ *     no such test: `\(x\)` is the commonest formula a model writes.
+ *
+ * One pass, and no regular expression runs over the text (the only pattern
+ * tests one character): every character is read a bounded number of times, so
+ * a long unclosed opener costs what its length costs. The result holds nothing
+ * this function would rewrite again.
  */
 
 const isSpace = (c: string | undefined): boolean => c === " " || c === "\t" || c === "\r";
@@ -88,6 +103,40 @@ function closeOfDollars(src: string, from: number): number {
     j += run - 1;
   }
   return -1;
+}
+
+/** A letter or a digit, in any script. It tests one character: nothing to backtrack over. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+const isDigit = (c: string): boolean => c >= "0" && c <= "9";
+
+/** Whether the body of a `\[…\]` reads as a reference or an index and not as
+ *  math (the second rule of the file comment). */
+function citationLike(body: string): boolean {
+  if (body.includes("\n")) return false; // a reference does not run over lines
+  const text = body.trim();
+  let rangeEnd = false; // the run being read closes a range: it must hold a digit
+  let k = 0;
+  while (k < text.length) {
+    const start = k;
+    let hasDigit = false;
+    for (; k < text.length && WORD_CHAR.test(text[k]); k++) hasDigit ||= isDigit(text[k]);
+    // no run where one must stand (an operator, a command, "-1"), or "1-b"
+    if (k === start || (rangeEnd && !hasDigit)) return false;
+    rangeEnd = false;
+    if (k === text.length) return true;
+    if (text[k] === "-" || text[k] === "–") {
+      if (!hasDigit) return false; // "a-b", "n-1": a difference
+      rangeEnd = true;
+      k++;
+      continue;
+    }
+    while (isSpace(text[k])) k++;
+    if (text[k] !== "," && text[k] !== ";") return false; // "x = 1", "x^2", two tokens side by side
+    k++;
+    while (isSpace(text[k])) k++;
+  }
+  return true;
 }
 
 /** A line of math without its TeX comment (`%` to the end of the line). */
@@ -274,15 +323,25 @@ class Normalizer {
 
   private backslash(i: number): number {
     const next = this.src[i + 1];
-    if (next === "(") return this.texMath(i, ")");
-    if (next === "[") return this.texMath(i, "]");
-    // a pair (`\\`, `\$`, an escaped backtick); a line break stays a line start
+    if ((next === "(" || next === "[") && this.opensMath(i)) return this.texMath(i, next === "(" ? ")" : "]");
+    // a pair (`\\`, `\$`, an escaped bracket or backtick); a line break stays a line start
     return next === undefined || next === "\n" ? i + 1 : i + 2;
   }
 
+  /** Whether a `\(` or `\[` at `open` stands where math can start (the first
+   *  rule of the file comment): not directly after a letter, a digit, `]` or
+   *  `)`. A formula just written before it counts as math, not as its `)`. */
+  private opensMath(open: number): boolean {
+    if (open === this.copied) return true; // the start of the text, or right after a formula
+    const before = this.src[open - 1];
+    return before !== "]" && before !== ")" && !WORD_CHAR.test(before);
+  }
+
   private texMath(open: number, closer: ")" | "]"): number {
-    const close = closeOfTexMath(this.src, open + 2, closer);
+    const { src } = this;
+    const close = closeOfTexMath(src, open + 2, closer);
     if (close === -1) return open + 2;
+    if (closer === "]" && citationLike(src.slice(open + 2, close))) return open + 2;
     return this.rewrite(open, close, closer === ")" ? "$" : "$$") ? close + 2 : open + 2;
   }
 
