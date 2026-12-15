@@ -76,6 +76,55 @@ number word also when it quantifies a word of `given` ("two nonzero terms"
 for an item asking how many nonzero terms).
 `leak_spans` returns the served-mode hits. Default mode ignores both.
 
+TWO VIEWS (spec §13 A173, #920). The rules above match plain-text tokens, and
+LaTeX splits a match: "6x^2" is no token run of "$6 \\cdot x^{2}$", "1/2" none
+of "\\frac{1}{2}". So EVERY reader — detect_leak in default, strict and served
+mode, leak_spans, served_rules / served_text / served_leaked,
+confront_text_states_answer — judges two views and takes the UNION of their
+hits:
+
+- the RAW view: the rules built from the reference, final answer and option
+  text as written, against the emitted text as written (and `given` as
+  written). This is the detector as it was before A173, rule for rule.
+- the RENDERED view: the rules built from the same three as a student sees
+  them rendered (learning/tex_plain.py: "\\frac{1}{2}" is "1/2", "x^{2}" is
+  "x^2", "\\cdot" is "*", "\\pi" is "π", "\\sqrt{2}" is "√2", wrappers and
+  math delimiters dropped, a JSON-eaten "\\frac" read as written), against
+  the emitted text as rendered (and `given` as rendered). canonical_answer
+  and correct_option are the same in both views. One letter in text emphasis
+  keeps it for rule 2a: "\\boxed{C}" reads "[C]", "\\textbf{C}" / "\\emph{C}"
+  / "\\textit{C}" / "\\underline{C}" read "_C_", as Markdown's "**C**" does;
+  a math font ("\\mathbf{A}", a matrix) is no emphasis.
+
+Each view is judged whole and alone — its own tokens, its own provenance (the
+rendered text against the rendered `given`), its own answer position — so:
+
+1. SUPERSET. A text the raw view flags is flagged, under the raw view's
+   detector name (the rendered view is asked only when the raw one finds
+   nothing; leak_spans returns both views' spans, sorted).
+2. IDENTITY. When neither the emitted text nor the reference, the final
+   answer, the option text or `given` holds TeX (tex_plain.has_tex), the
+   rendered view is the raw view over again and is not read: verdicts and
+   spans are exactly the raw view's.
+3. No new exception. A final answer that renders to no answer token (a bare
+   "\\quad") switches the rendered view off for that item; a missing or empty
+   final answer is the ValueError it always was, raised by the raw view.
+4. A hit of the rendered view is reported in SOURCE coordinates (the stream
+   stops before the sentence holding the first hit): every rendered character
+   carries the span of the source unit it came from, the whole
+   "\\frac{…}{…}" for any character of a fraction.
+
+Known limits. The rendered view's are tex_plain's (its docstring): no math
+mode; letters keep the source's spacing ("2\\pi r" is "2πr", "2\\pi\\,r" is
+"2π r", and each matches only the plain answer spelled the same way); a
+notation and its reading in words are different runs, as in plain text. One
+is the union's: a hit of the raw view stays a hit even where the rendered
+view reads the text as a copy of `given` — "$\\frac{x}{2}$" re-spelling a
+prompt's "x/2" is no copy to the raw view (its tokens are "frac", "x", "2"),
+so a final answer "x" or "2" is flagged there, as it was before A173. A
+brace-only re-spelling ("3x^{2}" for "3x^2") has the plain tokens and is a
+copy in both views.
+
 The reference is never parsed for a final answer (A34): extracting one from
 free text is an unbounded heuristic, and the generator knows the answer, so
 it states it. A missing or empty final_answer is a programmer error
@@ -117,6 +166,7 @@ from learning.checks import (
     written_value,
 )
 from learning.ladder import Rung
+from learning.tex_plain import Detexed, detex, has_tex
 
 Detector = Literal["none", "ngram", "final_answer", "option"]
 WITHHELD = "[withheld]"
@@ -557,7 +607,7 @@ def _numeric_hits(
 
 
 class _Rules(NamedTuple):
-    """Everything one detect_leak / leak_spans call checks, built once per call."""
+    """Everything ONE VIEW of a detect_leak / leak_spans call checks, built once per call."""
 
     grams: set[tuple[str, ...]]
     n: int
@@ -568,7 +618,7 @@ class _Rules(NamedTuple):
     numeric: _Numeric | None  # strict: the numeric answer's value
 
 
-def _rules(
+def _view_rules(
     reference: str,
     final_answer: str,
     canonical_answer: str | None,
@@ -582,6 +632,61 @@ def _rules(
     option_run = answer_run(option_text) if strict and option_text else ()
     numeric = _numeric(final_answer, answer) if strict else None
     return _Rules(grams, n, answer, option, strict, option_run, numeric)
+
+
+# ── the two views (spec §13 A173; module docstring, TWO VIEWS) ──────────────
+
+
+def _seen(text: str) -> str:
+    """`text` as the student sees it rendered (learning.tex_plain), one
+    emphasised letter keeping its emphasis for the option rule."""
+    return detex(text, marks=True).text
+
+
+class _ItemRules(NamedTuple):
+    """One item's rules for both views, built once per call (or per turn)."""
+
+    raw: _Rules  # built from the reference, final answer and option text as written
+    # Built from the same three as rendered: `raw` itself when none of them
+    # holds TeX; None when the rendered final answer has no answer token (that
+    # view then finds nothing — never a new ValueError).
+    tex: _Rules | None
+
+
+def _rules(
+    reference: str,
+    final_answer: str,
+    canonical_answer: str | None,
+    correct_option: str | None,
+    strict: bool,
+    option_text: str | None,
+) -> _ItemRules:
+    raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
+    if not (has_tex(reference) or has_tex(final_answer) or has_tex(option_text)):
+        return _ItemRules(raw, raw)
+    try:
+        tex = _view_rules(
+            _seen(reference),
+            _seen(final_answer),
+            canonical_answer,
+            correct_option,
+            strict,
+            _seen(option_text) if option_text else option_text,
+        )
+    except ValueError:
+        tex = None
+    return _ItemRules(raw, tex)
+
+
+def _rendered(emitted: str, rules: _ItemRules) -> tuple[str, _Rules] | None:
+    """The rendered view of a check outside served mode: (the text as
+    rendered, that view's rules). None when it is the raw view over again (no
+    TeX in the text or in the rules' inputs) or finds nothing (`rules.tex`)."""
+    if rules.tex is None:
+        return None
+    if has_tex(emitted):
+        return _seen(emitted), rules.tex
+    return None if rules.tex is rules.raw else (emitted, rules.tex)
 
 
 def _same_lemma(token: str, answer: str) -> bool:
@@ -739,6 +844,14 @@ def confront_text_states_answer(
     derivative of the inner function") without stating the answer, and the
     tutor reply the line primes is leak-checked on its own."""
     rules = _rules("", final_answer, canonical_answer, correct_option, True, option_text)
+    if _states_answer(text, rules.raw):
+        return True
+    rendered = _rendered(text, rules)
+    return rendered is not None and _states_answer(*rendered)
+
+
+def _states_answer(text: str, rules: _Rules) -> bool:
+    """One view of `confront_text_states_answer`: the strict option and final-answer rules."""
     toks = answer_tokens(text)
     if _option_hits(text, rules.option, strict=True) or _option_text_hits(toks, rules):
         return True
@@ -786,10 +899,19 @@ class GivenText(NamedTuple):
 
     grams: set[tuple[str, ...]]  # `_given_grams(given)`: the provenance rule
     words: set[str]  # its 3+-letter words: `_quantifies_given`
+    # The same two read off `given` as rendered — what the rendered view's
+    # provenance is judged against; None when `given` holds no TeX (that view
+    # then reads the fields above).
+    tex: GivenText | None = None
+
+
+def _given_view(given: str) -> GivenText:
+    return GivenText(_given_grams(given), {w.lower() for w in re.findall(r"[A-Za-z]{3,}", given)})
 
 
 def given_text(given: str) -> GivenText:
-    return GivenText(_given_grams(given), {w.lower() for w in re.findall(r"[A-Za-z]{3,}", given)})
+    raw = _given_view(given)
+    return raw._replace(tex=_given_view(_seen(given))) if has_tex(given) else raw
 
 
 class ServedText(NamedTuple):
@@ -807,11 +929,17 @@ class ServedText(NamedTuple):
     given_words: set[str]
     lemma_index: dict[str, list[int]]
     ngram_sets: dict[int, set[tuple[str, ...]]]  # n → the text's n-grams (filled on use)
+    # The rendered view (spec §13 A173): the same reading of the text as
+    # rendered, against `given` as rendered. None when it is this view over
+    # again (no TeX in the text or in `given`).
+    tex: ServedText | None = None
+    # On a rendered view of a text that held TeX: per character of `text`, its
+    # span in the SOURCE the hits are reported in (learning.tex_plain).
+    origin: list[tuple[int, int]] | None = None
 
 
-def served_text(text: str, given: GivenText | str) -> ServedText:
-    if isinstance(given, str):
-        given = given_text(given)
+def _view_text(text: str, given: GivenText) -> ServedText:
+    """One view of a served text, prepared against one view of `given`."""
     ascii_spans = [(m.start(), m.end()) for m in _TOKEN.finditer(text)]
     toks = answer_tokens(text)
     return ServedText(
@@ -828,8 +956,57 @@ def served_text(text: str, given: GivenText | str) -> ServedText:
     )
 
 
-def _served_hits_on(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]:
-    """`_served_hits` on a prepared text: every rule's hits in served mode,
+def served_text(text: str, given: GivenText | str, *, seen: Detexed | None = None) -> ServedText:
+    """`text` prepared for served mode, both views. `seen`: the text as
+    rendered (`detex(text, marks=True)`), when the caller has it — the served
+    scan passes the window of a longer text's rendering; else it is read here
+    when the text holds TeX."""
+    if isinstance(given, str):
+        given = given_text(given)
+    raw = _view_text(text, given)
+    if seen is None and has_tex(text):
+        seen = detex(text, marks=True)
+    if seen is not None:
+        tex = _view_text(seen.text, given.tex or given)._replace(origin=seen.spans)
+    elif given.tex is not None:  # the same text, judged against `given` as rendered
+        runs = _copied_runs(text, "", toks=raw.toks, grams=given.tex.grams)
+        tex = raw._replace(runs=runs, given_words=given.tex.words)
+    else:
+        return raw
+    return raw._replace(tex=tex)
+
+
+def _rendered_view(st: ServedText, rules: _ItemRules) -> tuple[ServedText, _Rules] | None:
+    """The rendered view of a served check: (the prepared text as rendered,
+    that view's rules). None when it is the raw view over again (no TeX in the
+    text, in `given` or in the rules' inputs) or finds nothing (`rules.tex`)."""
+    if rules.tex is None:
+        return None
+    if st.tex is not None:
+        return st.tex, rules.tex
+    return None if rules.tex is rules.raw else (st, rules.tex)
+
+
+def _rendered_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The rendered view's served-mode hits, their spans mapped back to the SOURCE."""
+    view = _rendered_view(st, rules)
+    if view is None:
+        return []
+    hits = _view_hits(*view)
+    origin = view[0].origin
+    if origin is None:
+        return hits
+    return [(origin[a][0], origin[b - 1][1], d) for a, b, d in hits if b > a]
+
+
+def _served_hits_on(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """`_served_hits` on a prepared text: both views' hits (the raw view's
+    first), every span in the source text."""
+    return _view_hits(st, rules.raw) + _rendered_hits(st, rules)
+
+
+def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]:
+    """One view's hits on its prepared text: every rule's hits in served mode,
     labelled with their detector: copies of `given` dropped, strict number words
     and standalone letters kept only in answer position."""
     text = st.text
@@ -864,7 +1041,7 @@ def _served_hits_on(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detec
     return [h for h in hits if not _inside_copy((h[0], h[1]), st.runs)]
 
 
-def _served_hits(text: str, rules: _Rules, given: str) -> list[tuple[int, int, Detector]]:
+def _served_hits(text: str, rules: _ItemRules, given: str) -> list[tuple[int, int, Detector]]:
     """Every rule's hits in served mode (`_served_hits_on` of the prepared text)."""
     return _served_hits_on(served_text(text, given), rules)
 
@@ -876,18 +1053,20 @@ def served_rules(
     canonical_answer: str | None = None,
     correct_option: str | None = None,
     option_text: str | None = None,
-) -> _Rules:
+) -> _ItemRules:
     """The strict served-mode rules of one item, built once (PKG-14, spec §13
-    A101) — the rules `detect_leak(strict=True, given=…)` builds per call.
+    A101) — the rules `detect_leak(strict=True, given=…)` builds per call, for
+    both views.
     ValueError exactly where detect_leak raises (no final answer, a bad
     correct_option)."""
     return _rules(reference, final_answer, canonical_answer, correct_option, True, option_text)
 
 
-def served_leaked(st: ServedText, rules: _Rules) -> bool:
+def served_leaked(st: ServedText, rules: _ItemRules) -> bool:
     """`detect_leak(..., strict=True, given=…).leaked` below H6, on a prepared
-    text and prebuilt rules: the same hits, so the same verdict."""
-    return bool(_served_hits_on(st, rules))
+    text and prebuilt rules: the same hits, so the same verdict (the rendered
+    view is read only when the raw one finds nothing)."""
+    return bool(_view_hits(st, rules.raw)) or bool(_rendered_hits(st, rules))
 
 
 def leak_spans(
@@ -938,11 +1117,26 @@ def detect_leak(
     if Rung(rung) >= Rung.H6:
         return LeakVerdict(False, "none")
     if given is not None:  # served mode (module docstring)
-        found = {d for _, _, d in _served_hits(emitted, rules, given)}
-        for detector in ("ngram", "final_answer", "option"):
-            if detector in found:
-                return LeakVerdict(True, detector)
-        return LeakVerdict(False, "none")
+        st = served_text(emitted, given)
+        return _first_detector(_view_hits(st, rules.raw)) or _first_detector(
+            _rendered_hits(st, rules)
+        ) or LeakVerdict(False, "none")
+    verdict = _view_verdict(emitted, rules.raw)
+    rendered = None if verdict.leaked else _rendered(emitted, rules)
+    return verdict if rendered is None else _view_verdict(*rendered)
+
+
+def _first_detector(hits: list[tuple[int, int, Detector]]) -> LeakVerdict | None:
+    """The verdict of one view's served-mode hits, by the rules' precedence; None for no hit."""
+    found = {d for _, _, d in hits}
+    for detector in ("ngram", "final_answer", "option"):
+        if detector in found:
+            return LeakVerdict(True, detector)
+    return None
+
+
+def _view_verdict(emitted: str, rules: _Rules) -> LeakVerdict:
+    """One view of a check outside served mode, the rules in their precedence."""
     if rules.grams & _ngrams(tokens(emitted), rules.n):
         return LeakVerdict(True, "ngram")
     toks = answer_tokens(emitted)
