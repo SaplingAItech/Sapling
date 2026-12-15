@@ -200,6 +200,10 @@ const FLAG_KILL_SWITCHES = [
   // services/documents/originals.py (#1087): keeping uploaded originals. The
   // worker's document.process keeps them too, so it reads it.
   "document_originals",
+  // services/documents/blob_gc.py (#1087): the daily GC of uploaded originals
+  // (a step of the account purge pass). No job reads it; shared so the switch
+  // reads the same on every service.
+  "document_blob_gc",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

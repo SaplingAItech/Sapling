@@ -15,8 +15,9 @@ Deleted (directly, or through the FK cascades noted):
   `course_chunks` still carrying `uploader_id = user`. A document's kept
   original (#1087: `documents.blob_sha256` → `document_blobs`, one object
   per school and hash, shared by every document with the same bytes) is not
-  the student's row: deleting the documents unlinks it, and the GC sweeper
-  removes an object once no live document links it.
+  the student's row: deleting the documents unlinks it, and the originals GC
+  (`services/documents/blob_gc.py`, a step of the daily account purge pass)
+  removes an object once no document, live or in the Trash, links it.
 * notes → note_concepts
 * flashcards
 * flashcard_sets (saved selections; they own no cards)
