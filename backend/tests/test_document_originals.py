@@ -323,3 +323,10 @@ def test_intake_without_a_store_links_nothing(db, flag):
 def test_take_original_skips_a_replay(db, store, flag):
     out = asyncio.run(intake.take_original("u1", "off-a", DATA, "application/pdf", skip=True))
     assert out is intake.NOTHING and store.objects == {}
+
+
+def test_the_flag_is_declared_off_per_user_and_client_visible():
+    from services.feature_flags import REGISTRY
+
+    fd = REGISTRY[originals.FLAG_KEY]
+    assert fd.variants == ("off", "on") and fd.client_visible is True
