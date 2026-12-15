@@ -62,6 +62,13 @@ const KATEX_MACROS: Readonly<Record<string, string>> = Object.freeze({
 // stays in that message and no other message's reaches it (Z32).
 const SHARED_KATEX_MACROS: Record<string, string> = { ...KATEX_MACROS };
 
+// What KaTeX does with a formula it cannot set. rehype-katex never lets one
+// throw: the source is shown as text (`.katex-error`, the parse error in its
+// title), and an unknown command is shown inside its formula, both in this
+// colour. A token, AA as body text on the chat's surfaces (5.9:1 on --bg);
+// KaTeX's own default is a raw #cc0000.
+const KATEX_ERROR_COLOR = "var(--err)";
+
 const CALLOUT_NAMES = new Set([
   "theorem",
   "definition",
@@ -364,7 +371,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
         }
         rehypePlugins={[
           // Z32: inert, a fresh copy of the pristine table per render
-          [rehypeKatex, { macros: inert ? { ...KATEX_MACROS } : SHARED_KATEX_MACROS, strict: "ignore" }],
+          [rehypeKatex, { macros: inert ? { ...KATEX_MACROS } : SHARED_KATEX_MACROS, strict: "ignore", errorColor: KATEX_ERROR_COLOR }],
           rehypeExtractDiagramBlocks,
           [rehypeHighlight, { detect: true, ignoreMissing: true }],
         ]}
