@@ -884,6 +884,22 @@ def _hermetic_supabase_client(request, monkeypatch, _hermetic_egress_floor):
 
 
 @pytest.fixture(autouse=True)
+def _hermetic_blob_store(monkeypatch):
+    """No test may reach R2 (#1087, services/blob_store.py). A developer's
+    .env can carry real ORIGINALS_R2_* values, so they are blanked: the store
+    is "not configured" unless a test installs one (`blob_store.use(
+    MemoryBlobStore())`); the override is dropped after every test."""
+    from services import blob_store
+
+    for name in ("ORIGINALS_R2_ACCOUNT_ID", "ORIGINALS_R2_ACCESS_KEY_ID",
+                 "ORIGINALS_R2_SECRET_ACCESS_KEY", "ORIGINALS_R2_BUCKET"):
+        monkeypatch.delenv(name, raising=False)
+    blob_store.reset_for_tests()
+    yield
+    blob_store.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _hermetic_email_transport(monkeypatch):
     """No test may send real email. A developer's .env can carry a real
     RESEND_API_KEY (config.py load_dotenv()s it), so force the kill switch on
