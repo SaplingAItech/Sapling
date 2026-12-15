@@ -184,6 +184,9 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
+  // services/rag_service.py: the embedding cache (#1087). The worker's
+  // document.index job embeds chunks, so it reads it.
+  "embedding_cache",
   // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
   // reads it; shared so the switch reads the same everywhere.
   "mcp_connect",
