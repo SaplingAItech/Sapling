@@ -388,12 +388,14 @@ export async function queryRaw(
 }
 
 /**
- * Mark a student's stored quiz v2 items as keyed from course material.
+ * Mark a student's stored quiz v2 items as verified and keyed from course
+ * material.
  *
- * Only an answer whose key was written from course material is evidence
- * (Trov #175, `services/grounding/provenance.py`). The function-mode stack
- * has no retrieval, so the scripted writer's items are stored "ungrounded"
- * and rightly move nothing. A journey that covers the path a student is on
+ * Only a verified item whose key was written from course material is
+ * evidence (Trov #175, `services/quiz_v2/evidence.py::exclusions`). The
+ * function-mode stack has no retrieval, so the scripted writer's items are
+ * stored `gate: practice`, `key_source: ungrounded`, and rightly move
+ * nothing. A journey that covers the path a student is on
  * (answer, evidence, mastery line) stores what a real generation over the
  * course's material stores, here, after the items exist and before the
  * answer.
@@ -402,7 +404,8 @@ export async function markQuizV2ItemsCourseMaterial(userId: string): Promise<voi
   await withDb(async (client) => {
     await client.query(
       "update quiz_v2_items i set generation_meta = "
-      + "jsonb_set(coalesce(i.generation_meta, '{}'::jsonb), '{key_source}', '\"course_material\"') "
+      + "coalesce(i.generation_meta, '{}'::jsonb) "
+      + "|| '{\"key_source\": \"course_material\", \"gate\": \"verified\"}'::jsonb "
       + "from quiz_v2_sessions s where s.id = i.session_id and s.user_id = $1",
       [userId],
     );

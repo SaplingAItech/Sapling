@@ -103,8 +103,9 @@ test.describe("quiz v2", () => {
     );
     expect(beforeAnswer[0].n).toBe(0);
 
-    // The function-mode writer's items are "ungrounded" and rightly move
-    // nothing; store what a real generation over course material stores.
+    // The function-mode writer's items are practice-only (unverified,
+    // ungrounded) and rightly move nothing; store what a real generation
+    // over course material stores.
     await markQuizV2ItemsCourseMaterial(USER_ACTIVE);
 
     // ── the session ─────────────────────────────────────────────────────
