@@ -7,8 +7,9 @@
  * frozen at 2026-03-11T12:00:00Z, timezone pinned — so re-running produces
  * the same pixels rather than a fresh set of diffs.
  *
- * Gated on GALLERY_SHOTS_DIR: unset, the normal lane collects these and skips
- * them for nothing. `scripts/gallery-shots.sh` is what sets it.
+ * A tool, not a journey: it lives in e2e/tools/ and only
+ * `playwright.tools.config.ts` collects it. Gated on GALLERY_SHOTS_DIR, which
+ * `scripts/gallery-shots.sh` sets (`make gallery-shots`).
  *
  * NOTE the import: `test` comes from @playwright/test directly, NOT from
  * support/fixtures.ts. That module's autouse `dbReset` fixture truncates and
@@ -22,8 +23,8 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { GALLERY_SHOTS } from "../src/lib/landing/companionContent";
-import { FRONTEND_URL } from "./support/stack";
+import { GALLERY_SHOTS } from "../../src/lib/landing/companionContent";
+import { FRONTEND_URL } from "../support/stack";
 
 const OUT_DIR = process.env.GALLERY_SHOTS_DIR?.trim();
 
