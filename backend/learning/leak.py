@@ -190,6 +190,7 @@ import math
 import os
 import re
 import unicodedata
+from bisect import bisect_right
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Literal, NamedTuple
@@ -1099,9 +1100,16 @@ def _copied_runs(
 
 
 def _inside_copy(span: tuple[int, int], runs: list[tuple[int, int]]) -> bool:
-    """The hit lies inside a copied run that reaches past it."""
+    """The hit lies inside a copied run that reaches past it. `runs` are
+    sorted and apart (`_copied_runs` joins overlapping ones), so only the last
+    run starting at or before the hit can hold it (a bisect, not a scan: a
+    long text of copies has as many runs as hits)."""
     a, b = span
-    return any(ra <= a and b <= rb and (ra < a or b < rb) for ra, rb in runs)
+    k = bisect_right(runs, (a, math.inf)) - 1
+    if k < 0:
+        return False
+    ra, rb = runs[k]
+    return ra <= a and b <= rb and (ra < a or b < rb)
 
 
 class GivenText(NamedTuple):

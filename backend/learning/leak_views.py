@@ -38,7 +38,7 @@ is matched there only where the text sets it as a word (outside a span, in
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from typing import NamedTuple
 
 from learning.tex_plain import Detexed, detex, folds, has_math, has_tex, read_as_math
@@ -50,6 +50,8 @@ _MATH_LETTER_RUN = 3
 _LETTER_RUN = re.compile(r"[^\W\d_]+")
 #: characters in markup that are never part of an answer token
 _NO_TOKEN = frozenset(" \t\r\n\f\v\\{}$")
+#: past the end of any text (a bisect key)
+_FAR = 1 << 62
 
 
 def seen(text: str | None) -> str:
@@ -140,5 +142,14 @@ def coverage(
 
 def covered(start: int, end: int, cover: tuple[tuple[int, int], ...]) -> bool:
     """A hit text[start:end] of the source view lies wholly inside one covered
-    stretch that reaches past it (the provenance rule's "reaching past")."""
-    return any(a <= start and end <= b and (a < start or end < b) for a, b in cover)
+    stretch that reaches past it (the provenance rule's "reaching past").
+    `cover` comes from monotone spans, so its starts and its ends never
+    decrease: only the stretches that start at or before the hit and end at
+    or after it are looked at, from the last one back."""
+    k = bisect_right(cover, (start, _FAR)) - 1
+    while k >= 0 and cover[k][1] >= end:
+        a, b = cover[k]
+        if a <= start and (a < start or end < b):
+            return True
+        k -= 1
+    return False

@@ -500,6 +500,28 @@ def test_f5_huge_numbers_neither_raise_nor_stall():
     assert time.perf_counter() - started < 2.0
 
 
+@pytest.mark.parametrize(
+    "text, item, given",
+    [
+        ("$x/2 + 3 = 4$ " * 3000, dict(final_answer="2", canonical_answer="2"), "Solve x/2 + 3 = 4."),
+        (r"$\frac{x}{2} + 3 = 4$ " * 2000, dict(final_answer="x = 2", canonical_answer="2"), "Solve x/2 + 3 = 4."),
+        ("$" + "P V = n R T " * 4000 + "$", dict(final_answer="PV = nRT"), "Use PV = nRT."),
+        ("$" + r"2\, " * 10000 + "$", dict(final_answer="2", canonical_answer="2"), ""),
+        ("$" + r"\left( \right) " * 4000 + "$", dict(final_answer="right"), ""),
+    ],
+    ids=["plain-copies", "frac-copies", "letters-apart", "thin-spaces", "macro-names"],
+)
+def test_long_texts_of_copies_markup_and_math_stay_linear(text, item, given):
+    """Every view, every dismissal: a 40k-60k text made of nothing but
+    copies of `given`, markup or letters apart is judged in seconds (a hit
+    looks up its copy and its markup by bisection, never by a scan)."""
+    started = time.perf_counter()
+    for strict in (False, True):
+        detect_leak(reference=R, emitted=text, rung=Rung.H1, strict=strict, **item)
+        detect_leak(reference=R, emitted=text, rung=Rung.H1, strict=strict, given=given, **item)
+    assert time.perf_counter() - started < 15.0
+
+
 # ── round 2: markup a student never sees is no statement ─────────────────────
 
 
