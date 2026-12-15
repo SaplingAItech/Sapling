@@ -507,9 +507,8 @@ def recent_questions(
             qhash = str(row["question_hash"])
             if len(kept) >= per_concept or any(qhash == h for h, _ in kept):
                 continue
-            payload = decrypt_json_column(
-                row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
-            kept.append((qhash, display_stem(payload)))
+            payload = decrypt_json_column(row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row))
+            kept.append((qhash, display_stem(payload or {})))
     return found
 
 

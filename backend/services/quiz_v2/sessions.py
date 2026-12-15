@@ -333,14 +333,12 @@ async def build(
         ):
             yield frame
     except QuizV2Error as exc:
-        # `.value`, not `str()`: a str-Enum's str() is "QuizV2ErrorCode.X",
-        # and the frontend maps the stable machine string.
+        # `.value`: a str-Enum's str() is "QuizV2ErrorCode.X"; the frontend maps the machine string.
         code = getattr(exc.code, "value", exc.code)
         await progress.fail(code, retryable=exc.retryable)
-        detail = getattr(exc, "machine_detail", None)
-        telemetry.generation_failed(
-            user_id=user_id, session_id=session_id, code=code,
-            dropped=detail.get("dropped") if isinstance(detail, dict) else None)
+        detail = getattr(exc, "machine_detail", None) or {}
+        telemetry.generation_failed(user_id=user_id, session_id=session_id, code=code,
+                                    dropped=detail.get("dropped") if isinstance(detail, dict) else None)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
