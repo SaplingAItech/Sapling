@@ -21,7 +21,6 @@
   "route_file_lines": {},
   "source_file_lines": {
     "agents/_providers.py": 1839,
-    "agents/function_handlers_e2e.py": 2143,
     "agents/grader.py": 1425,
     "agents/loop_tutor.py": 1314,
     "db/local_study_data/bio110_guides.py": 952,
