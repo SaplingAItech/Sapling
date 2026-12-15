@@ -53,7 +53,10 @@ converges on re-run, because every import starts with that wipe. Row ids are
 preserved — the target's copies of them were just wiped.
 
 Never copied: OAuth tokens, Sapling MCP grants (`mcp_connections`, `mcp_auth_codes`;
-the copied rows keep their provenance but not `mcp_connection_id`), roles, social (rooms/friendships), telemetry
+the copied rows keep their provenance but not `mcp_connection_id`), uploaded
+originals (`documents.blob_sha256` is dropped: the object lives in the source
+environment's bucket; `document_blobs` / `document_blob_blocks` are per-school
+and global, never per-user), roles, social (rooms/friendships), telemetry
 (events/llm_usage), feedback/issue reports, gradescope links (credentials do not
 move), cosmetics (`equipped_*`/`featured_*` ids), `avatar_url` (storage buckets
 differ), `course_chunks`, `check_items`, in-flight staging (`document_uploads`,
@@ -985,6 +988,10 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
         out["course_id"] = course_map[src]
     if name == "documents":
         out.update(_DOCUMENT_INDEX_RESET)
+        # #1087: the kept original lives in THIS environment's bucket only,
+        # so the copy is not linked to one (the column is left out, which
+        # also imports into a target that does not have it yet).
+        out.pop("blob_sha256", None)
         # A soft-deleted document is never claimed by the sweeper anyway;
         # 'skipped' keeps it out of the admin unindexed list too.
         out["index_status"] = "skipped" if out.get("deleted_at") else "pending"

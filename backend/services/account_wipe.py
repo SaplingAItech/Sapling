@@ -12,7 +12,11 @@ Deleted (directly, or through the FK cascades noted):
   and the check items drafted from them retired
   (`check_item_service.retire_items_for_documents`, A23: a classmate is never
   served an item drafted from a withdrawn upload), then any private
-  `course_chunks` still carrying `uploader_id = user`
+  `course_chunks` still carrying `uploader_id = user`. A document's kept
+  original (#1087: `documents.blob_sha256` → `document_blobs`, one object
+  per school and hash, shared by every document with the same bytes) is not
+  the student's row: deleting the documents unlinks it, and the GC sweeper
+  removes an object once no live document links it.
 * notes → note_concepts
 * flashcards
 * flashcard_sets (saved selections; they own no cards)
