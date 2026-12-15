@@ -72,6 +72,13 @@ class _Handle:
         self.db.rows[self.name].append(dict(row))
         return [dict(row)]
 
+    def update(self, data, filters=None, **_):
+        self.db._note(self.name, "update")
+        hits = [r for r in self.db.rows[self.name] if match_filters(r, filters)]
+        for r in hits:
+            r.update(data)
+        return [dict(r) for r in hits]
+
     def delete(self, filters):
         self.db._note(self.name, "delete")
         gone = [r for r in self.db.rows[self.name] if match_filters(r, filters)]
@@ -171,6 +178,8 @@ def test_stores_once_per_school_encrypted_and_bound_to_its_key(db, store, flag):
     assert sealed.startswith(b"enc2:")  # always v2, whatever ENCRYPTION_WRITE_V2 says
     assert decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key)) == DATA
     (row,) = db.rows["document_blobs"]
+    renewed = row.pop("created_at")  # the second upload renewed the GC grace (blob_gc.py)
+    assert renewed
     assert row == {"school_scope": "school-1", "sha256": SHA, "byte_size": len(DATA),
                    "mime_type": "application/pdf", "storage_key": key}
     assert all(svc for name, _verb, svc in db.calls if name.startswith("document_"))
@@ -202,7 +211,7 @@ def test_a_blocked_file_is_never_stored(db, store, flag):
 
 
 @pytest.mark.parametrize("broken", [
-    ("document_blob_blocks", "select"), ("document_blobs", "select"),
+    ("document_blob_blocks", "select"), ("document_blobs", "update"),
     ("document_blobs", "insert_ignore_duplicates"),
 ])
 def test_a_database_failure_never_raises(db, store, flag, broken):
@@ -304,7 +313,7 @@ def test_intake_refuses_blocked_bytes(db, store, flag):
 
 
 @pytest.mark.parametrize("broken", [
-    ("document_blob_blocks", "select"), ("courses", "select"), ("document_blobs", "select"),
+    ("document_blob_blocks", "select"), ("courses", "select"), ("document_blobs", "update"),
 ])
 def test_intake_failures_are_the_flag_off_answer(db, store, flag, broken):
     db.fail.add(broken)

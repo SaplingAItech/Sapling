@@ -94,7 +94,8 @@ from services.documents.scan import (  # noqa: F401  (re-export, #118)
 )
 from services.documents.library import (  # noqa: F401  (re-export, #118)
     _courses_for_offerings, hard_delete_document, list_trashed_documents,
-    list_user_documents, restore_document, soft_delete_document, update_document_row,
+    list_user_documents, read_owned_document, restore_document, soft_delete_document,
+    update_document_row,
 )
 from services.documents import folders as folders_service, library_api, take_original
 from services.documents.page_count import page_count_of
@@ -153,12 +154,7 @@ async def _session_or_self(user_id: str | None, request: Request) -> str:
 
 async def _require_owned_document(document_id: str, user_id: str) -> None:
     """404 unless the document is this user's and not soft-deleted."""
-    docs = await table("documents").aselect(
-        "id",
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
-        limit=1,
-    )
-    if not docs:
+    if await read_owned_document(document_id, user_id) is None:
         raise HTTPException(status_code=404, detail="Document not found.")
 
 
