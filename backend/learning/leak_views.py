@@ -21,6 +21,7 @@ source view the rendering contradicts:
     views_of(text)               the same, none for a text that is its own
                                  rendering
     hidden_of(text, views) / dismissed(a, b, hidden) / coverage(runs, origin)
+    / unread_tex(text, rendering) / read_runs(runs, origin, unread)
                                  the dismissals (leak.py, DISMISSALS)
 
 Stdlib, learning.tex_plain and learning.checks (answer tokens) only, no I/O.
@@ -176,6 +177,46 @@ def _all_tokens_hidden(start: int, end: int, hidden: Hidden) -> bool:
                 return False
             found = True
     return found
+
+
+#: what tex_plain reads as TeX (tex_tables._TEX): a backslash, a dollar, a
+#: brace, the JSON-eaten U+0008 / U+000C
+_TEX_CHAR = re.compile(r"[\\${}\x08\x0c]")
+
+
+def unread_tex(text: str, rendering: Detexed | None) -> list[int]:
+    """Where `text` holds a character tex_plain reads as TeX outside every
+    sure span (its contents, or its markup, which only sure spans hold):
+    there the frontend shows the source, not tex_plain's reading. Sorted;
+    empty for a text with no rendering. Dismissal (b) reads a rendered copy
+    only where neither the text's copied run nor `given` holds one."""
+    if rendering is None:
+        return []
+    ranges = sorted(rendering.typeset + rendering.markup)
+    starts = [a for a, _ in ranges]
+    ends: list[int] = []
+    for _, b in ranges:  # the furthest end of any range starting at or before each
+        ends.append(max(b, ends[-1]) if ends else b)
+    unread = []
+    for m in _TEX_CHAR.finditer(text):
+        k = bisect_right(starts, m.start()) - 1
+        if k < 0 or ends[k] <= m.start():
+            unread.append(m.start())
+    return unread
+
+
+def read_runs(
+    runs: list[tuple[int, int]], origin: list[tuple[int, int]], unread: list[int]
+) -> list[tuple[int, int]]:
+    """The copied `runs` (rendered coordinates) whose source holds no `unread` TeX."""
+    if not unread:
+        return runs
+    kept = []
+    for ra, rb in runs:
+        sa, sb = origin[ra][0], origin[rb - 1][1]
+        if bisect_left(unread, sa) == bisect_left(unread, sb):
+            kept.append((ra, rb))
+    return kept
 
 
 def coverage(

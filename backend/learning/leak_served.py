@@ -32,7 +32,7 @@ from learning.leak_option import (
     _WEAK_KEYWORDS,
     _option_folded,
 )
-from learning.tex_plain import read_as_math
+from learning.tex_plain import detex, read_as_math
 
 
 # ── served mode (PKG-07 fix round 2, N1/n2) ─────────────────────────────────
@@ -137,6 +137,9 @@ class GivenText(NamedTuple):
     # view — its spans as math — and of the whole of it read as math (a plain
     # prompt's "PV = nRT" is "P V =n R T" there). None: not built.
     math: GivenText | None = None
+    # `given` is shown as tex_plain reads it (no leak_views.unread_tex): only
+    # then may its rendered copies dismiss a raw hit (DISMISSALS (b))
+    as_read: bool = True
 
 
 def _given_view(given: str) -> GivenText:
@@ -150,7 +153,8 @@ def given_text(given: str) -> GivenText:
     as_math = lv.math_seen(given) if lv.has_math(given) else rendered
     grams = _given_grams(as_math) | _given_grams(read_as_math(rendered))
     math = GivenText(grams, (tex or raw).words)
-    return raw._replace(tex=tex, math=math)
+    as_read = not lv.has_tex(given) or not lv.unread_tex(given, detex(given))
+    return raw._replace(tex=tex, math=math, as_read=as_read)
 
 
 class ServedText(NamedTuple):
@@ -223,7 +227,11 @@ def served_text(text: str, given: GivenText | str, *, views: lv.TextViews | None
     math = None
     if views.math is not None:
         math = _view_text(views.math.text, given.math or given)._replace(origin=views.math.spans)
-    # (b): the source the rendered copies of `given` cover (read in sure spans only)
-    cover = lv.coverage(tex.runs, tex.origin) if tex is not None and views.seen is not None else ()
+    # (b): the source the rendered copies of `given` cover (read in sure spans
+    # only, and only copies the text and `given` show as they are read)
+    cover = ()
+    if tex is not None and views.seen is not None and tex.runs and given.as_read:
+        runs = lv.read_runs(tex.runs, tex.origin, lv.unread_tex(text, views.seen))
+        cover = lv.coverage(runs, tex.origin) if runs else ()
     hidden = lv.hidden_of(text, views, toks=raw.toks, ascii_spans=raw.ascii_spans, cover=cover)
     return raw._replace(tex=tex, math=math, hidden=hidden)

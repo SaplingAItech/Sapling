@@ -894,9 +894,19 @@ def _in_typeset(text: str, a: int, b: int) -> bool:
     return any(s.start <= a and b <= s.end for s in _sure(text))
 
 
+_TEX_CHAR = re.compile(r"[\\${}\x08\x0c]")
+
+
+def _unread(text: str) -> list[int]:
+    """Where `text` holds TeX outside every sure span: shown as source."""
+    sure = [(s.opener[0], s.closer[1]) for s in _sure(text)]
+    return [m.start() for m in _TEX_CHAR.finditer(text) if not any(o <= m.start() < c for o, c in sure)]
+
+
 def _rendered_copy_covers(text: str, given: str, a: int, b: int) -> bool:
-    if not (has_tex(text) or has_tex(given)):
+    if not (has_tex(text) or has_tex(given)) or _unread(given):
         return False
+    unread = _unread(text)
     shown = detex(text, marks=True, fold=True)
     theirs = [t.value for t in answer_tokens(detex(given, marks=True, fold=True).text)]
     n = 3  # LEAK_PROVENANCE_MIN_TOKENS
@@ -918,6 +928,8 @@ def _rendered_copy_covers(text: str, given: str, a: int, b: int) -> bool:
                 source[-1][1] = max(source[-1][1], sb)
             else:
                 source.append([sa, sb])
+        if any(source[0][0] <= u < source[-1][1] for u in unread):
+            continue  # a run shown as source in part is no copy the student sees
         if any(sa <= a and b <= sb and (sa < a or b < sb) for sa, sb in source):
             return True
     return False
@@ -1225,6 +1237,23 @@ def test_the_rendered_view_is_judged_against_the_given_text_as_rendered():
     assert not _served(text, given=given, **item), "the raw hit is covered by the rendered copy"
     assert not _served("Start with x/2 here.", given="Differentiate x/2 with respect to t.", **item)
     assert _served("The answer is x.", given=given, **item), "a statement outside the copy stands"
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        r"Halve it: x/2 of the total, as in \frac.",  # TeX outside math: shown as source
+        "Pay $5 and $\x0crac{x}{2}$ of it.",  # the dollars pair otherwise; a JSON-eaten \\frac
+    ],
+)
+def test_a_copy_of_a_prompt_the_student_sees_as_source_dismisses_nothing(given):
+    """The differential's (b) losses: tex_plain read the prompt's TeX outside
+    a sure span as math ("x/2"), the frontend shows its source. (b) reads a
+    rendered copy only where `given` and the copied run are shown as read."""
+    item = dict(reference="x", final_answer="2", canonical_answer="2")
+    assert _served(r"Start from $\frac{x}{2}$ here.", given=given, **item)
+    assert not _served(r"Start from $\frac{x}{2}$ here.", given="Halve it: x/2 of the total.", **item)
+    assert _served(r"Start from \frac{x}$2$ here.", given="Halve it: x/2 of the total.", **item)
 
 
 def test_a_plain_copy_of_a_latex_prompt_is_flagged_an_accepted_over_match():

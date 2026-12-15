@@ -144,7 +144,9 @@ Open math and anything in doubt are read as shown.
     coverage — every source character of the hit lies in the source span of
     a rendered character of that run, and the run reaches past the hit
     ("isolating $\\frac{x}{2}$" for a prompt's "x/2" is the copy the plain
-    "isolating x/2" is). TeX outside a sure span is never covered.
+    "isolating x/2" is). Only a copy shown as read counts: a run whose
+    source, or a `given` that, holds TeX outside a sure span covers nothing
+    (leak_views.unread_tex: there the frontend shows the source).
 (c) a hit on a key that holds TeX (it is matched as written), or whose
     rendered form has no token (a course about LaTeX whose answer is
     "\\quad"), keeps its raw reading: it is never dismissed.
