@@ -672,7 +672,9 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
   rule for rule), the text as rendered against the item as rendered, and
   its math spans as math, each with its own provenance against `given`.
   Every hit the detector made before is made the same way (an exact
-  superset); with no TeX in any input nothing changes; no new exception.
+  superset); with no TeX and no ASCII spelling the fold rewrites ("pi",
+  ">=", "infinity") in any input nothing changes, and with such a spelling
+  but no TeX the folded view only adds hits; no new exception.
   Source a student never sees still states the answer to the reading as
   written (a macro's name, a hidden argument, a re-spelled copy of the
   prompt): accepted over-matches, because three red-team reviews each found
