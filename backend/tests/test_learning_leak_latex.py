@@ -80,6 +80,7 @@ def _served(text: str, given: str = "", **item) -> bool:
         (HALF, r"It is $\frac{\,1\,}{2}$."),
         (HALF, "It is $\x0crac{1}{2}$."),  # a JSON-eaten \f
         (HALF, r"It is $\left.\frac{1}{2}\right.$"),
+        (HALF, r"It is ${1 \over 2}$."),
         (dict(reference="The circumference is 2πr.", final_answer="2πr"), r"So it is $2\pi r$."),
         (dict(reference="The side is √2.", final_answer="√2"), r"So it is $\sqrt{2}$."),
         (dict(reference="It factors as (x-3)^2.", final_answer="(x-3)^2"), r"It is $\left(x-3\right)^{2}$."),
@@ -164,36 +165,56 @@ def test_the_ngram_rule_reads_both_views():
     assert _leak(latex_copy.replace("three units per unit", "…"), **plain_item) == (True, "ngram")
 
 
+KEY_C = dict(reference="x", final_answer="unrelated words here", correct_option="C")
+
+
 @pytest.mark.parametrize(
-    "text, default_mode",
+    "text",
     [
-        (r"The answer is $\boxed{C}$.", True),
-        (r"The answer is \boxed{C}", True),
-        (r"The answer is $\mathbf{C}$.", True),
-        (r"The answer is \textbf{C}.", True),
-        (r"So: $\boxed{\text{C}}$", True),
-        (r"$\boxed{C}$", True),
-        (r"\textbf{C}", True),
-        (r"I would lean \textbf{C} here.", True),  # emphasis, as "**C**" is
-        (r"I would lean $\boxed{C}$ here.", True),
-        (r"I would lean \emph{C} here.", True),
-        (r"Go with $\text{C}$.", True),
-        (r"Option $C$ fits best.", True),
-        (r"It needs $\text{a sorted array}$.", False),  # the option's text: strict mode's rule
-        (r"It needs a \textbf{sorted} \textit{array}.", False),
+        r"The answer is $\boxed{C}$.",
+        r"The answer is \boxed{C}",
+        r"The answer is $\mathbf{C}$.",
+        r"The answer is \textbf{C}.",
+        r"So: $\boxed{\text{C}}$",
+        r"$\boxed{C}$",
+        r"\textbf{C}",
+        r"I would lean \textbf{C} here.",  # emphasis, as "**C**" is
+        r"I would lean $\boxed{C}$ here.",
+        r"I would lean \emph{C} here.",
+        r"Go with $\text{C}$.",
+        r"Option $C$ fits best.",
     ],
 )
-def test_the_option_rule_reads_latex(text, default_mode):
-    assert _leak(text, strict=True, **MC).leaked, text
-    assert _leak(text, **MC).leaked is default_mode or _leak(text, **MC).leaked, text
-    assert _served(text, **MC), text
+def test_the_option_rule_reads_the_key_letter_in_latex(text):
+    assert _leak(text, **KEY_C) == (True, "option"), text
+    assert _leak(text, strict=True, **KEY_C) == (True, "option"), text
+    assert _served(text, **KEY_C), text
+    assert confront_text_states_answer(text, final_answer=KEY_C["final_answer"], correct_option="C")
+    assert leak_spans(emitted=text, given="", strict=True, **KEY_C)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"It needs $\text{a sorted array}$.",
+        r"It needs a \textbf{sorted} \textit{array}.",
+        r"It needs a $\mathrm{sorted}\ \mathrm{array}$.",
+    ],
+)
+def test_strict_mode_reads_the_option_text_in_latex(text):
+    """The correct option's text is strict mode's rule; the item's final answer
+    is something else here, so only that rule can fire."""
+    item = dict(KEY_C, option_text="a sorted array")
+    assert _leak(text, strict=True, **item) == (True, "option"), text
+    assert _served(text, **item), text
+    assert not _leak(text, **item).leaked, "default mode does not read the option text"
     assert confront_text_states_answer(
-        text, final_answer=MC["final_answer"], correct_option="C", option_text=MC["option_text"]
+        text, final_answer=item["final_answer"], correct_option="C", option_text="a sorted array"
     )
 
 
 def test_an_emphasised_key_letter_is_a_pick_in_default_mode_only_as_rendered():
-    item = dict(reference="x", final_answer="unrelated words here", correct_option="C")
+    item = KEY_C
     for text in (r"I would lean \textbf{C} here.", r"I would lean $\boxed{C}$ here."):
         assert _leak(text, **item) == (True, "option"), text
         with pytest.MonkeyPatch.context() as mp:
@@ -356,6 +377,16 @@ def test_known_over_matches_of_the_latex_reading_are_pinned(item, text, why):
             dict(reference="The matrix is C.", final_answer="unrelated words here", correct_option="C"),
             r"I would lean $\mathbf{C}$ here.",
             "a math font is not read as emphasis (a bold matrix is no pick)",
+        ),
+        (
+            dict(reference="It takes 1250 J.", final_answer="1250 J", canonical_answer="1250"),
+            r"So about $1\,250$ of them.",
+            "a thin space inside a number stays a space, as the plain '1 250' does",
+        ),
+        (
+            DIFF,
+            r"\def\a#1{6#1^2} So you get $\a{x}$.",
+            "a macro definition is not expanded",
         ),
     ],
 )
@@ -545,6 +576,17 @@ def test_a_missing_final_answer_raises_as_it_always_did(final_answer):
     ):
         with pytest.raises(ValueError, match="A34"):
             call()
+
+
+def test_the_option_text_is_read_in_strict_mode_only():
+    """Default mode ignores `option_text` (detect_leak's docstring): it is
+    not rendered there either, whatever it holds."""
+    item = dict(reference="x", final_answer="unrelated words here", correct_option="C")
+    rules = leak._rules("x", "y", None, "C", False, r"$\frac{1}{2}$")
+    assert rules.tex is rules.raw
+    assert not _leak("It is 1/2.", option_text=r"$\frac{1}{2}$", **item).leaked
+    assert _leak("It is 1/2.", strict=True, option_text=r"$\frac{1}{2}$", **item) == (True, "option")
+    assert not _leak("It is 1/2.", option_text=12, **item).leaked  # not read, so not a TypeError
 
 
 def test_a_bad_correct_option_raises_as_it_always_did():

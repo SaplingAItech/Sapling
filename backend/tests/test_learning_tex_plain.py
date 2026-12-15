@@ -50,6 +50,8 @@ from learning.tex_plain import Detexed, detex, has_tex, plain
         (r"\frac{\frac{1}{2}}{\sqrt{3}}", "(1/2)/(√3)"),
         (r"\frac {1} {2}", "1/2"),
         (r"\binom{n}{k}", "(n choose k)"),
+        (r"{1 \over 2}", "1 /2"),
+        (r"{n \choose k}", "n  choose k"),
         # scripts: bare when simple, else ^(…)
         (r"x^{2}", "x^2"),
         (r"x^2", "x^2"),
@@ -398,6 +400,7 @@ def test_nesting_past_the_depth_bound_is_kept_as_written():
         (r"$\left(x-3\right)^{2}$", "(x-3)^2"),
         (r"$\frac{1}{2}$", "1/2"),
         (r"$\frac{1}{2}x^2$", "1/2 x^2"),
+        (r"${1 \over 2}$", "1/2"),
         (r"$2\pi r$", "2πr"),
         (r"$\sqrt{2}$", "√2"),
         (r"$2.5 \times 10^{-3}$", "2.5 × 10^-3"),

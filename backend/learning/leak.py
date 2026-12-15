@@ -662,7 +662,8 @@ def _rules(
     option_text: str | None,
 ) -> _ItemRules:
     raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
-    if not (has_tex(reference) or has_tex(final_answer) or has_tex(option_text)):
+    option = option_text if strict and option_text else None  # read in strict mode only
+    if not (has_tex(reference) or has_tex(final_answer) or has_tex(option)):
         return _ItemRules(raw, raw)
     try:
         tex = _view_rules(
@@ -671,7 +672,7 @@ def _rules(
             canonical_answer,
             correct_option,
             strict,
-            _seen(option_text) if option_text else option_text,
+            _seen(option) if option else None,
         )
     except ValueError:
         tex = None

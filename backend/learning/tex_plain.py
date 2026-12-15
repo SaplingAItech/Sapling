@@ -28,7 +28,8 @@ THE RULES (one lexeme at a time, left to right):
   is one simple run (letters and digits, a decimal part allowed: "2", "x",
   "2x", "0.5") is written bare, anything else in parentheses:
   "\\frac{x+1}{2}" is "(x+1)/2". An argument without braces is one lexeme
-  ("\\frac12" is "1/2"). "\\binom{n}{k}" is "(n choose k)".
+  ("\\frac12" is "1/2"). "\\binom{n}{k}" is "(n choose k)". The infix
+  "{a \\over b}" is "a /b".
 - "^{…}" and "_{…}": bare when simple ("x^{2}" is "x^2"), else "^(…)". An
   empty group is dropped. "^\\circ" / "^{\\circ}" is the degree sign "°" and
   "^\\prime" / "^{\\prime}" a prime "'" (no "^": a plain text writes neither).
@@ -106,6 +107,11 @@ also reads the source, so none loses what the source reading finds):
 - "%" is a literal percent sign, never a TeX comment; "~" is itself.
 - "\\not\\in", "\\not\\equiv" drop the "\\not" (only "\\not=" is negated).
 - environments are read as their cells in order; a matrix is not laid out.
+- definitions are not expanded: the body of a "\\def" / "\\newcommand" is
+  read where it is written, and a use of the new macro reads as its name.
+  Nor is a character written by its code ("\\char").
+- a thin space inside a number stays a space: "1\\,250" is "1 250", two
+  numbers to the A34 tokenizer, as the plain "1 250" is.
 """
 
 from __future__ import annotations
@@ -136,7 +142,7 @@ _GREEK = {
     "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
 }  # fmt: skip
 _SYMBOLS = {
-    "cdot": "*", "times": "*", "ast": "*", "div": "÷", "pm": "±", "mp": "∓",
+    "cdot": "*", "times": "*", "ast": "*", "div": "÷", "over": "/", "pm": "±", "mp": "∓",
     "le": "≤", "leq": "≤", "leqslant": "≤", "ge": "≥", "geq": "≥", "geqslant": "≥",
     "ne": "≠", "neq": "≠", "approx": "≈", "lt": "<", "gt": ">",
     "to": "→", "rightarrow": "→", "longrightarrow": "→", "leftarrow": "←", "gets": "←",
