@@ -13,6 +13,9 @@
  *                               recipes without spending capture ids.
  * Neither set → every test skips.
  *
+ * A tool, not a journey: it lives in e2e/tools/ and only
+ * `playwright.tools.config.ts` collects it.
+ *
  * `test` comes from @playwright/test directly (not support/fixtures.ts) so the
  * autouse dbReset fixture does not wipe the showcase overlay.
  */
@@ -21,10 +24,10 @@ import path from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { RECIPES } from "./figma/recipes";
-import type { Persona } from "./figma/types";
-import { mintStorageState } from "./support/session";
-import { FRONTEND_URL } from "./support/stack";
+import { RECIPES } from "../figma/recipes";
+import type { Persona } from "../figma/types";
+import { mintStorageState } from "../support/session";
+import { FRONTEND_URL } from "../support/stack";
 
 const CAPTURES_FILE = process.env.FIGMA_CAPTURES_FILE?.trim();
 /** Pool mode: FIGMA_POOL_FILE = JSON array of pre-minted capture ids,
