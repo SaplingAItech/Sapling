@@ -235,7 +235,9 @@ async function next(page: Page): Promise<void> {
 async function takeHints(page: Page, total: number): Promise<void> {
   const shown = id(page, "quiz-v2-hints").locator("li");
   for (let n = (await shown.count()) + 1; n <= total; n += 1) {
-    await id(page, "quiz-v2-hint").click();
+    // The first hint is asked from the Hint button; the rest from the open
+    // card ("Another hint"), because a second press on Hint closes the card.
+    await id(page, n === 1 ? "quiz-v2-hint" : "quiz-v2-hint-next").click();
     await expect(shown).toHaveCount(n);
   }
 }
