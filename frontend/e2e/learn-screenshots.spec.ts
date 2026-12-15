@@ -95,8 +95,12 @@ test.describe("a screenshot in a tutor message", () => {
     );
     expect(message.image_ids).toEqual([row.id]);
 
+    // `used_at` separates a carried screenshot from an abandoned upload. The
+    // sweep that would collect the abandoned ones is NOT built yet (there is
+    // an index waiting for it, tutor_screenshots_unused_idx); this asserts the
+    // stamp a sweep would read, not that one ran.
     const [used] = await queryRaw("SELECT used_at FROM tutor_screenshots WHERE id = $1", [row.id]);
-    expect(used.used_at, "a sent screenshot is stamped, so the orphan sweep leaves it").not.toBeNull();
+    expect(used.used_at, "a sent screenshot is stamped").not.toBeNull();
 
     // ── 3. it is still there, as a picture, under the student's own bubble ──
     const sent = page.getByTestId("tutor-sent-screenshots");

@@ -242,6 +242,10 @@ async def _write_note(user_id: str, image_bytes: bytes) -> str:
         return ""
     note = (result.output or "").strip()
     if not note or note == NOTHING_SENTINEL:
+        # The commonest reason a screenshot has no record — a photograph with
+        # no study content in it — and until this line the only one that said
+        # nothing, which left the rate of it unmeasurable in production.
+        logger.info("screenshots: no record written, nothing legible in the image")
         return ""
     return note[:NOTE_MAX_CHARS]
 
