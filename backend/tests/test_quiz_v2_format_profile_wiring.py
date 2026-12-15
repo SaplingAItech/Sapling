@@ -232,6 +232,115 @@ def test_the_read_asks_for_what_the_arithmetic_needs(monkeypatch, field):
     assert field in ",".join(asked)
 
 
+def _journal(monkeypatch, rows, *, voided=frozenset(), seen=None):
+    """A journal that answers with `rows`, and a void record of `voided`."""
+    class FakeTable:
+        def select(self, *cols, **kw):
+            if seen is not None:
+                seen.update(kw)
+            return list(rows)
+
+    def voids(**scope):
+        if isinstance(voided, Exception):
+            raise voided
+        return set(voided)
+
+    monkeypatch.setattr("learning.format_profile_store.table",
+                        lambda _name: FakeTable())
+    monkeypatch.setattr("learning.format_profile_store.voided_event_ids", voids)
+
+
+def _answer(i: int, *, correct: bool = True, surface: str = "mc") -> dict:
+    return {"id": f"e{i}", "created_at": f"2026-12-01T00:00:{i:02d}+00:00",
+            "question_hash": f"q{i}", "correct": correct, "max_rung": 0,
+            "surface_type": surface, "student_confidence": None,
+            "assisted": False, "same_session_recheck": False}
+
+
+def test_a_void_row_is_left_out(monkeypatch):
+    """Spec §13 A123: an answer graded against an item staff retired is no
+    evidence, so it is no part of a format record either."""
+    from learning.format_profile_store import read_profile
+
+    rows = [_answer(i) for i in range(4)] + [_answer(9, correct=False)]
+    _journal(monkeypatch, rows, voided={"e9"})
+    record = read_profile("u1")
+    assert (record["mc"].attempts, record["mc"].correct) == (4, 4)
+
+
+def test_the_void_read_is_for_this_student(monkeypatch):
+    from learning.format_profile_store import read_profile
+
+    asked = {}
+
+    def voids(**scope):
+        asked.update(scope)
+        return set()
+
+    _journal(monkeypatch, [_answer(1)])
+    monkeypatch.setattr("learning.format_profile_store.voided_event_ids", voids)
+    read_profile("u1")
+    assert asked == {"user_id": "u1"}
+
+
+def test_a_failed_void_read_is_an_empty_record(monkeypatch):
+    """Not a record that may be counting void rows, and not an error."""
+    from learning.format_profile_store import read_profile
+
+    _journal(monkeypatch, [_answer(i) for i in range(5)],
+             voided=RuntimeError("db down"))
+    assert read_profile("u1") == {}
+
+
+def test_a_course_scopes_the_read(monkeypatch):
+    from learning.format_profile_store import read_profile
+
+    seen = {}
+    _journal(monkeypatch, [], seen=seen)
+    read_profile("u1", course_id="c1")
+    assert seen["filters"]["graph_nodes.course_id"] == "eq.c1"
+    assert seen["filters"]["graph_nodes.user_id"] == "eq.u1"
+
+
+def test_no_course_reads_every_course(monkeypatch):
+    from learning.format_profile_store import read_profile
+
+    seen = {}
+    _journal(monkeypatch, [], seen=seen)
+    read_profile("u1")
+    assert "graph_nodes.course_id" not in seen["filters"]
+
+
+def test_the_brief_asks_for_its_own_course(monkeypatch):
+    seen = {}
+    _journal(monkeypatch, [], seen=seen)
+    learner_brief._formats_section("u1", "c1")
+    assert seen["filters"]["graph_nodes.course_id"] == "eq.c1"
+
+
+def test_the_cap_keeps_the_newest_rows(monkeypatch):
+    """Oldest first with a limit would freeze a long history at its start."""
+    from learning.format_profile_store import read_profile
+
+    seen = {}
+    _journal(monkeypatch, [], seen=seen)
+    read_profile("u1")
+    assert seen["order"].split(",")[0] == "created_at.desc"
+
+
+def test_a_newest_first_read_still_counts_the_first_attempt(monkeypatch):
+    """`profile` orders the rows itself: the retry that comes back first is
+    still the second attempt."""
+    from learning.format_profile_store import read_profile
+
+    first = [_answer(i, correct=False) for i in range(4)]
+    retries = [{**_answer(i), "id": f"r{i}",
+                "created_at": f"2026-12-02T00:00:{i:02d}+00:00"} for i in range(4)]
+    _journal(monkeypatch, retries[::-1] + first[::-1])
+    record = read_profile("u1")
+    assert (record["mc"].attempts, record["mc"].correct) == (4, 0)
+
+
 # ── the store and the arithmetic must agree on column names ─────────────────
 
 
