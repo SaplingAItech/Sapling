@@ -14,11 +14,14 @@ import {
   canGenerate,
   findScope,
   inListOrder,
+  pickedIds,
   scopeKey,
   suggestedIds,
+  targetScope,
   toggleId,
   withNewMaterials,
   type GuideForm,
+  type MaterialPick,
 } from "./newGuideModel";
 
 /** A class's options, under the class and term they were loaded for. */
@@ -56,22 +59,41 @@ export interface NewGuideInput {
   courses: EnrolledCourse[];
   /** The active term's label, "" when no term is picked. */
   semester: string;
+  /**
+   * What the dialog opens on: a class, and in it an exam or assignment (its
+   * id), the whole course (`null`), or the class's first scope (left out).
+   */
+  initialTarget?: { courseId: string; assignmentId?: string | null };
+  /** The choices the dialog opens on (the Study hub's saved ones); left out:
+   *  the defaults, and the first scope's suggested materials. */
+  initialChoices?: InitialChoices;
+}
+
+export interface InitialChoices {
+  goal?: Goal;
+  depth?: Depth;
+  useHistory?: boolean;
+  /** Applied to the first options the dialog loads only. */
+  materials?: MaterialPick | null;
 }
 
 /** The New study guide dialog's choices, and the class options behind them. */
-export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGuide {
-  // The class picked, else the first: the form always has one to plan for.
-  const [picked, setPicked] = React.useState("");
-  const course = courses.find(c => c.course_id === picked) ?? courses[0];
+export function useNewGuide({ userId, courses, semester, initialTarget, initialChoices }: NewGuideInput): NewGuide {
+  const [target, setTarget] = React.useState(initialTarget);
+  const [picked, setPicked] = React.useState(initialTarget?.courseId ?? "");
+  const course = courses.find(c => c.course_id === picked) ?? (target ? undefined : courses[0]);
   const courseId = course?.course_id ?? "";
 
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   const [scopeId, setScopeId] = React.useState("");
   const [selected, setSelected] = React.useState<string[]>([]);
-  const [goal, setGoal] = React.useState<Goal>(DEFAULT_GOAL);
-  const [depth, setDepth] = React.useState<Depth>(DEFAULT_DEPTH);
-  const [useHistory, setUseHistory] = React.useState(true);
+  const [goal, setGoal] = React.useState<Goal>(initialChoices?.goal ?? DEFAULT_GOAL);
+  const [depth, setDepth] = React.useState<Depth>(initialChoices?.depth ?? DEFAULT_DEPTH);
+  const [useHistory, setUseHistory] = React.useState(initialChoices?.useHistory ?? true);
+  // The saved pick selects the first options in only: a class or scope picked
+  // later brings its own suggestion.
+  const firstPick = React.useRef(initialChoices?.materials ?? null);
   const req = useLatestRequest();
   const key = `${courseId}|${semester}`;
 
@@ -83,10 +105,13 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
     getGuideOptions(userId, courseId, semester || null)
       .then(options => {
         if (!run.isCurrent()) return;
-        const first = options.scopes[0] ?? null;
+        const first = target?.courseId === courseId
+          ? targetScope(options.scopes, target.assignmentId)
+          : options.scopes[0] ?? null;
         setLoaded({ key, options });
         setScopeId(first ? scopeKey(first) : "");
-        setSelected(suggestedIds(first, options.materials));
+        setSelected(pickedIds(firstPick.current, first, options.materials));
+        firstPick.current = null;
       })
       .catch(err => {
         if (!run.isCurrent()) return;
@@ -94,7 +119,7 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
         setLoaded({ key, options: null });
       });
     return req.cancel;
-  }, [userId, courseId, semester, key, req, attempt]);
+  }, [userId, courseId, semester, key, req, attempt, target]);
 
   // Only the options loaded for this class and term count: on a class switch
   // the form is empty until the new ones are in.
@@ -133,7 +158,10 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
     course, scopes, materials, form, request,
     loading: !!courseId && live === null,
     failed: live !== null && live.options === null,
-    pickCourse: setPicked,
+    pickCourse: next => {
+      if (next !== courseId) setTarget(undefined);
+      setPicked(next);
+    },
     // A scope brings its own suggested materials.
     pickScope: next => {
       setScopeId(next);

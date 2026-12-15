@@ -9,7 +9,8 @@ invariant 1) and the item service hands it this list.
 The four decisions it makes, in order:
 
 **1. Is this evidence at all?** (:func:`exclusions`) An item the gates did not
-verify, one carrying an evidence-excluding lint flag, a reported item, a
+verify, one carrying an evidence-excluding lint flag, one whose key was not
+written from course material (Trov #175), a reported item, a
 concept the farm guard has already counted today, a re-served revealed item,
 a self-assessed "couldn't check": each is scored and shown to the student and
 records NOTHING. The reason comes back with the list so the summary can say
@@ -24,7 +25,7 @@ depending on the item), and when it did, that wins.
 
 **3. One observation or several?** A multi-part item is one observation per
 part, each carrying ``part_of`` so the whole item is worth about one
-observation (A167). A ``why`` is two: the answer on ``mc`` and the reason on
+observation (A171). A ``why`` is two: the answer on ``mc`` and the reason on
 ``mc_reasoned``.
 
 **4. At what weight?** Never computed here. The flags — assisted, recheck,
@@ -109,6 +110,7 @@ MULTI_PART_TYPES: frozenset[str] = frozenset(
 Exclusion = Literal[
     "not_verified",      # A145: the item gates did not verify the question
     "lint_excluded",     # A132: a cue could have produced the answer
+    "practice_only",     # Trov #175: the key was not written from course material
     "reported",          # the student reported the item
     "farm_guarded",      # A100: this concept already counted in the window
     "revealed",          # a re-served item whose key the student has seen
@@ -138,6 +140,12 @@ class ItemFacts:
     gate_status: str = "verified"
     #: A132: the evidence-excluding lint codes this item carries.
     lint_flags: tuple[str, ...] = ()
+    #: Trov #175: the item's key was written from course material (or the
+    #: catalog) alone. Only material the course itself produced writes keys
+    #: that count; an item written from the student's own notes or work, or
+    #: from nothing the course produced, is practice. The item service decides
+    #: it from the item's stored `key_source`.
+    key_course_material: bool = True
     reported: bool = False
     #: A100: the concept already earned evidence inside the rolling window.
     farm_guarded: bool = False
@@ -149,7 +157,7 @@ class ItemFacts:
     same_session_recheck: bool = False
     #: A141: the item combines an apex with its prerequisites.
     multi_concept: bool = False
-    #: A164 (spec §5.2): the written answer quoted a run of what the student
+    #: A168 (spec §5.2): the written answer quoted a run of what the student
     #: was shown. Decided by services/quiz_v2/grading/copy_check.py.
     copied: bool = False
     #: The student's stated confidence, as its 0..1 level. Stored for
@@ -206,6 +214,8 @@ def exclusions(grade: Grade, facts: ItemFacts) -> list[Exclusion]:
         reasons.append("not_verified")
     if _lint_excluding(facts.lint_flags):
         reasons.append("lint_excluded")
+    if not facts.key_course_material:
+        reasons.append("practice_only")
     if facts.reported:
         reasons.append("reported")
     if facts.farm_guarded:
@@ -294,7 +304,7 @@ def map_answer(grade: Grade, facts: ItemFacts) -> Mapping:
 
     if facts.type_key in MULTI_PART_TYPES and len(parts) > 1:
         # One observation per part, each carrying part_of so the whole item
-        # is worth about one observation rather than n (A167).
+        # is worth about one observation rather than n (A171).
         evidence = [
             _observation(
                 node_id, facts,

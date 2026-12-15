@@ -44,11 +44,6 @@ BUCKETS: dict[str, frozenset[str]] = {
         "document_folders",  # 20261125062932_library_folders.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
-        # Quiz v2 §3.6b: the mastery-XP ledger, beside xp_events, which it
-        # replaces while the mastery_xp flag is on. A student may read
-        # their own XP history; only the backend writes, and only INSERT
-        # (the ledger is append-only).
-        "mastery_xp_events",  # 20261206200400_mastery_xp.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -72,6 +67,13 @@ BUCKETS: dict[str, frozenset[str]] = {
         "job_applications", "encryption_key_check", "schema_migrations", "jobs",
         "document_uploads",
         "llm_budgets",
+        "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
+        "promo_cards", "promo_card_claims",  # 20261210224323_promo_cards.sql
+        "admin_passkeys", "admin_passkey_challenges",  # 20261211111855_admin_passkeys.sql
+        # 20261212223706_mcp_connect.sql: OAuth clients, grants, tokens and codes
+        # are read and written only by the backend (services/mcp/).
+        "mcp_clients", "mcp_connections", "mcp_tokens", "mcp_auth_codes",
+        "journal_articles",  # 20261210040046_journal_articles.sql (public reads go through the backend)
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions
@@ -701,7 +703,7 @@ def test_course_chunks_direct_read_stays_inside_the_readers_school(two_schools):
     assert _chunks(two_schools) == {"rlsp-cc-catalog"}
     # Who uploaded a chunk is no longer a student's to read or to filter on
     # (20261203211919, audit L2), so the coverage count quiz grounding makes
-    # (services/quiz/grounding.py::_course_chunk_coverage) runs as the service
+    # (services/grounding/passages.py::course_chunk_coverage) runs as the service
     # role. There its filter is the whole rule: the course code's shared rows
     # plus the student's own, the other school's shared row included, exactly
     # as with `db_user_scope` off.

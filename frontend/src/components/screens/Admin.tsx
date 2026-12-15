@@ -1,16 +1,17 @@
 "use client";
 import React from "react";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, type MotionProps } from "framer-motion";
 import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { RoleBadge } from "../RoleBadge";
 import { CustomSelect } from "../CustomSelect";
-import { AdminTableSkeleton } from "../Skeleton";
-import Dialog from "../Dialog";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
+import { useAdminGate } from "./admin/useAdminGate";
+import { AdminConsoleSkeleton, AnalyticsTabSkeleton, AuditTabSkeleton, FeedbackTabSkeleton, UsersTabSkeleton } from "./admin/AdminSkeletons";
 import { humanizeError } from "@/lib/errorMessage";
 import {
   adminFetchUsers, adminRemoveUserAccess,
@@ -28,14 +29,33 @@ import { AllowlistTab } from "./admin/AllowlistTab";
 import { EmailBroadcastsTab } from "./admin/EmailBroadcasts";
 import { AccountToolsDialog } from "./admin/AccountToolsDialog";
 import { AdminReauthBanner } from "./admin/AdminReauthBanner";
+import { PasskeysTab } from "./admin/PasskeysTab";
+import { Sparkline } from "./admin/Sparkline";
+import { onReauthResolved } from "@/lib/reauth";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { useMotionPresets } from "@/lib/motion";
 import { AnimatedNumber } from "./AnimatedNumber";
 import s from "./Admin.module.css";
 import { SearchField } from "@/components/ui/SearchField";
 import { UsersEmptyRow } from "./admin/UsersEmptyRow";
+import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
+import { AiPlansTab } from "./admin/AiPlansTab";
+import { PromosTab } from "./admin/PromosTab";
+import { JournalTab } from "./admin/JournalTab";
+import { HeadRow } from "./admin/HeadRow";
+import { AdminHome } from "./admin/AdminHome";
+import { AdminPageHeader } from "./admin/AdminPageHeader";
+import { consoleSection, type SectionKey } from "./admin/sections";
+import { AiUsageDialog } from "./admin/AiUsageDialog";
+import { TierChip } from "./admin/TierChip";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+/** What each console section draws (function declarations below, hoisted). */
+const SECTION_BODIES: Record<SectionKey, React.ComponentType> = {
+  users: UsersTab, allowlist: AllowlistTab, email: EmailBroadcastsTab, roles: RolesTab, plans: AiPlansTab,
+  promos: PromosTab, journal: JournalTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki,
+  cosmetics: CosmeticsTab, analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
+};
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 const COSMETIC_TYPES: CosmeticType[] = ["avatar_frame", "banner", "name_color", "title"];
@@ -53,17 +73,6 @@ const SEARCH_DEBOUNCE_MS = 350;
 /** Plain integer, no grouping: the summaries read "1234 users", as before. */
 const plainCount = (v: number) => String(Math.round(v));
 
-/** The admin's table head cells. */
-function HeadRow({ cols }: { cols: string[] }) {
-  return (
-    <thead>
-      <tr className={s.theadRow}>
-        {cols.map(h => <th key={h} className={s.th}>{h}</th>)}
-      </tr>
-    </thead>
-  );
-}
-
 /** Prev/Next under a paged table. */
 function Pager({ page, totalPages, onPage, children }: {
   page: number; totalPages: number; onPage: (p: number) => void; children: React.ReactNode;
@@ -79,69 +88,50 @@ function Pager({ page, totalPages, onPage, children }: {
   );
 }
 
+/**
+ * The admin console. `/admin` is the home: a card for every admin surface.
+ * `/admin?section=<key>` is one section, with a link back to the cards.
+ */
 export function Admin() {
-  const { isAdmin } = useUser();
-  const [tab, setTab] = React.useState<Tab>("users");
-  // The first tab paints still; only a switch fades the new one in.
-  const [switched, setSwitched] = React.useState(false);
-  const m = useMotionPresets();
+  const gate = useAdminGate();
+  const section = consoleSection(useSearchParams().get("section"));
+  // After an in-place passkey check, a section whose load failed mounts again.
+  const [reloads, setReloads] = React.useState(0);
+  React.useEffect(() => onReauthResolved((reload) => { if (reload) setReloads((n) => n + 1); }), []);
 
-  if (!isAdmin) {
+  if (gate === "pending") return <AdminConsoleSkeleton />;
+  if (gate === "denied") {
     return (
       <div className={s.root}>
-        <TopBar breadcrumb="Admin" title="Admin Console" subtitle="Staff only" />
-        <div className={s.denied}>
-          You don&apos;t have admin access.
-        </div>
+        <TopBar title="Admin Console" subtitle="Staff only" />
+        <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }
 
-  const tabs: Tab[] = ["users", "allowlist", "email", "roles", "flags", "achievements", "cosmetics", "analytics", "audit", "feedback"];
+  if (!section) {
+    return (
+      <div className={s.root}>
+        <TopBar
+          title="Admin Console"
+          subtitle="School-wide moderation and catalog management"
+          actions={<span className="chip chip--err">Staff only</span>}
+        />
+        <AdminReauthBanner />
+        <AdminHome />
+      </div>
+    );
+  }
 
   return (
     <div className={s.root}>
-      <TopBar
-        breadcrumb="Admin"
-        title="Admin Console"
-        subtitle="School-wide moderation and catalog management"
-        actions={<span className="chip chip--err">Staff only</span>}
-      />
-      <AdminReauthBanner />
-      <div className={s.tabs}>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            data-testid={`admin-tab-${t}`}
-            onClick={() => { setTab(t); setSwitched(true); }}
-            className={`${s.tab} ${tab === t ? s.tabActive : ""}`}
-          >
-            {t}
-          </button>
-        ))}
+      <AdminPageHeader title={section.label} />
+      <div key={`${section.key}:${reloads}`} className={s.body} data-testid={`admin-section-${section.key}`}>
+        {React.createElement(SECTION_BODIES[section.key])}
       </div>
-      <motion.div
-        key={tab}
-        className={s.body}
-        {...(m.fade as MotionProps)}
-        initial={switched ? (m.fade.initial as MotionProps["initial"]) : false}
-      >
-        {tab === "users" && <UsersTab />}
-        {tab === "allowlist" && <AllowlistTab />}
-        {tab === "email" && <EmailBroadcastsTab />}
-        {tab === "roles" && <RolesTab />}
-        {tab === "flags" && <FeatureFlagsTab />}
-        {tab === "achievements" && <AchievementWiki />}
-        {tab === "cosmetics" && <CosmeticsTab />}
-        {tab === "analytics" && <AnalyticsTab />}
-        {tab === "audit" && <AuditTab />}
-        {tab === "feedback" && <FeedbackTab />}
-      </motion.div>
     </div>
   );
 }
-
-// ── Users ────────────────────────────────────────────────────────────────────
 
 function UsersTab() {
   const toast = useToast();
@@ -162,6 +152,7 @@ function UsersTab() {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [removeFor, setRemoveFor] = React.useState<AdminUser | null>(null);
   const [toolsFor, setToolsFor] = React.useState<AdminUser | null>(null);
+  const [aiFor, setAiFor] = React.useState<AdminUser | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -175,7 +166,7 @@ function UsersTab() {
       setTotal(u.total || 0);
       setRoles(r.roles || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
       setLoadFailed(true);
     } finally {
       setLoading(false);
@@ -196,7 +187,7 @@ function UsersTab() {
       setAssignRoleId("");
       await load();
     } catch (err) {
-      toast.error(`Assign failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Assign failed", err));
     }
   };
 
@@ -205,9 +196,7 @@ function UsersTab() {
       await adminRevokeRole(uid, rid);
       toast.success("Role revoked");
       await load();
-    } catch (err) {
-      toast.error(`Revoke failed: ${String(err)}`);
-    }
+    } catch (err) { toast.error(adminErrorMessage("Revoke failed", err)); }
   };
 
   // Removing access sends the account back to the waitlist (backend: PATCH
@@ -227,7 +216,7 @@ function UsersTab() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  if (!loadedOnce) return <AdminTableSkeleton />;
+  if (!loadedOnce) return <UsersTabSkeleton />;
 
   return (
     <>
@@ -245,7 +234,7 @@ function UsersTab() {
         </div>
         <div className={s.scrollX}>
           <table className={s.table}>
-            <HeadRow cols={["User", "Email", "Roles", "Last seen", "Joined", ""]} />
+            <HeadRow cols={["User", "Email", "Roles", "AI plan", "Last seen", "Joined", ""]} />
             {/* Re-keyed per page and search, so each new page of rows staggers in. */}
             <motion.tbody key={`${committedQuery}|${page}`} variants={m.list.container} initial="hidden" animate="shown">
               {users.length === 0 && !loading && <UsersEmptyRow failed={loadFailed} query={committedQuery} onRetry={() => void load()} />}
@@ -320,6 +309,9 @@ function UsersTab() {
                       )}
                     </div>
                   </td>
+                  <td className={s.td} data-testid={`admin-user-ai-tier-${u.id}`}>
+                    {u.ai_tier ? <TierChip tier={u.ai_tier} name={u.ai_tier_name} /> : "—"}
+                  </td>
                   <td className={`${s.td} ${s.muted}`}>
                     {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : "—"}
                   </td>
@@ -327,6 +319,9 @@ function UsersTab() {
                     {u.created_at ? new Date(u.created_at).toLocaleDateString() : "—"}
                   </td>
                   <td className={`${s.td} ${s.actionsCell}`}>
+                    <button className="btn btn--sm btn--ghost" data-testid={`admin-user-ai-usage-${u.id}`} onClick={() => setAiFor(u)}>
+                      AI usage
+                    </button>
                     <button
                       className="btn btn--sm btn--ghost"
                       data-testid={`admin-user-account-tools-${u.id}`}
@@ -357,51 +352,8 @@ function UsersTab() {
         onConfirm={removeAccess}
       />
       <AccountToolsDialog user={toolsFor} onClose={() => setToolsFor(null)} />
+      <AiUsageDialog target={aiFor} onClose={() => setAiFor(null)} onSaved={() => void load()} />
     </>
-  );
-}
-
-/** In-page confirm for "Remove access" (never window.confirm). The middleware
- *  re-checks approval via /api/auth/me on every app page request, so the copy
- *  says they lose access on their next page load: the session itself isn't
- *  revoked, so "signed out" would overstate it. */
-function RemoveAccessDialog({ user, onCancel, onConfirm }: {
-  user: AdminUser | null;
-  onCancel: () => void;
-  onConfirm: (u: AdminUser) => Promise<void>;
-}) {
-  const [saving, setSaving] = React.useState(false);
-  if (!user) return null;
-  const who = user.name || user.email;
-
-  const confirm = async () => {
-    setSaving(true);
-    try { await onConfirm(user); }
-    finally { setSaving(false); }
-  };
-
-  return (
-    <Dialog open onClose={onCancel} size="sm" title={`Remove ${who}'s access?`}>
-      <p data-testid="admin-user-remove-body" className={s.dialogBody}>
-        They&apos;ll lose access to Sapling the next time they load a page, and move to the Allowlist as a
-        signup. Their account and data are kept, and approving them on the Allowlist lets them back in when
-        they next sign in.
-      </p>
-      <div className={s.dialogActions}>
-        <button type="button" className="btn" data-testid="admin-user-remove-cancel" onClick={onCancel}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary"
-          data-testid="admin-user-remove-confirm"
-          disabled={saving}
-          onClick={() => void confirm()}
-        >
-          {saving ? "Removing…" : "Remove access"}
-        </button>
-      </div>
-    </Dialog>
   );
 }
 
@@ -435,7 +387,7 @@ function RolesTab() {
       const r = await adminListRoles();
       setRoles(r.roles || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     }
   };
   React.useEffect(() => { load(); }, []);
@@ -462,7 +414,7 @@ function RolesTab() {
       await load();
       toast.success("Role created");
     } catch (err) {
-      toast.error(`Create failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Create failed", err));
     } finally {
       setSaving(false);
     }
@@ -474,7 +426,7 @@ function RolesTab() {
       await load();
       toast.success("Role deleted");
     } catch (err) {
-      toast.error(`Delete failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Delete failed", err));
     }
   };
 
@@ -575,7 +527,7 @@ function CosmeticsTab() {
   const ensureRoles = React.useCallback(async () => {
     if (allRoles.length) return;
     try { setAllRoles((await adminListRoles()).roles || []); }
-    catch (err) { toast.error(`Roles load failed: ${String(err)}`); }
+    catch (err) { toast.error(adminErrorMessage("Roles load failed", err)); }
   }, [allRoles.length, toast]);
 
   const loadLinks = async (cosmeticId: string) => {
@@ -590,7 +542,7 @@ function CosmeticsTab() {
         .map(({ r }) => r.id);
       setLinkedRoleIdsByCosmetic(prev => ({ ...prev, [cosmeticId]: linked }));
     } catch (err) {
-      toast.error(`Link load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Link load failed", err));
     }
   };
 
@@ -600,7 +552,7 @@ function CosmeticsTab() {
       if (linked.includes(roleId)) await adminUnlinkRoleCosmetic(roleId, cosmeticId);
       else                          await adminLinkRoleCosmetic(roleId, cosmeticId);
       await loadLinks(cosmeticId);
-    } catch (err) { toast.error(`Toggle failed: ${String(err)}`); }
+    } catch (err) { toast.error(adminErrorMessage("Toggle failed", err)); }
   };
 
   const toggleOpen = async (id: string) => {
@@ -614,7 +566,7 @@ function CosmeticsTab() {
       const r = await adminListCosmetics();
       setItems(r.cosmetics || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     }
   };
   React.useEffect(() => { load(); }, []);
@@ -629,7 +581,7 @@ function CosmeticsTab() {
       setForm(f => ({ ...f, asset_url }));
       toast.success("Asset uploaded");
     } catch (err) {
-      toast.error(`Upload failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Upload failed", err));
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -667,7 +619,7 @@ function CosmeticsTab() {
       await load();
       toast.success("Cosmetic created");
     } catch (err) {
-      toast.error(`Create failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Create failed", err));
     } finally {
       setSaving(false);
     }
@@ -679,7 +631,7 @@ function CosmeticsTab() {
       await load();
       toast.success("Cosmetic deleted");
     } catch (err) {
-      toast.error(`Delete failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Delete failed", err));
     }
   };
 
@@ -834,12 +786,12 @@ function AnalyticsTab() {
     let alive = true;
     adminAnalyticsOverview()
       .then(r => { if (alive) setData(r); })
-      .catch(err => toast.error(`Analytics load failed: ${String(err)}`))
+      .catch(err => toast.error(adminErrorMessage("Analytics load failed", err)))
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [toast]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <AnalyticsTabSkeleton />;
   if (!data) return null;
 
   const { totals, signups_by_day, approvals_by_day, role_counts } = data;
@@ -892,33 +844,6 @@ function MetricCard({ label, value, accent, warn }: { label: string; value: numb
         <AnimatedNumber value={value} format={plainCount} />
       </div>
     </div>
-  );
-}
-
-/** The sparkline's drawing box (viewBox units; the SVG stretches to the
- *  card's width and --admin-spark-h), its inset, and its marks. */
-const SPARK = { w: 600, h: 80, pad: 4, stroke: 2, dot: 2 } as const;
-
-function Sparkline({ points, accent }: { points: { date: string; count: number }[]; accent?: boolean }) {
-  if (points.length === 0) return <div className={s.note}>No data.</div>;
-  const { w, h, pad } = SPARK;
-  const max = Math.max(1, ...points.map(p => p.count));
-  const stepX = (w - pad * 2) / Math.max(1, points.length - 1);
-  const path = points.map((p, i) => {
-    const x = pad + i * stepX;
-    const y = h - pad - (p.count / max) * (h - pad * 2);
-    return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(" ");
-  const stroke = accent ? "var(--accent)" : "var(--text-dim)";
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={s.spark}>
-      <path d={path} fill="none" stroke={stroke} strokeWidth={SPARK.stroke} />
-      {points.map((p, i) => (
-        <circle key={p.date} cx={pad + i * stepX} cy={h - pad - (p.count / max) * (h - pad * 2)} r={SPARK.dot} fill={stroke}>
-          <title>{`${p.date}: ${p.count}`}</title>
-        </circle>
-      ))}
-    </svg>
   );
 }
 
@@ -1050,7 +975,7 @@ function AuditTab() {
       setEntries(r.entries || []);
       setTotal(r.total || 0);
     } catch (err) {
-      toast.error(`Audit load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Audit load failed", err));
     } finally {
       setLoading(false);
     }
@@ -1059,7 +984,7 @@ function AuditTab() {
   React.useEffect(() => { load(); }, [load]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  if (loading && entries.length === 0) return <AdminTableSkeleton />;
+  if (loading && entries.length === 0) return <AuditTabSkeleton />;
 
   return (
     <>
@@ -1128,7 +1053,7 @@ function FeedbackTab() {
       setFeedback(f.feedback || []);
       setReports(r.reports || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     } finally {
       setLoading(false);
     }
@@ -1136,7 +1061,7 @@ function FeedbackTab() {
 
   React.useEffect(() => { load(); }, [load]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <FeedbackTabSkeleton />;
 
   const when = (iso: string) => new Date(iso).toLocaleDateString();
 

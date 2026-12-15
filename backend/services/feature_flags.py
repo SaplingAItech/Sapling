@@ -24,6 +24,15 @@ either interval is 0. A user's roles are cached 60 s
 (`FEATURE_FLAGS_ROLES_TTL_S`). Both TTLs are read at call time; 0 means
 "always read fresh" (the E2E stack exports 0 so a per-test DB reset is seen
 immediately).
+
+A COLD read is bounded twice over: concurrently, one caller (the "leader")
+reads the store for the whole process and the rest wait on its result
+(`_Flight`, #771), so N cold callers cost one read, not N; and in wall-clock
+time, the leader's whole fill — the version row and every page of both config
+tables — spends one STORE_DEADLINE_S budget (#725), after which it gives up
+as an outage. Both halves fail CLOSED (variants[0], "off"), which is the safe
+side for a flag gating an unfinished feature, and `last_known_flag_on` is the
+documented exception for a flag whose "on" is itself the protection.
 """
 from __future__ import annotations
 
@@ -120,6 +129,18 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "chips and a note, asked two minutes into a page (paced and cooled "
             "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
             "end-of-session prompt is unaffected.", True),
+    # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
+    # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
+    # dashboard, a new student's "Getting started" card
+    # (components/dashboard/GettingStarted.tsx) takes today's plan's place
+    # until closed, and each of its steps opens its page with a short tour
+    # (components/tour). Settings > Preferences can bring the card back.
+    # Frontend only; no API reads it. Off: all of it as before.
+    FlagDef("guided_onboarding", ("off", "on"),
+            "The guided onboarding: setup without its two explainer screens, "
+            "then a Getting started card on a new student's dashboard whose "
+            "steps open their pages with a short tour. "
+            "Off: the classic flow and today's plan.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
@@ -142,13 +163,15 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "When an agent's LLM provider is down (retries exhausted or its "
             "circuit breaker open), retry the call on the other provider's "
             "model. Global: per-user rules and rollouts do not apply.", False),
-    # #119: per-user daily LLM token budget (services/llm_budget.py), checked
-    # at the model chokepoint before an agent run starts. Per user, so role
-    # rules and rollouts apply. Budgets live in `llm_budgets` (/api/admin/llm).
-    # Server-only. Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
+    # #119: per-user daily AI spend budget in USD (services/llm_budget.py),
+    # checked at the model chokepoint before an agent run starts. Per user, so
+    # role rules and rollouts apply. Limits come from the student's AI plan
+    # (ai_tiers + user_ai_plans, edited at /api/admin/llm). Server-only.
+    # Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
     FlagDef("llm_budget", ("off", "on"),
-            "Refuse new AI runs (429) for a student who has used today's LLM "
-            "token budget (llm_budgets: default, role and user overrides).", False),
+            "Refuse new AI runs (429) for a student who has spent today's AI "
+            "limit in USD (their AI plan: Free / Plus / Pro tier, or a per-user "
+            "override).", False),
     # #119: the forced provider-outage drill (agents/_resilience.py,
     # docs/ops/llm-outage-drill.md): every request to the named provider(s)
     # fails with a retryable 503 before it is sent. Resolved GLOBALLY
@@ -194,25 +217,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Run each request's database calls as the student (RLS) instead of "
             "the service role. shadow compares a sample of reads; enforce "
             "applies RLS and fails closed.", False),
-    # #115 RLS step 2e: RETIRED IN CODE, kept registered for ONE release.
-    # Nothing in this release reads it: GET /api/auth/realtime-token and
-    # Social.tsx always use the backend-minted Realtime token, the only path
-    # 20261109073255_room_messages_rls_enable.sql leaves. It stays registered
-    # and client-visible only so a browser still running the PREVIOUS bundle
-    # (which reads `realtime_rls` from GET /api/flags and, when it is not
-    # "on", subscribes with the anon key that RLS now blocks) keeps live
-    # chat until it reloads. Staging and prod carry a stored default of "on";
-    # variants[0] stays "off" per ADR 0029, so a fresh local/CI database
-    # resolves it "off", which is harmless there: those stacks build the
-    # frontend from the same commit, so no old bundle exists to read it. Do
-    # NOT set SAPLING_FLAG_REALTIME_RLS=off: it would only push old bundles
-    # onto the dead anon path. Delete this entry, its kill switch in
-    # .railway/railway.ts and its stored feature_flags/feature_flag_targets
-    # rows together in the follow-up, once every client is on the new bundle.
-    FlagDef("realtime_rls", ("off", "on"),
-            "RETIRED: read only by frontend bundles older than the RLS step 2e "
-            "graduation. Keep it on until it is deleted; new code ignores it.",
-            True),
     # #117 (docs/design/async-db-client.md §3): whether the `a*` twins of
     # table()'s verbs use the native httpx.AsyncClient ("on") or run the sync
     # verb on a worker thread ("off": today's client and limiter, reached from
@@ -284,6 +288,32 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "
             "Global: per-user rules and rollouts do not apply.", False),
+    # Admin passkeys (services/admin_passkeys/): the admin console's second
+    # factor. On: every admin route needs a passkey check (a tap) within
+    # ADMIN_PASSKEY_WINDOW_SECONDS, destructive ones within
+    # ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS, instead of the Google sign-in
+    # step-up. Resolved GLOBALLY through `last_known_flag_on`, so a flag-store
+    # outage keeps it on. Seeded "off" by 20261211111855_admin_passkeys.sql:
+    # admins register passkeys first (Admin → Passkeys shows who has one).
+    # Kill switch: SAPLING_FLAG_ADMIN_PASSKEYS=off. Server-only.
+    FlagDef("admin_passkeys", ("off", "on"),
+            "Require a passkey check (fingerprint, face or device PIN) for the "
+            "admin console instead of a recent Google sign-in. Turn on only "
+            "once every admin has registered a passkey. Global: per-user rules "
+            "and rollouts do not apply.", False),
+    # #685: the daily pass's PostHog erasure reconciliation
+    # (services/account_purge_sweeper.py::reconcile_posthog_erasures): re-issues
+    # the person `bulk_delete` for every account soft-deleted in the last few
+    # days, since ingestion lag or an SDK retry backoff can outlast the two
+    # passes the delete itself runs. Independent of account_purge and of
+    # product_analytics (erasure is never gated by the capture switch or the
+    # project token). Resolved GLOBALLY at the start of every pass. Seeded "on"
+    # by 20261206120500_posthog_erasure_sweep_flag.sql; switching it off (or
+    # SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off) is the kill switch. Server-only.
+    FlagDef("posthog_erasure_sweep", ("off", "on"),
+            "Daily job: re-issue the PostHog person delete for recently deleted "
+            "accounts, so an erasure PostHog ingestion lag undid does not go "
+            "unnoticed. Global: per-user rules and rollouts do not apply.", False),
     # docs/design/open-access-gate.md: the waitlist requirement. On = it is
     # lifted: anyone who signs in (any email domain) gets in, stamped
     # `users.open_access_at` and linked on the waitlist UNAPPROVED, so closing
@@ -297,18 +327,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
     # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
     # behind by that decision and nothing reads it.
-    # docs/design/quiz-v2.md §9.4: XP becomes 1,000 x the sum of the mastery
-    # the knowledge graph shows, so it rises and FALLS with what the student
-    # actually knows. Turned on for EVERYONE at once, never by percentage: a
-    # leaderboard mixing two XP scales means nothing. Client-visible: the XP
-    # chip, the hero card and the daily-goal ring read the scale from it.
-    # Lossless both ways — award_xp keeps writing xp_events while it is on,
-    # those rows just are not counted. Kill switch: SAPLING_FLAG_MASTERY_XP=off.
-    FlagDef("mastery_xp", ("off", "on"),
-            "XP from mastery: a student's XP is 1,000 x the mastery shown on "
-            "their knowledge graph, updated after every graded answer, and it "
-            "can go down. Levels use XP/10 and the daily goal is x10. Off: the "
-            "activity-XP ledger, unchanged.", True),
     FlagDef("open_access", ("off", "on"),
             "Open access: lift the waitlist requirement, so anyone who signs in "
             "gets in. They are added to the waitlist unapproved and go back to "
@@ -326,11 +344,37 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # Per user (resolved for the reader), so role rules and rollouts apply.
     # Off = one RPC per retrieval, exactly as before. Server-only. Kill
     # switch: SAPLING_FLAG_RAG_TERM_PREFERENCE=off.
+    # Sapling MCP (Trov #163/#164, services/mcp/): Claude connects to a
+    # student's Sapling over OAuth and calls tools at /mcp. Off: every /mcp,
+    # /mcp/oauth/*, /.well-known/oauth-* and /api/mcp/* path answers 404, and
+    # the frontend hides the Claude card and the Notes provenance UI.
+    # Per user (targets and rollouts work); the unauthenticated OAuth
+    # endpoints, which know no student yet, are reachable while the flag is on
+    # for ANYONE (`flag_on_for_anyone`), and each step that learns the
+    # student checks the flag for them. Client-visible. Kill switch:
+    # SAPLING_FLAG_MCP_CONNECT=off.
+    FlagDef("mcp_connect", ("off", "on"),
+            "Connect Claude: the Sapling MCP server, its OAuth sign-in and the "
+            "Settings card that manages the connection.", True),
     FlagDef("rag_term_preference", ("off", "on"),
             "Tutor and quiz retrieval prefer course material from the "
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # Trov #174 (F2): the blind key solve confirms a check item's key agrees
+    # with its passages, not that the passages are right. On, a key counts as
+    # verified only when two independent course-material documents (from
+    # different uploaders) produced the passages it cites; otherwise the item
+    # is stored HELD (`key_uncorroborated`) for the admin review queue. There
+    # is no instructor source tier yet, so the "or an instructor source" half
+    # of the rule has nothing to read. Global: resolved with no user, at
+    # drafting time (`check_item_service._corroboration_holds`). Off =
+    # byte-identical writes. Server-only. Kill switch:
+    # SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS=off.
+    FlagDef("check_item_corroborated_keys", ("off", "on"),
+            "Check items: a key counts as verified only when its cited passages "
+            "come from two course-material documents by different uploaders; "
+            "otherwise the item waits in the review queue.", False),
 )
 
 
@@ -351,11 +395,40 @@ class Snapshot:
 #: bounded by this — not the connection's 30 s default — and a failed
 #: SNAPSHOT read marks the store unreadable for STORE_UNREADABLE_TTL_S, during
 #: which resolution fails closed WITHOUT another read (a failed roles read
-#: fails only that user's resolution). An outage therefore costs
-#: each process one bounded wait per window, not one hung read per call (the
-#: tutor router and the PostHog worker resolve per item).
+#: fails only that user's resolution). A cold fill makes several of these
+#: reads in series, so STORE_DEADLINE_S bounds the fill as a whole. An outage
+#: therefore costs each process one bounded wait per window, not one hung read
+#: per call (the tutor router and the PostHog worker resolve per item).
 STORE_TIMEOUT_S = 2.5
 STORE_UNREADABLE_TTL_S = 30.0
+#: Total wall-clock budget for ONE cold snapshot fill (#725). STORE_TIMEOUT_S
+#: bounds each READ, and httpx charges a float timeout per phase (connect,
+#: write, pool, each read), while a cold fill makes several reads in SERIES —
+#: the `feature_flags_version` row, then a page of `feature_flags`, then a page
+#: of `feature_flag_targets`, and more pages if either grows past one. The
+#: per-read bound alone therefore never was the "one bounded wait" the
+#: docstrings and ADR 0028/0029 promise: a slow-but-alive store could hold a
+#: request for the sum of them. This bounds the series: every read inside the
+#: fill is granted the lesser of STORE_TIMEOUT_S and what is left of the
+#: budget AT THE MOMENT IT STARTS, and once nothing is left the next read is
+#: not started at all — the
+#: fill gives up as an outage (`_mark_store_down`, the same cooldown a failed
+#: read takes, so nothing re-reads a sick store for STORE_UNREADABLE_TTL_S and
+#: every caller fails closed meanwhile). Three reads at the per-read bound, so
+#: a healthy-but-slow fill is never cut short.
+#:
+#: Precisely: the bound is on each read's START, not a hard wall clock. A
+#: read's timeout is capped once per `page_all` call, so pages 2..N of a table
+#: carry the full per-read bound, and the worst case overshoots the budget by
+#: up to one STORE_TIMEOUT_S per table paged. Deliberate: cutting a page off
+#: mid-flight would abandon a fill that is making progress, and the fail
+#: direction is unchanged either way — an overshoot still ends in
+#: `_mark_store_down` and a closed answer. `test_feature_flags_cold_read`
+#: pins this behaviour rather than the tidier claim.
+STORE_DEADLINE_S = STORE_TIMEOUT_S * 3
+#: How long after the leader's own deadline a waiter still waits for it to
+#: publish the result, before failing closed on its own.
+FOLLOWER_GRACE_S = 0.25
 #: Resolution.detail when the store could not be read — the one signal a
 #: caller may key on to tell "unreadable" from a real or invalid answer.
 STORE_UNREADABLE = "flag store unreadable"
@@ -364,6 +437,20 @@ STORE_UNREADABLE = "flag store unreadable"
 class StoreUnreadable(RuntimeError):
     """The flag store is (still) unreadable; raised by the snapshot/roles
     reads inside the negative-cache window."""
+
+
+class StoreDeadlineExceeded(StoreUnreadable):
+    """A cold fill used up STORE_DEADLINE_S (#725).
+
+    A StoreUnreadable on purpose: a store too slow to answer inside the
+    budget is, to a flag read, the same event as one that did not answer at
+    all. Everything built on that signal therefore keeps working unchanged —
+    `explain` fails closed with detail STORE_UNREADABLE, `store_unreadable()`
+    (so GET /api/flags still reports `degraded` and the client keeps its
+    last-known nav flags), and `last_known_flag_on` still recognises the
+    outage and answers `crisis_support` from the last snapshot instead of
+    silently dropping the crisis card.
+    """
 
 
 #: What counts as "the store did not answer": the negative-cache marker, and
@@ -401,17 +488,80 @@ ROLES_CACHE_MAX = 10_000
 WARNED_MAX = 1_000
 
 
+class _Deadline:
+    """The wall-clock budget for one cold fill (#725).
+
+    httpx can only bound one read, and a cold fill is a SERIES of them, so
+    the budget is what ties them together: :func:`_cap` grants each read no
+    more than what is left of it, and :func:`_within_budget` stops the series
+    (the next table, the next page) once nothing is.
+    """
+
+    __slots__ = ("end",)
+
+    def __init__(self, budget: float | None = None) -> None:
+        # Read at call time, like the TTLs: a test (or a future env knob) can
+        # move the budget without re-importing the module.
+        self.end = time.monotonic() + (STORE_DEADLINE_S if budget is None else budget)
+
+    def remaining(self) -> float:
+        return self.end - time.monotonic()
+
+    def timeout(self, cap: float = STORE_TIMEOUT_S) -> float:
+        """What the next read may take: the per-read cap, or what is left of
+        the budget when that is less. Raises BEFORE a read that no longer
+        fits goes out, so the budget bounds reads started, not just granted."""
+        left = self.remaining()
+        if left <= 0:
+            raise StoreDeadlineExceeded("flag store fill exceeded its deadline")
+        return min(cap, left)
+
+
+def _cap(timeout: float | None, deadline: _Deadline | None) -> float | None:
+    """What one read of a fill may take: the caller's own cap, or the budget
+    that is left when that is less. `None` (the admin path, which has no
+    deadline) keeps the connection's normal timeout, per ADR 0029."""
+    if deadline is None:
+        return timeout
+    return deadline.timeout(STORE_TIMEOUT_S if timeout is None else timeout)
+
+
+def _within_budget(rows, deadline: _Deadline | None):
+    """`page_all`'s rows, with the fill's budget checked before every pull.
+
+    `page_all` takes ONE timeout for the whole read, so a `feature_flag_targets`
+    grown past one page would otherwise be granted the per-read bound again
+    for each further page, for as many pages as the table has. The pull that
+    crosses a page boundary IS the next page's read, and the check runs before
+    it, so no page is requested once the budget is gone.
+    """
+    if deadline is None:
+        yield from rows
+        return
+    pages = iter(rows)
+    while True:
+        deadline.timeout()
+        try:
+            yield next(pages)
+        except StopIteration:
+            return
+
+
 class _Flight:
     """One in-flight snapshot read that concurrent cold callers wait on
-    instead of each reading the store (#771: single-flight)."""
+    instead of each reading the store (#771: single-flight). Its `deadline`
+    is the ONE budget for the fill (#725): the leader reads inside it, and a
+    waiter waits no longer than it (plus FOLLOWER_GRACE_S), so neither side
+    invents a bound of its own."""
 
-    __slots__ = ("done", "generation", "result", "error")
+    __slots__ = ("done", "generation", "result", "error", "deadline")
 
     def __init__(self, generation: int) -> None:
         self.done = threading.Event()
         self.generation = generation
         self.result: Snapshot | None = None
         self.error: BaseException | None = None
+        self.deadline = _Deadline()
 
 
 _flight: _Flight | None = None
@@ -479,15 +629,19 @@ def _is_outage(exc: BaseException) -> bool:
     return isinstance(exc, httpx.HTTPError)
 
 
-def _read_version(*, mark_down: bool = True) -> int | None:
+def _read_version(*, mark_down: bool = True,
+                  timeout: float = STORE_TIMEOUT_S) -> int | None:
     """`feature_flags_version.version`, or None when it cannot be known (no
     table yet, an empty or odd answer, a failed read). Never raises. An
     unreachable store is marked unreadable (`mark_down`; not on the admin
-    path), so nothing re-reads it -- version or config -- inside the window."""
+    path), so nothing re-reads it -- version or config -- inside the window.
+    `timeout` is the fill's remaining budget when it is less than
+    STORE_TIMEOUT_S (#725); the caller clamps it, because an exhausted budget
+    must raise and this function never does."""
     try:
         with service_scope():  # #115: part of the flag store
             rows = table("feature_flags_version").select(
-                "version", filters={"id": "eq.true"}, timeout=STORE_TIMEOUT_S,
+                "version", filters={"id": "eq.true"}, timeout=timeout,
             )
     except Exception as exc:
         if mark_down and _is_outage(exc):
@@ -515,18 +669,24 @@ def _version_due() -> bool:
         return now >= _store_down_until and now - _version_checked >= interval
 
 
-def _baseline_version(*, mark_down: bool = True) -> int | None:
+def _baseline_version(*, mark_down: bool = True,
+                      deadline: _Deadline | None = None) -> int | None:
     """The version to file a newly read snapshot under: the one already
     known when there is one (it is not newer than the new snapshot, so a
     write in between costs one extra reload, never a missed write), else a
-    read of the row -- once per process, and after a local clear."""
+    read of the row -- once per process, and after a local clear. That read
+    is the first phase of a cold fill, so it spends `deadline`'s budget like
+    any other (#725). Usually there is no read at all."""
     if not _version_checks_on():
         return None
     with _lock:
         known = _version
     if known is not None:
         return known
-    return _read_version(mark_down=mark_down)
+    # Clamped HERE, not inside _read_version: an exhausted budget has to
+    # raise, and _read_version's contract is that it never does.
+    timeout = STORE_TIMEOUT_S if deadline is None else deadline.timeout()
+    return _read_version(mark_down=mark_down, timeout=timeout)
 
 
 def _maybe_check_version() -> None:
@@ -558,25 +718,33 @@ def clear_user_roles_cache(user_id: str | None = None) -> None:
             _roles.pop(user_id, None)
 
 
-def read_config(*, timeout: float | None = None) -> Snapshot:
+def read_config(*, timeout: float | None = None,
+                deadline: _Deadline | None = None) -> Snapshot:
     """Uncached read of every flag row and rule (admin API + cache fill).
     Paged in a total order: offset paging over an unordered select can skip
     or repeat a row at a page boundary. ``timeout`` bounds each page read
-    (the resolver passes STORE_TIMEOUT_S; the admin API keeps the default)."""
+    (the resolver passes STORE_TIMEOUT_S; the admin API keeps the default).
+    ``deadline`` (#725) bounds the read AS A WHOLE: both tables, and every
+    page of each, spend one budget, each read is granted no more than what is
+    left of it, and no read is started once it is spent
+    (:class:`StoreDeadlineExceeded`). The admin path passes none."""
     # Service role (#115): the flag store is service-only, it is read before
     # a request's identity is settled, and `db_user_scope` itself is decided
     # from it — a scoped read would recurse into its own answer.
+    # The `table("…")` calls stay inline and literal: the schema-drift
+    # inventory resolves a `page_all(table("x"), …)` site by reading that
+    # first argument, and anything wrapped around it is a hole in the check.
     with service_scope():
-        flags = list(page_all(
+        flags = list(_within_budget(page_all(
             table("feature_flags"),
             "key,default_variant,rollout_percent,rollout_variant,updated_at,updated_by",
-            order="key", timeout=timeout,
-        ))
-        targets = list(page_all(
+            order="key", timeout=_cap(timeout, deadline),
+        ), deadline))
+        targets = list(_within_budget(page_all(
             table("feature_flag_targets"),
             "flag_key,target_type,target_id,variant,created_at,created_by",
-            order="flag_key,target_type,target_id", timeout=timeout,
-        ))
+            order="flag_key,target_type,target_id", timeout=_cap(timeout, deadline),
+        ), deadline))
     by_key: dict[str, list[dict]] = {}
     for t in targets:
         by_key.setdefault(t["flag_key"], []).append(t)
@@ -607,36 +775,54 @@ def _get_snapshot(fresh: bool = False) -> Snapshot:
         # caller to the store. Join a read already in flight for this
         # generation (one begun before a clear would serve a pre-write view);
         # otherwise lead one.
-        flight = _flight
-        leader = flight is None or flight.generation != generation
-        if leader:
+        # Bound to a local in both branches rather than through `leader`, so
+        # the narrowing is visible: everything below dereferences `flight`,
+        # and a type checker cannot tie a separate bool back to the
+        # assignment that made it non-None.
+        joined = _flight
+        if joined is not None and joined.generation == generation:
+            flight, leader = joined, False
+        else:
             flight = _flight = _Flight(generation)
+            leader = True
     if not leader:
-        # The leader's read is bounded per page by STORE_TIMEOUT_S; wait a
-        # little longer than a two-page read, then fail closed.
-        if not flight.done.wait(STORE_TIMEOUT_S * 3):
+        # The leader's whole fill is bounded by the flight's budget (#725):
+        # wait that out, plus the moment it takes to publish the result, then
+        # fail closed. A waiter that joined late waits only what is left, so
+        # nobody waits past the one deadline the fill itself has.
+        if not flight.done.wait(max(0.0, flight.deadline.remaining()) + FOLLOWER_GRACE_S):
             raise StoreUnreadable("flag store read still in flight")
         if flight.error is not None:
             raise flight.error
         assert flight.result is not None
         return flight.result
+    deadline = flight.deadline
     try:
         # The version BEFORE the config: the snapshot is then at least as new
         # as the version it is filed under (a write in between only causes
         # one extra reload on the next check). Usually no read at all (a
         # version is already known); when it read and found the store
         # unreachable, fail closed now rather than wait on the config too.
-        version = _baseline_version()
+        version = _baseline_version(deadline=deadline)
         if version is None and store_unreadable():
             raise StoreUnreadable("flag store unreadable (version read)")
         try:
-            snap = read_config(timeout=STORE_TIMEOUT_S)
+            snap = read_config(timeout=STORE_TIMEOUT_S, deadline=deadline)
         except _STORE_ERRORS:
             _mark_store_down()  # callers fail closed; nothing re-reads for a while
             raise
         flight.result = snap
         return _store_snapshot(snap, generation, version)
     except BaseException as exc:
+        if isinstance(exc, StoreDeadlineExceeded):
+            # The store is answering, just not inside one bounded wait. To a
+            # flag read that is an outage, so it takes the same cooldown a
+            # failed read takes (request_limits' precedent): one bounded wait
+            # per window instead of every caller queueing on a sick store.
+            _mark_store_down()
+            _warn_once("deadline", "feature flag store did not answer a cold read within "
+                       "%.1fs; flags fail closed and the store is skipped for %.0fs at a "
+                       "time until it answers", STORE_DEADLINE_S, STORE_UNREADABLE_TTL_S)
         flight.error = exc
         raise
     finally:
@@ -656,6 +842,7 @@ def _store_snapshot(snap: Snapshot, generation: int, version: int | None = None)
     # The store answered: a later outage is news again, so let it warn.
     for key in REGISTRY:
         _warned.discard(f"store:{key}")
+    _warned.discard("deadline")
     return snap
 
 
@@ -856,6 +1043,32 @@ def flag_on(key: str, user_id: str | None) -> bool:
     return fd is not None and flag_variant(key, user_id) != fd.variants[0]
 
 
+def flag_on_for_anyone(key: str) -> bool:
+    """Whether `key` could be on for SOME user: its env override or stored
+    default is not the off variant, or a user/role target or a rollout names
+    another variant. For a surface that must exist before it knows who is
+    calling (the MCP OAuth discovery, registration and token endpoints) while
+    the flag is targeted at a few students: each later step that learns the
+    student still checks :func:`flag_on` for them. Fails closed like every
+    resolution: an unreadable store, an unregistered flag -> False."""
+    fd = REGISTRY.get(key)
+    if fd is None:
+        return False
+    off = fd.variants[0]
+    if flag_variant(key, None) != off:
+        return True
+    if env_override(key) is not None:
+        return False  # forced off for everyone
+    try:
+        snap = _get_snapshot()
+    except _STORE_ERRORS:
+        return False
+    row = snap.flags.get(key) or {}
+    if (row.get("rollout_percent") or 0) > 0 and row.get("rollout_variant") not in (None, off):
+        return True
+    return any(t.get("variant") not in (None, off) for t in snap.targets.get(key, []))
+
+
 def last_known_flag_on(key: str, user_id: str | None) -> bool:
     """:func:`flag_on`, except while the flag store is UNREADABLE: then the
     answer comes from the last snapshot this process read (however old)
@@ -994,12 +1207,23 @@ NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
 #: (the Tutor's due pill), /review/active (the loop probe every page runs) and
 #: /posttest/due (the Dashboard card and the nav badge read it; whether those
 #: should also hide under hide_study is the frontend's F5 call).
+#:
+#: hide_achievements: /api/profile is the whole profile surface, but its
+#: achievements reads and the "feature these" write belong to the Achievements
+#: page and the unlock popup alone, so a hidden Achievements stops answering
+#: them rather than only dropping out of the nav.
 NAV_FEATURE_PATHS: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     "hide_study": {
         "/api/learn/loop": (
             ("GET", r"/review/next"),
             ("POST", r"/review/answer"),
             ("POST", r"/posttest/(start|answer|shown)"),
+        ),
+    },
+    "hide_achievements": {
+        "/api/profile": (
+            ("GET", r"/[^/]+/achievements"),
+            ("POST", r"/[^/]+/featured-achievements"),
         ),
     },
 }

@@ -226,10 +226,11 @@ async def retry_round(session_id: str,
 @router.post("/sessions/{session_id}/complete")
 async def complete_session(session_id: str,
                            user_id: str = Depends(self_user)) -> dict:
-    """Finish: streak, achievements, summary. Claim-once (spec §7).
+    """Finish: stamp the session and return the summary. Claim-once
+    (spec §7).
 
-    Evidence and XP were written per answer, so a double-tapped Finish
-    stamps nothing twice.
+    Evidence was written per answer, so a double-tapped Finish stamps
+    nothing twice.
     """
     return await wire.complete(session_id, user_id=user_id)
 
@@ -324,7 +325,8 @@ async def hint_item(item_id: str, request: Request,
     # `async def` that calls one inline stalls every other request for the
     # length of a database round trip (CLAUDE.md, `db.sync_on_loop`).
     return await run_in_threadpool(
-        item_service.hint, item_id, user_id=user_id, rung=int(body.get("rung") or 1))
+        item_service.hint, item_id, user_id=user_id,
+        rung=item_service.int_field(body, "rung", 1, lo=1, hi=3))
 
 
 @router.post("/items/{item_id}/skip")
@@ -336,8 +338,8 @@ async def skip_item(item_id: str, request: Request,
         wire.skip,
         item_id,
         user_id=user_id,
-        hints_taken=int(body.get("hints_taken") or 0),
-        last_position=int(body.get("last_position") or 0),
+        hints_taken=item_service.int_field(body, "hints_taken", 0, lo=0),
+        last_position=item_service.int_field(body, "last_position", 0, lo=0),
         version=body.get("version"),
     )
 
@@ -362,7 +364,7 @@ async def self_assess_item(item_id: str, request: Request,
     """"I got it" / "I missed it" on an ungraded answer (spec §5.4).
 
     Stored for the score and for calibration. Never evidence: it moves
-    neither mastery nor XP, and the response says so.
+    no mastery, and the response says so.
     """
     body = await _body(request)
     return await run_in_threadpool(

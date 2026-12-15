@@ -1,11 +1,11 @@
 "use client";
-import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import type { Feedback, GuideDetail } from "@/lib/studyGuide/types";
 
 import { useBlockRegenerate } from "./blocks/useBlockRegenerate";
 import { FeedbackRow } from "./FeedbackRow";
 import { GenerationBanner, GenerationError } from "./GenerationBanner";
 import { GuideHeader } from "./GuideHeader";
+import { ArticleSkeleton } from "./GuideReaderSkeleton";
 import { Rail } from "./rail/Rail";
 import s from "./reader.module.css";
 import { ReaderProvider, type Reader } from "./ReaderContext";
@@ -16,19 +16,7 @@ import { Takeaways } from "./Takeaways";
 import { useGeneration } from "./useGeneration";
 import type { GuideUpdate } from "./useGuide";
 import { useTutorHandoff } from "./useTutorHandoff";
-
-/** The page before a guide (or its outline) is there to show. */
-export function ArticleSkeleton() {
-  return (
-    <div className={s.article} aria-hidden="true">
-      <Skeleton width={220} height={12} />
-      <Skeleton width="78%" height={44} radius="var(--r-md)" />
-      <Skeleton width="60%" height={18} />
-      <SkeletonText lines={3} lineHeight={14} gap={12} lastWidth="88%" />
-      <Skeleton height={220} radius="var(--r-lg)" />
-    </div>
-  );
-}
+import { useToolSettle } from "@/lib/toolArrival";
 
 export interface GuideViewProps {
   userId: string;
@@ -101,6 +89,11 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
   // A generation that ended with nothing written leaves no guide to draw:
   // the error and its Retry are the page.
   const nothingWritten = failure !== null && guide.content.sections.length === 0;
+  // `tool-enter` when it is the page's first paint; handed off from the Study
+  // hub, the reader page is already arriving with its outline, so the guide
+  // takes over from that outline with nothing, or the light fade once the
+  // arrival has played (lib/toolArrival.ts).
+  const settle = useToolSettle("tool-enter");
 
   return (
     <ReaderProvider value={reader}>
@@ -114,7 +107,7 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
         />
       )}
       {!nothingWritten && (
-        <div className={`${s.shell} tool-enter`}>
+        <div className={`${s.shell} ${settle}`}>
           {generating && <GenerationBanner label={generation.label} step={generation.step} />}
           <div className={s.layout}>
             <Article

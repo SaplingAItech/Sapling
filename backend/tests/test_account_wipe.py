@@ -22,7 +22,7 @@ WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
     "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     # quiz v2 (docs/design/quiz-v2.md §3)
-    "quiz_v2_sessions", "quiz_v2_source_sets", "mastery_xp_events",
+    "quiz_v2_sessions", "quiz_v2_source_sets",
     "user_achievements", "document_uploads", "tutor_pending_sessions",
     # the learning loop (owner decision: erase)
     "learner_state", "misconceptions", "posttest_poses", "posttest_skips",
@@ -210,14 +210,13 @@ def _seed_user(db, uid, *, n=1):
         db.add("quiz_responses", id=f"{p}-qr{i}", attempt_id=f"{p}-qa{i}")
         db.add("quiz_context", id=f"{p}-qc{i}", user_id=uid)
         # quiz v2: a session with an item, its response and an event, plus a
-        # source set with a blueprint, and one mastery-XP ledger row.
+        # source set with a blueprint.
         db.add("quiz_v2_sessions", id=f"{p}-qs{i}", user_id=uid)
         db.add("quiz_v2_items", id=f"{p}-qi{i}", session_id=f"{p}-qs{i}")
         db.add("quiz_v2_item_responses", id=f"{p}-qir{i}", item_id=f"{p}-qi{i}")
         db.add("quiz_v2_item_events", id=i, session_id=f"{p}-qs{i}")
         db.add("quiz_v2_source_sets", id=f"{p}-qss{i}", user_id=uid)
         db.add("quiz_v2_blueprints", id=f"{p}-qbp{i}", set_id=f"{p}-qss{i}")
-        db.add("mastery_xp_events", id=f"{p}-mxp{i}", user_id=uid)
         db.add("graph_nodes", id=f"{p}-gn{i}", user_id=uid)
         db.add("graph_edges", id=f"{p}-ge{i}", source_node_id=f"{p}-gn{i}", user_id=uid)
         db.add("node_mastery_events", id=f"{p}-me{i}", node_id=f"{p}-gn{i}")
@@ -288,7 +287,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
         "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2,
-        "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2, "mastery_xp_events": 2,
+        "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2,
         "graph_nodes": 2,
         "xp_events": 2, "user_achievements": 2, "document_uploads": 2,
         "tutor_pending_sessions": 2,
@@ -297,6 +296,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         "quiz_evidence_claims": 2, "learning_reveals": 2,
         "learning_evidence_operations": 2,
         "check_item_reports": 2, "ai_tutor_daily_calls": 2, "check_items": 2,
+        "courses": 0,
     }
     assert [r["id"] for r in db.rows["course_chunks"]] == [f"{OTHER}-ck0", f"{OTHER}-ck1"]
     # A23: the items drafted from the wiped uploads left the class pool; a
@@ -776,3 +776,34 @@ def test_an_unexpected_erase_rpc_result_stops_the_wipe(db, monkeypatch, bad):
         aw.wipe_account_data(U)
 
     assert db.of("graph_nodes", user_id=U)  # stopped before the rest of the loop
+
+
+# ── owned courses (services/custom_courses.py) ──────────────────────────────
+
+
+def test_the_students_typed_courses_go_last_and_nobody_elses(db):
+    _seed_user(db, U)
+    _seed_user(db, OTHER)
+    db.add("courses", id="own-1", owner_user_id=U, course_code="", course_name="Pottery")
+    db.add("courses", id="own-2", owner_user_id=U, course_code="CHEM 101", course_name="Chem")
+    db.add("courses", id="theirs", owner_user_id=OTHER, course_code="CHEM 101", course_name="Chem")
+    db.add("courses", id="catalog", owner_user_id=None, course_code="CAS CS 111", course_name="Intro")
+
+    counts = aw.wipe_account_data(U)
+
+    assert counts["courses"] == 2
+    assert sorted(r["id"] for r in db.rows["courses"]) == ["catalog", "theirs"]
+    # After every row that could be filed under one of them.
+    deletes = [t for o, t, _ in db.log if o == "delete"]
+    assert deletes[-1] == "courses" and deletes.index("courses") > deletes.index("graph_nodes")
+
+
+def test_the_account_copy_keeps_the_owned_courses_it_resolved(db):
+    _seed_user(db, U)
+    db.add("courses", id="own-1", owner_user_id=U, course_code="", course_name="Pottery")
+    db.add("courses", id="own-2", owner_user_id=U, course_code="", course_name="Weaving")
+
+    counts = aw.wipe_account_data(U, keep_courses=["own-2"])
+
+    assert counts["courses"] == 1
+    assert [r["id"] for r in db.rows["courses"]] == ["own-2"]

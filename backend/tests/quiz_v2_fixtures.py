@@ -14,6 +14,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from agents.function_handlers_e2e import (
+    E2E_QUIZ_V2_DIAGRAM,
+    E2E_QUIZ_V2_DIAGRAM_LABELS,
+)
+
 CONCEPT = {"id": "node-meiosis", "name": "Meiosis"}
 SOURCE_MATERIAL = {
     "kind": "material",
@@ -357,16 +362,18 @@ ITEMS: dict[str, dict[str, Any]] = {
         "unanswered": {"transcript": []},
     },
     "label": {
+        # A DRAWN diagram, as every served `label` item has: a payload with
+        # no shapes is an empty box with pins on it, and `validate_item`
+        # refuses one. The fourth chip is a distractor.
         "payload": _base(
             "Label the stage.",
-            diagram={"kind": "template", "id": "meiosis-anaphase-i"},
+            diagram={"kind": "generated", "spec": E2E_QUIZ_V2_DIAGRAM},
             slots=[
-                {"id": "s1", "x": 40.0, "y": 30.0},
-                {"id": "s2", "x": 160.0, "y": 30.0},
-                {"id": "s3", "x": 100.0, "y": 140.0},
+                {"id": slot["id"], "x": slot["x"], "y": slot["y"]}
+                for slot in E2E_QUIZ_V2_DIAGRAM["slots"]
             ],
-            chips=["Homologous pair", "Spindle fibre", "Centromere", "Nuclear envelope"],
-            drawn_by="library",
+            chips=[*E2E_QUIZ_V2_DIAGRAM_LABELS, "Nuclear envelope"],
+            drawn_by="ai",
         ),
         "key": {"slots": {"s1": 0, "s2": 1, "s3": 2}},
         "right": {"slots": {"s1": 0, "s2": 1, "s3": 2}},
@@ -537,6 +544,80 @@ ITEMS: dict[str, dict[str, Any]] = {
         "right": {"sequence": [0, 1, 2]},
         "wrong": {"sequence": [4, 1, 3]},
         "unanswered": {"sequence": []},
+    },
+}
+
+
+#: variant id -> the same five things, plus the `type` it is a form of.
+#:
+#: Only the variants that are WRITTEN differently (spec §4): a payload flag
+#: the planner asks for on purpose (`catalog.VARIANT_FLAGS`). The plain forms
+#: (`mc.single`, `sequence.time`, both `fill` ones) are the fixtures above.
+#: A separate table, because every table-driven test iterates `ITEMS` as
+#: "one per type" and a twenty-seventh key would be a type that is not one.
+#:
+#: `sequence.rank` keeps the plain fixture's right and wrong ORDERS, so a
+#: journey that drags the same way answers both forms.
+VARIANT_ITEMS: dict[str, dict[str, Any]] = {
+    "mc.multi": {
+        "type": "mc",
+        "payload": _base(
+            "Which of these happen during meiosis I? Select all that apply.",
+            options=[
+                "Homologues pair",
+                "Sister chromatids separate",
+                "Crossing over",
+                "Four haploid cells form",
+            ],
+            multi=True,
+        ),
+        "key": {"correct": [0, 2]},
+        "right": {"selected": [0, 2]},
+        "wrong": {"selected": [1]},
+        "unanswered": {"selected": []},
+    },
+    "mc.tf_calc": {
+        "type": "mc",
+        "payload": _base(
+            "A cell holds 6.4 pg of DNA after S phase. How much does each cell "
+            "hold after meiosis II?",
+            options=["1.6 pg", "3.2 pg", "6.4 pg", "12.8 pg"],
+            calculation=True,
+        ),
+        "key": {"correct": [0]},
+        "right": {"selected": [0]},
+        "wrong": {"selected": [1]},
+        "unanswered": {"selected": []},
+    },
+    "tf.calc": {
+        "type": "tf",
+        "payload": _base(
+            "True or false?",
+            statement="A cell with 6.4 pg of DNA after S phase gives cells of "
+                      "3.2 pg each after meiosis II.",
+            calculation=True,
+        ),
+        "key": {"value": False},
+        "right": {"value": False},
+        "wrong": {"value": True},
+        "unanswered": {"value": None},
+    },
+    "sequence.rank": {
+        "type": "sequence",
+        "payload": _base(
+            "Rank these human cells by DNA per cell, most first.",
+            items=[
+                "Sperm cell",
+                "Primary spermatocyte after S phase",
+                "Mature red blood cell",
+                "Secondary spermatocyte",
+            ],
+            rank=True,
+        ),
+        "key": {"order": [1, 3, 0, 2]},
+        "right": {"order": [1, 3, 0, 2]},
+        "wrong": {"order": [2, 0, 3, 1]},
+        "unanswered": {"order": []},
     },
 }
 

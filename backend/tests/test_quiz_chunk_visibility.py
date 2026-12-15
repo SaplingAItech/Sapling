@@ -20,7 +20,7 @@ pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation
 
 
 def _material(user_id="user_1", chunks=(), catalog=""):
-    from routes.quiz import _course_material
+    from services.quiz.grounding import _course_material
 
     with (
         patch_quiz("_resolve_bu_code") as mock_resolve,
@@ -31,7 +31,7 @@ def _material(user_id="user_1", chunks=(), catalog=""):
         ) as mock_retrieve,
         patch_quiz("table", return_value=fake_table()) as mock_table,
     ):
-        from routes.quiz import BuCodeLookup
+        from services.quiz.grounding import BuCodeLookup
 
         mock_resolve.return_value = BuCodeLookup(code="CAS CS 330", failed=False)
         mock_table.return_value.select_with_count.return_value = ([], 0)
@@ -60,12 +60,12 @@ def test_coverage_count_is_scoped_to_what_this_student_could_retrieve():
 
 
 def test_coverage_count_without_a_reader_counts_shared_rows_only():
-    from routes.quiz import _course_chunk_coverage
+    from services.grounding.passages import course_chunk_coverage
 
     tbl = MagicMock()
     tbl.select_with_count.return_value = ([], 7)
     with patch_quiz("table", return_value=add_async_twins(tbl)):
-        assert _course_chunk_coverage("CAS CS 330", None) == 7
+        assert course_chunk_coverage("CAS CS 330", None) == 7
 
     filters = tbl.select_with_count.call_args.kwargs["filters"]
     assert filters["visibility"] == "eq.shared"

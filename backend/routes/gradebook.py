@@ -18,6 +18,7 @@ course in that term) and key categories/assignments on ``enrollment_id``.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -43,8 +44,8 @@ from services.gradebook import (
 )
 from services.gradebook import grades as gradebook_service
 # Enrollment resolution + loaders live in services/gradebook/enrollments.py
-# (#118); the old private names stay importable/patchable here.
-from services.gradebook import (  # noqa: F401  (re-export, #118)
+# (#118).
+from services.gradebook import (
     course_meta as _course_meta,
     enrollment_grade as _enrollment_grade,
     load_assignments as _load_assignments,
@@ -134,6 +135,9 @@ def get_course(
     # Per-category grade for the UI (respects drop_lowest, raw 0–100).
     by_cat: dict[str, list] = {c["id"]: [] for c in cats}
     for a in assigns:
+        path = a.get("gradescope_assignment_path")
+        if isinstance(path, str) and re.fullmatch(r"/courses/[0-9]+/assignments/[0-9]+(?:/submissions/[0-9]+)?", path):
+            a["gradescope_assignment_url"] = f"https://www.gradescope.com{path}"
         cid = a.get("category_id")
         if cid in by_cat:
             by_cat[cid].append(a)
@@ -253,6 +257,10 @@ def _check_grade_achievements(user_id: str) -> None:
     """
     try:
         check_achievements(user_id, "course_grade_a", {})
+        # Number Cruncher (graded assignments) and Ahead of Schedule
+        # (assignments on the calendar) move on the same writes.
+        check_achievements(user_id, "grades_logged", {})
+        check_achievements(user_id, "calendar_items_added", {})
     except Exception:
         logger.exception(
             "achievement dispatch failed after grade write user=%s", user_id,
@@ -459,6 +467,8 @@ def get_gpa(request: Request, user_id: str = Query(...), semester: str | None = 
         courses.append({
             "course_id": meta["course_id"],
             "course_code": meta["course_code"],
+            # A typed course's code may be "": the frontend labels by name then.
+            "course_name": meta["course_name"],
             "semester": meta["semester"],
             "credits": meta.get("credits"),
             "percent": percent,

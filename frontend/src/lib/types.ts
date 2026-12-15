@@ -1,3 +1,5 @@
+import type { AiLimitMode, AiTierSlug } from './aiPlanTypes';
+
 export interface GraphNode {
   id: string;
   concept_name: string;
@@ -196,7 +198,8 @@ export interface DocFolder {
 
 export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export type CosmeticType = 'avatar_frame' | 'banner' | 'name_color' | 'title';
-export type AchievementCategory = 'activity' | 'social' | 'milestone' | 'special';
+/** The six parts of the app a badge rewards (20261211110536_achievements_redesign.sql). */
+export type AchievementCategory = 'habits' | 'practice' | 'mastery' | 'toolkit' | 'community' | 'rare';
 
 export interface Role {
   id: string;
@@ -234,6 +237,17 @@ export interface Achievement {
   icon_url: string | null;
   sort_order: number;
   status: 'draft' | 'live';
+  /** The badge this row is a tier of, and its art; null on a row an admin
+   *  made (its own badge) and on a secret not yet found. */
+  track?: string | null;
+  /** Its place on the badge, 1 first. */
+  tier?: number | null;
+  /** The line of personality under a badge. */
+  lore?: string | null;
+  /** All a secret badge says before it is found. */
+  hint?: string | null;
+  /** Only earnable at certain times (Finals Survivor). */
+  is_limited?: boolean;
 }
 
 export interface UserAchievement {
@@ -286,6 +300,13 @@ export interface UserProfile {
   majors: string[];
   minors: string[];
   school: string | null;
+  /** The school the student typed (onboarding or Settings), when they are not
+   * at a school Sapling knows. Only on the student's own profile; also what
+   * PATCH /api/profile/{id} takes to change it (null or "" clears it). */
+  school_name?: string | null;
+  /** Own profile only: whether one of the student's courses is from a school
+   *  Sapling lists (`school` may be a typed name). Not sent by every backend yet. */
+  school_listed?: boolean;
   roles: UserRole[];
   featured_achievements: UserAchievement[];
   equipped_cosmetics: EquippedCosmetics;
@@ -342,6 +363,8 @@ export interface GradedAssignment {
   assignment_type: string | null;
   notes: string | null;
   source: "manual" | "syllabus" | "gradescope";
+  gradescope_assignment_path?: string | null;
+  gradescope_assignment_url?: string;
   // Bell curve fields — null when no curve applied
   curve_class_mean: number | null;
   curve_class_sd: number | null;
@@ -372,7 +395,10 @@ export interface GradebookSummary {
 // from GPA math); `credits` is null when the offering doesn't declare any.
 export interface GpaCourseRow {
   course_id: string;
+  /** "" for a course the student typed with no code: show course_name then. */
   course_code: string;
+  /** Not sent by every backend yet; the fallback label when there is no code. */
+  course_name?: string;
   semester: string;
   credits: number | null;
   percent: number | null;
@@ -555,6 +581,12 @@ export interface AdminUserListItem {
   last_sign_in_at: string | null;
   created_at: string;
   roles: Role[];
+  /** The student's AI plan tier (services/ai_plans). Absent when the tier
+   *  read failed: the list then shows no tier rather than a wrong one. */
+  ai_tier?: AiTierSlug;
+  /** That tier's name as the admins set it (Admin → Plans can rename one). */
+  ai_tier_name?: string;
+  ai_limit_mode?: AiLimitMode;
 }
 
 export interface PaginatedUsers {
@@ -665,6 +697,11 @@ export interface Note {
   last_summary_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Who wrote it: the app, or Claude through the MCP (flag `mcp_connect`).
+   *  Optional until every backend sends it; absent reads as "app". */
+  source?: 'app' | 'mcp';
+  /** A note Claude saved asks for review (`pending`) until it is kept. */
+  review_state?: 'pending' | 'kept' | null;
 }
 
 // ── Admin analytics (#121) ───────────────────────────────────────────────────

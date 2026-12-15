@@ -19,15 +19,15 @@
  * the paper chooses the concepts and the question types.
  */
 
+import { plural } from "@/lib/plural";
 import type { Document } from "@/lib/types";
-import { historyTitle, scorePercent } from "@/lib/quizV2/history";
+import { historyTitle } from "@/lib/quizV2/history";
 import type {
   QuizV2ConceptTile,
   QuizV2Config,
   QuizV2GenerateRequest,
   QuizV2HistoryRow,
   QuizV2Preset,
-  QuizV2Resumable,
   QuizV2ReviewPlan,
   QuizV2SourceSetKind,
   QuizV2TypeKey,
@@ -98,11 +98,6 @@ export function statusLine(tile: QuizV2ConceptTile): string {
   return `${tier} · ${flag.label}`;
 }
 
-/** "1 concept", "4 concepts". */
-export function conceptCount(n: number): string {
-  return `${n} ${n === 1 ? "concept" : "concepts"}`;
-}
-
 // ── what the quiz is on ─────────────────────────────────────────────────────
 
 /** `linked`: the concepts a link named. `course`: the whole course. */
@@ -125,11 +120,15 @@ export function subjectKey(subject: Subject): string {
   return subject.kind === "exam" ? `${EXAM_KEY}${subject.exam}` : subject.kind;
 }
 
-/** Two names, then a count: "Recursion, Loops and 2 more". */
-export function namesLine(names: string[]): string {
-  const named = names.map((n) => n.trim()).filter(Boolean);
-  if (named.length <= 2) return named.join(", ");
-  return `${named[0]}, ${named[1]} and ${named.length - 2} more`;
+/**
+ * What a set of concepts is called: "Recursion · Loops +2 more". The one
+ * wording for it, which is the History list's own (`historyTitle`), so a
+ * link's concepts, the quiz left unfinished and a finished quiz all read
+ * the same way.
+ */
+export function conceptsTitle(concepts: readonly { name: string }[]): string {
+  // `historyTitle` reads the names and nothing else of the row.
+  return historyTitle({ concepts } as unknown as QuizV2HistoryRow);
 }
 
 /** The tiles a link's concepts name, in the link's order. A concept the
@@ -159,22 +158,22 @@ export function subjectOptions(
     out.push({
       key: "linked",
       subject: { kind: "linked" },
-      label: namesLine(named.map((t) => t.name)),
-      sub: conceptCount(named.length),
+      label: conceptsTitle(named),
+      sub: plural(named.length, "concept"),
     });
   }
   out.push({
     key: "course",
     subject: { kind: "course" },
     label: hasCourse ? "Whole course" : "All my courses",
-    sub: "The concepts that need the most work",
+    sub: "Weakest concepts first",
   });
   for (const exam of examsIn(tiles)) {
     out.push({
       key: `${EXAM_KEY}${exam}`,
       subject: { kind: "exam", exam },
       label: exam,
-      sub: conceptCount(tiles.filter((t) => (t.exams ?? []).includes(exam)).length),
+      sub: plural(tiles.filter((t) => (t.exams ?? []).includes(exam)).length, "concept"),
     });
   }
   return out;
@@ -243,9 +242,28 @@ export function questionsIn(config: QuizV2Config, length: string): number {
   return config.lengths.find((l) => l.key === length)?.items ?? 0;
 }
 
-/** "Quick 5", "Standard 12", "Deep 20". */
-export function lengthOptions(config: QuizV2Config): { value: string; label: string }[] {
-  return config.lengths.map((l) => ({ value: l.key, label: `${l.name} ${l.items}` }));
+/** The lengths as tiles: the question count, over the length's name. */
+export function lengthTiles(config: QuizV2Config): { key: string; label: string; sub: string }[] {
+  return config.lengths.map((l) => ({ key: l.key, label: String(l.items), sub: l.name }));
+}
+
+/** A minute a question when the config names no time for a type. */
+const FALLBACK_ITEM_MS = 60_000;
+
+/**
+ * About how long a quiz takes, in whole minutes: its questions times the
+ * average time the config recommends for the mix's question types.
+ */
+export function minutesFor(config: QuizV2Config, preset: string, length: string): number {
+  const types = presetTypes(config, preset);
+  const times = config.types.filter((t) => types.includes(t.key)).map((t) => t.recommended_ms);
+  const each = times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : FALLBACK_ITEM_MS;
+  return Math.max(1, Math.round((questionsIn(config, length) * each) / 60_000));
+}
+
+/** "9 concepts · about 16 min". */
+export function startSummary(concepts: number, minutes: number): string {
+  return `${plural(concepts, "concept")} · about ${minutes} min`;
 }
 
 /**
@@ -286,6 +304,8 @@ export function quizRequest(
     concepts: string[];
     length: string;
     preset: string;
+    /** What the student is studying for, in words: the title reads it. */
+    purpose?: string;
   },
 ): QuizV2GenerateRequest {
   return {
@@ -295,7 +315,18 @@ export function quizRequest(
     preset: pick.preset,
     types: presetTypes(config, pick.preset),
     concepts: pick.concepts,
+    ...(pick.purpose ? { purpose: pick.purpose } : {}),
   };
+}
+
+/**
+ * What a subject tells the title. An exam and the course say what the quiz
+ * is for; concepts a link named say nothing the concepts do not.
+ */
+export function subjectPurpose(subject: Subject, label: string): string | undefined {
+  if (subject.kind === "exam") return subject.exam;
+  if (subject.kind === "course") return label;
+  return undefined;
 }
 
 /** The length a quick review is (§16): short, whatever the home is set to. */
@@ -318,6 +349,7 @@ export function reviewRequest(
     concepts: plan.due.map((c) => c.concept_id),
     length: REVIEW_LENGTH,
     preset,
+    purpose: "Review of concepts due",
   });
 }
 
@@ -340,15 +372,6 @@ export function twinRequest(
     types: [],
     concepts: [],
   };
-}
-
-// ── the due card ────────────────────────────────────────────────────────────
-
-/** "5 questions · about 6 minutes". */
-export function dueLine(plan: QuizV2ReviewPlan): string {
-  const q = `${plan.questions} question${plan.questions === 1 ? "" : "s"}`;
-  const m = `${plan.minutes} minute${plan.minutes === 1 ? "" : "s"}`;
-  return `${q} · about ${m}`;
 }
 
 // ── files ───────────────────────────────────────────────────────────────────
@@ -382,10 +405,11 @@ export function kindOf(category: string): QuizV2SourceSetKind {
   return "exam";
 }
 
-export const KIND_OPTIONS: { value: QuizV2SourceSetKind; label: string }[] = [
-  { value: "exam", label: "Past exam" },
-  { value: "homework", label: "Homework" },
-  { value: "study_guide", label: "Study guide" },
+/** `short` is the label on a phone too narrow for the three in full. */
+export const KIND_OPTIONS: { value: QuizV2SourceSetKind; label: string; short: string }[] = [
+  { value: "exam", label: "Past exam", short: "Exam" },
+  { value: "homework", label: "Homework", short: "Homework" },
+  { value: "study_guide", label: "Study guide", short: "Guide" },
 ];
 
 /**
@@ -452,49 +476,6 @@ export function whenLabel(iso: string | null | undefined, now: Date): string {
   return sameDay(at, now)
     ? "Today"
     : at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-export interface HistoryLine {
-  id: string;
-  title: string;
-  /** "Nov 24 · 12 questions". */
-  meta: string;
-  /** "83%", or "" when the session kept no score. */
-  score: string;
-}
-
-/** One finished quiz, as the home lists it. */
-export function historyLine(row: QuizV2HistoryRow, now: Date): HistoryLine {
-  const percent = scorePercent(row);
-  const questions = row.questions
-    ? `${row.questions} question${row.questions === 1 ? "" : "s"}`
-    : "";
-  return {
-    id: row.id,
-    title: historyTitle(row),
-    meta: [whenLabel(row.completed_at, now), questions].filter(Boolean).join(" · "),
-    score: percent === null ? "" : `${percent}%`,
-  };
-}
-
-export interface ResumeLine {
-  id: string;
-  title: string;
-  /** "3 of 12 answered". */
-  meta: string;
-}
-
-/** The quiz the student left unfinished, or null when there is none. */
-export function resumeLine(found: QuizV2Resumable | null): ResumeLine | null {
-  const session = found?.session;
-  const total = found?.progress?.total ?? 0;
-  if (!session || total === 0) return null;
-  const names = (found?.concepts ?? []).map((c) => c.name);
-  return {
-    id: session.id,
-    title: namesLine(names) || "Your quiz",
-    meta: `${found?.progress?.answered ?? 0} of ${total} answered`,
-  };
 }
 
 // ── where a session opens ───────────────────────────────────────────────────

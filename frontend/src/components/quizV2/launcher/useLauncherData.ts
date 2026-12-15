@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Everything the quiz home reads, one hook per request.
+ * Everything the Quizzes page reads, one hook per request.
  *
  * The home is drawn from `/config` and `/setup`; without either it cannot
  * be used, so those two share one status. The due card, the unfinished

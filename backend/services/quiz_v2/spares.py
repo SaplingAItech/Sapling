@@ -74,6 +74,9 @@ def _spec(item: dict, names: dict[str, str]) -> planner.PlannedItem:
         type_key=str(item["type"]),
         difficulty=str(item.get("difficulty") or "medium"),
         blueprint_id=item.get("blueprint_id"),
+        # A new version is the same FORM: a missed "select all" is retried
+        # as one, not as the single-answer question beside it.
+        variant=item.get("variant"),
     )
 
 
@@ -106,7 +109,7 @@ async def write(
             for node in dict.fromkeys(spec.concept_node_id for spec in specs)
         ]
         sources = await sessions._ground_all(concepts, ground)
-        candidates = await write_batch(specs, sources, None, {})
+        candidates = await write_batch(specs, sources, None)
         if gate is not None and candidates:
             candidates = await gate(candidates)
         # Not the question it replaces, nor anything else this student has

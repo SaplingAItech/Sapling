@@ -132,7 +132,7 @@ Request paths, the data model, and known sharp edges are in [`docs/architecture.
 - **Python 3.13** (what CI, the Dockerfile, and `requirements.lock` use)
 - **Node.js 22** with npm 10.9.x. The frontend enforces the npm version with `engine-strict` (see `frontend/.nvmrc` and `frontend/.npmrc`); on a newer npm run `npm install -g npm@10.9.2`.
 - **API keys:** an [Anthropic API key](https://console.anthropic.com/) and a [Gemini API key](https://aistudio.google.com/apikey). The backend refuses to start without both.
-- **Google OAuth client** (Google sign-in is the only login path). Add `http://localhost:5000/api/auth/google/callback` as an authorized redirect URI.
+- **Google OAuth client** (Google sign-in is the only login path). Add `http://localhost:5000/api/auth/google/callback` (sign-in) and `http://localhost:3000/api/calendar/callback` (Calendar connect, always `<FRONTEND_URL>/api/calendar/callback`) as authorized redirect URIs.
 - **A database:** either a local Supabase stack via the Supabase CLI and Docker or Podman (Option A), or your own hosted Supabase project (Option B).
 
 | Service | Used for | Needed locally? |
@@ -217,7 +217,6 @@ Copy the example files as described above. The job worker (`python -m worker`, f
 | `SESSION_SECRET` | Outside local dev | HMAC secret for session tokens (32+ bytes). Must match the frontend. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | To sign in | Google OAuth client |
 | `GOOGLE_AUTH_REDIRECT_URI` | | Sign-in callback (default `http://localhost:5000/api/auth/google/callback`) |
-| `GOOGLE_REDIRECT_URI` | | Calendar callback (default `http://localhost:5000/api/calendar/callback`) |
 | `APP_ENV` | | `local` for development (relaxes `SESSION_SECRET`), `staging`, or `production` (default, fail-closed) |
 | `PORT` / `FRONTEND_URL` | | Backend port (default `5000`) and allowed CORS origin (default `http://localhost:3000`) |
 | `SUPABASE_DB_URL` | For migrations | Session-mode pooler URI (port 5432). Used only by `python -m db.migrate`. |
@@ -273,8 +272,8 @@ python tests/evals/run_all.py
 
 | Workflow | Runs | What it checks |
 | --- | --- | --- |
-| `CI` | Every PR and push to `main` | Backend pytest + ruff + lint/type/import ratchets (from the hash-pinned `requirements.lock`, including a code-size ratchet test) |
-| `Frontend` | PRs touching `frontend/` or `backend/tests/fixtures/`; pushes to `main` | eslint + typecheck + vitest |
+| `CI` | Every PR; pushes to `main` and `production` | Backend pytest + ruff + lint/type/import ratchets (from the hash-pinned `requirements.lock`, including a code-size ratchet test) |
+| `Frontend` | PRs touching `frontend/` or `backend/tests/fixtures/`; pushes to `main` and `production` | eslint + typecheck + vitest |
 | `PR hygiene` | Every PR | A type (Conventional Commits title or `type/` branch) and filled-in acceptance criteria; warns on a `feat`/`fix` PR with no user story; adds a type label |
 | `integration (local supabase)` | PRs touching `backend/`, `supabase/` or `scripts/`; pushes to `main` | Backend against a real local Supabase stack (plus a `db_user_scope=enforce` pass on `main`) |
 | `e2e (browser lane)` | Pushes to `main`, manual | Playwright end-to-end tests against the full stack |
@@ -282,7 +281,7 @@ python tests/evals/run_all.py
 | `Migrate (staging)` | Pushes to `main` that add migrations | Applies new migrations to staging |
 | CodeQL Code Quality (GitHub-managed, a repo setting) | PRs and pushes to `main` | GitHub's maintainability and reliability findings; not a gate. (CodeQL *security* scanning is not configured.) |
 | `loadtest` | Manual, and nightly when `LOADTEST_TARGET_URL` is set | Locust load test against a deployed backend, gated on p95 latency |
-| `Security` | PRs, pushes to `main`, weekly | One job: gitleaks over the full git history (allowlist in `.gitleaks.toml`); `pip-audit` over `backend/requirements.lock`; `npm audit --omit=dev --audit-level=high` in `frontend/` |
+| `Security` | PRs, pushes to `main` and `production`, weekly | One job: gitleaks over the full git history (allowlist in `.gitleaks.toml`); `pip-audit` over `backend/requirements.lock`; `npm audit --omit=dev --audit-level=high` in `frontend/` |
 
 Every action is pinned to a commit SHA (`# vX.Y.Z` comment alongside) and every workflow's token defaults to `contents: read`. Dependabot (`.github/dependabot.yml`) proposes monthly pip, npm, Actions and Docker updates (minor+patch grouped, majors grouped); a pip PR must be re-locked with uv before merge (the command is in that file).
 
@@ -308,9 +307,7 @@ Sapling/
 ├── supabase/               Local Supabase stack config
 ├── docs/                   Architecture, ADRs, API reference, runbooks
 │   ├── assets/             Images used by this README
-│   ├── audits/             Point-in-time frontend and backend audits
 │   └── design/             Design docs for cross-cutting changes
-├── specs/                  Feature specs referenced by code and CI
 ├── scripts/                Local stack, E2E, and screenshot scripts
 ├── loadtest/               Locust load tests
 ├── .github/                CI workflows, PR and issue templates
@@ -343,7 +340,7 @@ Conventions that keep the codebase consistent:
 - [`docs/local-supabase.md`](docs/local-supabase.md): local database setup
 - [`docs/e2e-exploration.md`](docs/e2e-exploration.md): the Playwright E2E lane and its oracles
 - [`docs/program.md`](docs/program.md): state of the cleanup-and-hardening program
-- [`docs/design/`](docs/design/) and [`docs/audits/`](docs/audits/): design docs and point-in-time audits
+- [`docs/design/`](docs/design/): design docs
 - [`docs/staging/`](docs/staging/), [`docs/deploy/`](docs/deploy/), [`docs/releases/`](docs/releases/): environments, deploys, and release plans
 - [`docs/security/`](docs/security/) and [SECURITY.md](SECURITY.md): security controls and how to report a vulnerability
 - [`docs/README.md`](docs/README.md): index of everything else in `docs/`

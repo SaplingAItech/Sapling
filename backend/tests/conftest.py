@@ -197,14 +197,15 @@ def _clear_lru_caches():
     mocked DB state can't leak into another via a cached read."""
     from agents._providers import _unfreeze_model_mode_for_tests, clear_override_model_cache
     from services import (
-        academics, analytics_consent, auth_guard, course_context_service, feature_flags, growth,
-        llm_budget,
+        academics, analytics_consent, auth_guard, course_context_service, feature_flags,
+        gamification_service, growth, llm_budget,
     )
     _unfreeze_model_mode_for_tests()  # #771: a lifespan run latches the mode
     clear_override_model_cache()
     academics.clear_academics_caches()
     course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
+    gamification_service.clear_achievement_catalog_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
     feature_flags.clear_user_roles_cache()
@@ -235,6 +236,7 @@ def _clear_lru_caches():
     academics.clear_academics_caches()
     course_context_service.clear_course_context_cache()
     growth.clear_growth_cache()
+    gamification_service.clear_achievement_catalog_cache()
     analytics_consent.clear_analytics_consent_cache()
     feature_flags.clear_feature_flags_cache()
     feature_flags.clear_user_roles_cache()
@@ -291,6 +293,16 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
+    # `check_item_corroborated_keys` (Trov #174) likewise: read on every
+    # check-item write. tests/test_check_item_course_material_sources.py
+    # exercises the rule directly.
+    monkeypatch.setenv("SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS", "off")
+    # Jev is always on in real model mode (owner 2026-12-10: no flag, no env
+    # var), and quiz v2 asks it first on every rubric grade and session build.
+    # Off here, so no test meets Jev unasked; tests/test_quiz_v2_jev.py and the
+    # learning-loop Jev tests turn it back on.
+    from services import learning_decisions as _learning_decisions
+    monkeypatch.setattr(_learning_decisions, "JEV_ENABLED", False)
 
 
 @pytest.fixture(autouse=True)
@@ -333,6 +345,58 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
     tutor_sessions._DISCARDED.clear()
     yield
     tutor_sessions._DISCARDED.clear()
+
+
+@pytest.fixture(autouse=True)
+def _quiz_answer_claim_follows_the_quiz_table(monkeypatch):
+    """#597 put `/answer`'s `quiz_responses` INSERT behind a claim function
+    (`insert_quiz_response_if_attempt_open`), because the check "is this
+    attempt still open" and the insert have to be one locked sequence and
+    PostgREST cannot express that. The call therefore leaves the `table()`
+    seam for the `arpc()` one.
+
+    Every answer test fakes PostgREST at `table`, so this reimplements the
+    function's decision in Python over whatever `services.quiz.attempts.table`
+    is currently bound to — the same trick, and for the same reason, as
+    `_tutor_session_reads_follow_learn_table` above. What it deliberately does
+    NOT fake is the lock: the fake reads the attempt and then inserts, so a
+    test that wants to prove the guard arbitrates a MID-REQUEST close has to
+    say so, by patching `services.quiz.attempts.arpc` itself (which overrides
+    this) or by making its `quiz_attempts` read return a closed row. See
+    tests/test_quiz_answer_claim_597.py.
+    """
+    from services.quiz import attempts as quiz_attempts
+
+    async def _claim(function_name, params):
+        assert function_name == quiz_attempts.RESPONSE_CLAIM_FN, function_name
+        rows = await quiz_attempts.table("quiz_attempts").aselect(
+            "*", filters={"id": f"eq.{params['p_attempt_id']}"},
+        )
+        if not rows:
+            return "not_found"
+        attempt = rows[0]
+        if attempt.get("user_id") != params["p_user_id"]:
+            return "not_owner"
+        if attempt.get("completed_at"):
+            return "completed"
+        if attempt.get("abandoned_at"):
+            return "abandoned"
+        row = {
+            "attempt_id": params["p_attempt_id"],
+            "question_index": params["p_question_index"],
+            "selected_index": params["p_selected_index"],
+            "is_correct": params["p_is_correct"],
+            "time_ms": params["p_time_ms"],
+            "confidence": params["p_confidence"],
+        }
+        # The column CHECK is "exactly one of selected_index / answer_text",
+        # so a choice answer carries no key at all, as the direct insert did.
+        if params["p_answer_text"] is not None:
+            row["answer_text"] = params["p_answer_text"]
+        await quiz_attempts.table("quiz_responses").ainsert(row)
+        return "inserted"
+
+    monkeypatch.setattr(quiz_attempts, "arpc", _claim)
 
 
 @pytest.fixture(autouse=True)

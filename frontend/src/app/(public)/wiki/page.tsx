@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ZoomableShot } from '@/components/companion/ZoomableShot';
 import { WikiRail } from './WikiRail';
@@ -24,11 +25,12 @@ import {
  * fourth grid.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Wiki',
   description:
     'Exact definitions for the terms and numbers Sapling puts on screen. Every value here is the one the product actually uses.',
-};
+  path: '/wiki',
+});
 
 /** `dot`/`tone` come from the source as CSS declaration strings. */
 function cssColor(decl: string): string {
@@ -218,8 +220,9 @@ export default function WikiPage() {
                 {WIKI_MASTERY_FORMULA}
               </div>
               <p className="font-serif text-2xl leading-[1.55] text-ink-600 mx-0 mb-0 mt-3.5">
-                That is one quiz. Around seventeen correct answers in a row take a concept from
-                nothing to mastered, roughly three or four full quizzes.
+                That is one answer. Answers given within a few hours of each other count for less
+                after the first, so one long sitting cannot reach Proficient. Mastered also needs a
+                strong answer a week or more after the first, so it is earned across days.
               </p>
               <div className="mt-3.5">
                 <div className="flex flex-col">

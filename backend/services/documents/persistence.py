@@ -20,6 +20,8 @@ from db.connection import is_unique_violation, table
 from db.scope import service_scope
 from services import events_service
 from services.calendar_service import save_assignments_to_db
+from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, canonical_concepts, course_concept_names_all
+from services.custom_courses import fill_code_from_syllabus
 from services.documents_read import decrypt_document_row
 from services.encryption import bind, encrypt_if_present, encrypt_json
 from services.graph_service import apply_graph_update
@@ -496,7 +498,12 @@ def _save_orchestrator_syllabus(*, user_id: str, course_id: str, filename: str,
 
     Drops entries with due_date=None per the no-invent contract.
     Best-effort: any error is logged and swallowed.
+
+    A syllabus filed under a course the student typed fills its code when
+    they left it empty (`custom_courses.fill_code_from_syllabus`).
     """
+    if result.classification.is_syllabus and result.syllabus and result.syllabus.course_title:
+        fill_code_from_syllabus(user_id, course_id, result.syllabus.course_title)
     if not (result.classification.is_syllabus and result.syllabus
             and result.syllabus.assignments):
         return
@@ -531,10 +538,13 @@ def _graph_backstop(*, user_id: str, course_id: str, filename: str,
     if not any_category and result.classification.category not in ("syllabus", "assignment"):
         return
     try:
-        new_nodes = [
-            {"concept_name": c.name, "initial_mastery": 0.0}
-            for c in result.concepts.concepts
-        ]
+        # Fewer, broader concepts (services/concept_dedupe.py), as the merge step writes them
+        names = canonical_concepts(
+            [c.name for c in result.concepts.concepts],
+            course_concept_names_all(user_id, course_id),
+            limit=MAX_NEW_CONCEPTS_PER_DOCUMENT,
+        )
+        new_nodes = [{"concept_name": name, "initial_mastery": 0.0} for name in names]
         apply_graph_update(user_id, {"new_nodes": new_nodes}, course_id=course_id)
     except Exception:
         logger.exception("Graph backstop failed for '%s' (best-effort)", filename)

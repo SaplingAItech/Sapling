@@ -1,5 +1,8 @@
-> **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
-> come here for the data model, XP, mastery, evidence and flags.
+> **Still current, but as a LOOKUP only.** Start from `docs/design/quiz-v2-build.md`;
+> come here for the data model, mastery and evidence. Two things below are no longer
+> true and are marked where they appear: the quiz does not copy the design simulation
+> (the house design system is the authority for its look, owner decision 2026-12-09),
+> and there is no `quiz_v2` flag (owner decision 2026-12-08).
 
 # Quiz v2 — full handoff for Claude Code
 
@@ -20,14 +23,15 @@ ask them, never guess.
 
 ## 0. What you are building, in one paragraph
 
-A new quiz with 26 question types (spec §4) that looks exactly like the owner's design simulation,
-generates questions from the student's own library material (labelled by source, otherwise labelled
+A new quiz with 26 question types (spec §4), drawn with the house design system inside the app shell
+(this said "looks exactly like the owner's design simulation" until the owner decision of 2026-12-09),
+that generates questions from the student's own library material (labelled by source, otherwise labelled
 general practice), judges whether each question is useful before serving it (spec §16), grades every
 type (deterministically or with the learning system's AI grader, with a "couldn't check" path), and
 sends every graded answer into the AI learning system (PR #866) as evidence, so mastery, review and
-misconceptions are the learning system's. XP becomes 1,000 × the sum of the mastery shown on the
-student's knowledge graph and is shown live after each answer (spec §9.4). Everything ships behind
-the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spec §21.
+misconceptions are the learning system's (in PR #985 that connection is switched off at
+`services/quiz_v2/wire.py::LEARNING_SYSTEM`; #1015 turns it on). The quiz awards no XP: it shows the mastery change after
+each answer (spec §9.4). Everything must pass the verification gate in spec §21.
 
 ## 1. Decisions you must not reopen (spec §0, §15)
 
@@ -36,10 +40,10 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
 | Scope of this PR | Phases 2 (backend) and 3 (frontend) in **one PR** on `feat/quiz-v2`. Phase 4 (deleting the old quiz) is a **separate later PR**; do not start it. |
 | Evidence channels | Existing channels only; mapping in spec §8.2. |
 | Mastery | The learning system's learner model; no new mastery math or columns. 100% = `bkt.is_mastered`. |
-| XP | `round(1000 × Σ shown_mastery)` over the student's graph; can drop; live per answer; behind global flag `mastery_xp`; activity XP not counted while on; levels on XP/10; daily goal ×10. Spec §9.4. |
+| XP | None. Quiz v2 awards and shows no XP; the mastery change is what a student sees per answer. The app's activity XP is untouched. Spec §9.4. |
 | Evidence timing | Committed **per graded answer** (receipt = response id), not at session complete. |
-| Models | Haiku 5.5 for every new quiz_v2 slot, every preset. No Sonnet. Learning-loop slots unchanged. |
-| Dictation | Browser Web Speech API only; mic hidden when unsupported. |
+| Models | Haiku 5.5 for every `quiz_v2_*` slot, every preset. The item checks run on `quiz_check` (Sonnet 5.5): a check must not be the writer's model (A145). Learning-loop slots unchanged. |
+| Dictation | Browser Web Speech API only; mic hidden when unsupported. Not built. |
 | Label diagrams | Curated templates, else a model-generated **typed spec** drawn by our renderer and verified (blind solve); else substitute the type. Spec §4.16. |
 | Retry | Max 5 items, picker in spec §9.3; retry items are isomorphs. |
 | Amendments | Q1–Q10 in spec §19.4, approved by the owner; each its own commit with tests and an A-row. |
@@ -55,7 +59,7 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
    squash, amend pushed commits, or force-push.
 3. **Commit messages follow the repo rule** (`CONTRIBUTING.md`): Conventional Commits,
    `type(scope): imperative summary` (≤ ~72 chars), blank line, a short body saying why. Types:
-   `feat`, `fix`, `test`, `refactor`, `docs`, `chore`. Scopes: `quiz-v2`, `learning`, `xp`, `db`,
+   `feat`, `fix`, `test`, `refactor`, `docs`, `chore`. Scopes: `quiz-v2`, `learning`, `db`,
    `frontend`. Examples: `feat(db): add quiz_v2 items and responses tables`,
    `feat(learning): derive part_of weight on Evidence (A-row Q1)`,
    `test(quiz-v2): grade every sort answer shape`.
@@ -67,8 +71,8 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
    steers the grader, budget check before every model call, encrypt at the boundaries, no student text
    in events. Follow `docs/learning-loop/contributing.md` for every learning-system change, and test it
    in the same commit (spec §21.1–§21.2).
-6. **Flags:** all new behaviour behind `quiz_v2` (per user) and XP display behind `mastery_xp`
-   (global). With both off, the product behaves exactly as today. Do not change the old quiz.
+6. **Flags:** none. Quiz v2 is the quiz at `/quiz` (a clean swap, owner 2026-12-08), under the
+   `hide_quiz` nav gate. Do not change the old quiz engine the Tutor still runs on.
 7. **Migrations** are new, append-only files with a UTC prefix (`date -u +%Y%m%d%H%M%S`), committed
    before (or with) the code that uses them, with RLS and grants. Never edit an existing migration.
 8. **Hermetic tests:** every new agent has a function-mode handler; no test calls a live model.
@@ -86,7 +90,8 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
    (the quiz section), `operations.md` (test lanes), and the W4 visual-pipeline and W7 docs.
 5. `CLAUDE.md` and `CONTRIBUTING.md` at the repo root.
 6. `.github/pull_request_template.md` and `.github/workflows/pr-hygiene.yml` (PR title/body rules).
-7. Before Phase 3: the visual reference in `docs/design/quiz-v2-reference/`.
+7. `docs/design/quiz-v2-reference/` is the old prototype. It is not the reference for the look
+   any more (owner decision, 2026-12-09); the house design system is.
 
 ## 4. Setup (once, at the start)
 
@@ -135,7 +140,7 @@ Check each result before moving on. If a step fails, stop and tell the owner exa
 
 - Follow the plan **in order**: Phase 2 steps 0–22, checkpoint, Phase 3 steps 1–20, checkpoint.
 - For each step: re-read the spec sections it names → write tests first for logic (graders, evidence
-  mapping, XP, planner, fit, usefulness, copy check, hints, retry, diagrams) → implement → run checks →
+  mapping, planner, fit, usefulness, copy check, hints, retry, diagrams) → implement → run checks →
   commit (one or more) → push every 2–4 commits → tick the step in the PR body checklist
   (`gh pr view --json body -q .body > /tmp/body.md`, edit, `gh pr edit --body-file /tmp/body.md`).
 - **Reuse, don't duplicate.** Spec §19.1 lists the learning-system modules to reuse. If you are writing
@@ -147,10 +152,8 @@ Check each result before moving on. If a step fails, stop and tell the owner exa
 - **Model ids:** for new slots, copy the exact Haiku model id and effort conventions already used in
   `agents/_providers.py` `_DEFAULTS`; add matching `_ANTHROPIC_EFFORT` and `_GEMINI_FALLBACKS`
   entries following the neighbours.
-- **Visual reference (Phase 3).** Before Phase 3 step 1, check `docs/design/quiz-v2-reference/`. If it
-  only holds `README.md`, ask the owner to export the design files into it (the README there says how)
-  and commit them as `docs(quiz-v2): add the visual reference export`. Do not build screens without it.
-  Build each screen against it at 1440×900; Playwright visual specs per plan Phase 3 step 19.
+- **Look (Phase 3).** Build each screen with the house components (`frontend/src/components/ui/`)
+  in the app shell. Nothing is built against the prototype and there are no visual specs against it.
 - **Question quality is the point.** Implement §16 exactly, make every §17 scenario work, label every
   item's source honestly.
 
@@ -162,7 +165,7 @@ ruff check .
 python scripts/lint_ratchet.py
 lint-imports
 python scripts/type_ratchet.py
-python -m pytest tests/ -q -k "quiz_v2 or wipe or bundle or purge or flags or learning or xp or gamification"
+python -m pytest tests/ -q -k "quiz_v2 or wipe or bundle or purge or flags or learning"
 ```
 Before **every** frontend commit (from `frontend/`):
 ```bash
@@ -177,10 +180,14 @@ At the **end of each phase** (spec §21.3), run everything that can run on this 
   `python -m pytest tests/ -q --ignore=tests/evals --ignore=tests/test_docling_integration.py --ignore=tests/test_ocr_pipeline.py --ignore=tests/test_extraction_backends.py`
 - Integration (needs Docker + Supabase CLI): `supabase start`, apply migrations, then
   `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e RUN_INTEGRATION=1 python -m pytest -m integration -q`
-- E2E: `make e2e` (existing `learn-loop.spec.ts` and `quiz-learning.spec.ts` must stay green, plus the
+- E2E: `make e2e` (the existing `learn-loop.spec.ts` must stay green, plus the
   new `quiz-v2*.spec.ts`).
 - Oracles: `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` (incl. `--check quiz_v2`).
-- Accessibility: `cd frontend && npx playwright test e2e/a11y.spec.ts`.
+- Accessibility: `cd frontend && npx playwright test e2e/a11y.spec.ts e2e/quiz-v2-a11y.spec.ts`.
+- Real model, for a change to the writer, a type's shape, the gates or the checks:
+  `cd backend && venv/bin/python -m scripts.quiz_v2_generate_all_types` (`ANTHROPIC_API_KEY`, no
+  database). Function mode cannot plan `calc`, `steps`, `passage` or `highlight`, so this is where
+  those are run.
 
 If a lane cannot run here (no Docker, no Supabase CLI, no browsers), say so plainly in the checkpoint
 report, run all the others, and ask the owner to run the missing one. Never claim a lane passed that
@@ -192,7 +199,7 @@ before continuing.
 **After setup:** report and continue (no wait).
 **After Phase 2:** what was built (by step), commit count, every lane's result, simulation report
 (spec §21.4 step 2), anything deferred. Wait for "go" before Phase 3.
-**After Phase 3:** same, plus screenshots of each screen next to the reference. Then:
+**After Phase 3:** same, plus screenshots of each screen. Then:
 - fill in the PR body's acceptance criteria and test results;
 - `gh pr ready` only when the owner says so;
 - help the owner with the §21.4 gate (staging check with 20 staff sessions, live eval, sign-off). You
@@ -201,8 +208,8 @@ before continuing.
 **Merging:** tell the owner to merge with a **merge commit** (not squash), so every commit stays in
 history (`CONTRIBUTING.md` allows both; squash would collapse them into one).
 
-**Rollout (owner, after merge):** `scripts/backfill_mastery_xp.py` → `mastery_xp` on for all →
-`quiz_v2` staff → 10% → 50% → 100% (spec §14). Phase 4 is a new PR afterwards.
+**Rollout (owner, after merge):** `docs/design/quiz-v2-rollout.md`. There is no XP backfill to run.
+Phase 4 is a new PR afterwards.
 
 ## 8. Continuing in a new session
 
@@ -231,9 +238,8 @@ history (`CONTRIBUTING.md` allows both; squash would collapse them into one).
 - Docs commits + implementation commits, all authored by the owner, none with AI attribution, all
   Conventional Commits.
 - Every plan step for Phases 2–3 ticked; every §6 lane green (or explicitly run by the owner); CI green.
-- All 26 types work end to end and match the reference; every graded answer reaches the learning system
-  exactly as spec §8.2 says; XP equals 1,000 × Σ shown mastery and updates per answer; with both flags
-  off, nothing changes for students.
+- All 26 types work end to end on the house design system; every graded answer reaches the learning system
+  exactly as spec §8.2 says; the mastery change is shown per answer and no XP is awarded.
 - Simulation report attached; the §21.4 staging/live steps handed to the owner with instructions.
 
 ---
@@ -289,13 +295,8 @@ and go directly into Phase 3. Stop only for §11.6.
 
 ### 11.5 Visual reference
 
-If `docs/design/quiz-v2-reference/` still holds only its README when Phase 3 starts, say so **once**
-("export the design files into `Sapling-quizv2/docs/design/quiz-v2-reference/`") and then build
-everything that does not need the visuals — api + types, the state machine, answer logic and keyboard
-handling for all 26 types, error states, handoffs, the route switch, journeys and their tests — from
-spec §10 and the §4 type descriptions. Check for the files after every step; when they arrive, commit
-them as `docs(quiz-v2): add the visual reference export`, then match every screen to them and add the
-visual specs.
+No longer applies. The export arrived and the screens were matched to it, and on 2026-12-09 the owner
+made the house design system the authority for the look. The visual specs against the prototype are deleted.
 
 ### 11.6 The only reasons to stop
 
@@ -310,6 +311,6 @@ Anything else that is unclear: pick the option most consistent with the spec, re
 ### 11.7 End of Phase 3
 
 Get every lane and CI green and fill in the PR body. Write `docs/design/quiz-v2-rollout.md` with the
-exact staging and live-eval commands, the 20-session staff checklist, the backfill and flag steps, and
+exact staging and live-eval commands, the staff checklist, the chunk-profile backfill, and
 the Phase 4 kickoff prompt. Post a final PR comment summarising everything. **Do not mark the PR ready
 for review and do not merge** — both are the owner's.

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from agents.quiz import Quiz, QuizQuestion
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import pg_unique_violation, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
@@ -317,7 +317,7 @@ class TestWireValidation:
     def test_duplicate_option_text_is_dropped(self):
         """Two identical options make the item unanswerable — the student
         can pick the 'same' answer and be wrong."""
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         q = _q(options=("a", "a", "b", "c"), correct="b")
         assert _agent_question_to_wire(q, 1) is None
@@ -327,7 +327,7 @@ class TestWireValidation:
         differ only by case are distinct and gradable — a concept quiz on
         `list` vs `List` is a real question, not a malformed one. The
         duplicate check must use the same comparison grading does."""
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         q = _q(options=("list", "List", "tuple", "Tuple"), correct="List")
         wire = _agent_question_to_wire(q, 1)
@@ -337,7 +337,7 @@ class TestWireValidation:
         assert correct[0]["text"] == "List"
 
     def test_too_few_options_is_dropped(self):
-        from routes.quiz import _validate_wire_question
+        from services.quiz.wire import _validate_wire_question
 
         wire = {
             "id": 1,
@@ -348,7 +348,7 @@ class TestWireValidation:
         assert _validate_wire_question(wire) is False
 
     def test_exactly_one_correct_option_required(self):
-        from routes.quiz import _validate_wire_question
+        from services.quiz.wire import _validate_wire_question
 
         two_correct = {
             "id": 1,
@@ -421,10 +421,12 @@ class TestConcurrency:
                 state["insert_attempts"] += 1
                 for r in rows:
                     if r["question_index"] == payload["question_index"]:
-                        raise RuntimeError(
-                            'duplicate key value violates unique constraint '
-                            '"quiz_responses_attempt_question_key" (23505)'
-                        )
+                        # The real 409/23505 shape: #597 narrowed the race
+                        # handler to `is_unique_violation`, so a RuntimeError
+                        # here would no longer prove the loser was arbitrated
+                        # by the UNIQUE rather than by a swallowed error.
+                        raise pg_unique_violation(
+                            "quiz_responses_attempt_question_key")
                 rows.append(dict(payload))
                 return [dict(payload)]
 
@@ -627,7 +629,7 @@ class TestLearningLoopEvidencePath:
         assert tables == expected
 
     def test_submits_one_evidence_per_question(self):
-        from services.quiz_identity import question_hash
+        from services.quiz.identity import question_hash
 
         apply_mock = MagicMock(return_value=[
             {"before": 0.5, "after": 0.58},

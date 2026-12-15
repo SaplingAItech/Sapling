@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import React from 'react';
 import { resolveSiteUrl } from '@/lib/deployGuard';
+import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, TITLE_SUFFIX } from '@/lib/seo';
 import { GUMMI_BOOT_SCRIPT } from '@/lib/licensedFonts';
 import { UserProvider } from '@/context/UserContext';
 import { FlagsProvider } from '@/context/FlagsContext';
@@ -12,33 +13,30 @@ import { fontVariables } from './fonts';
 import './globals.css';
 
 
-const DESCRIPTION =
-  'Sapling turns your syllabi, lecture notes, and readings into a living ' +
-  'knowledge graph — with an AI tutor, quizzes, and study guides that grow with you.';
-
 export const metadata: Metadata = {
   metadataBase: new URL(resolveSiteUrl(process.env)),
   title: {
-    default: 'Sapling — learn through conversation',
-    template: '%s · Sapling',
+    default: SITE_TITLE,
+    template: `%s${TITLE_SUFFIX}`,
   },
-  description: DESCRIPTION,
+  description: SITE_DESCRIPTION,
   alternates: { canonical: '/' },
+  // The home page's cards. Next merges metadata shallowly, so a route that
+  // sets only its title would inherit this whole object, `url: '/'` included:
+  // every public route states its own through lib/seo.ts `pageMetadata`.
   openGraph: {
     type: 'website',
-    siteName: 'Sapling',
-    title: 'Sapling — learn through conversation',
-    description: DESCRIPTION,
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     url: '/',
-    images: [
-      { url: '/og.png', width: 1200, height: 630, alt: 'Sapling — learn through conversation' },
-    ],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Sapling — learn through conversation',
-    description: DESCRIPTION,
-    images: ['/og.png'],
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE.url],
   },
   icons: {
     icon: '/sapling-icon.svg',

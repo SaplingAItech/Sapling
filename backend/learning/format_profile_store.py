@@ -6,7 +6,7 @@ the rows, kept separate so the arithmetic stays testable without a database
 and so the pure module can sit in the invariant suite's PURE_MODULES.
 
 **Only the journal.** The rows are `node_mastery_events` — the same evidence
-the learner model is built from, carrying A158's `surface_type` — so the
+the learner model is built from, carrying A162's `surface_type` — so the
 format record and the belief it sits beside were computed from one history.
 A second source would be a second answer to "how did this student do", and
 the two would drift.

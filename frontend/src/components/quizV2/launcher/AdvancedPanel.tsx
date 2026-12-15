@@ -3,45 +3,42 @@
 /**
  * The Advanced panel: everything about a quiz the home's card does not ask.
  *
- * Two ways to use it, and one button for each:
+ * It opens on one of two jobs, each from its own button on the Start card,
+ * and its title says which:
  *
- * - **Choose what to cover**: hand-picked concepts (and files, which tick
- *   the concepts they cover), a length and a question mix. "Start quiz".
+ * - **Pick concepts**: hand-picked concepts (and files, which tick the
+ *   concepts they cover), a length and a style. "Start quiz".
  * - **Copy an exam's format**: one file from Library, and a new question
  *   like each one in it. "Make practice".
  *
  * A dialog, not a page: the student is still on the quiz home, and Cancel
- * puts them back where they were.
+ * puts them back where they were. Picking concepts is wide rather than
+ * tall: the concepts, the files, and a narrow column with the length and
+ * the style sit side by side. Then a footer with whatever there is to say
+ * on the left, Cancel, and the one primary button last.
  */
 
 import React from "react";
 
-import { CustomSelect } from "@/components/CustomSelect";
 import Dialog from "@/components/Dialog";
-import { Button } from "@/components/ui/Button";
-import { Toggle } from "@/components/ui/Toggle";
+import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile, QuizV2Preset } from "@/lib/quizV2/types";
 
 import { Raised } from "../kit";
 import { ConceptPicker } from "./ConceptPicker";
-import { Field, closeOpenList } from "./Field";
+import { Field } from "./Field";
 import { FilePicker, TwinPicker } from "./FilePickers";
+import { HomeButton, NOTE_PLACE } from "./homeKit";
 import type { LauncherFile } from "./launcherModel";
+import { ChoiceTiles, styleTiles, type ChoiceTile } from "./ChoiceTiles";
 import type { AdvancedForm, AdvancedMode } from "./useAdvancedForm";
 import type { LibraryFiles } from "./useLauncherData";
 import type { Twin } from "./useTwin";
 
-const MODES: { value: AdvancedMode; label: string }[] = [
-  { value: "pick", label: "Choose what to cover" },
-  { value: "twin", label: "Copy an exam's format" },
-];
-
-const FULL_WIDTH = { display: "block" } as const;
-
 export interface AdvancedPanelProps {
   form: AdvancedForm;
   tiles: QuizV2ConceptTile[];
-  lengths: { value: string; label: string }[];
+  lengths: ChoiceTile[];
   presets: QuizV2Preset[];
   library: LibraryFiles["status"];
   files: LauncherFile[];
@@ -63,12 +60,13 @@ function blockedReason(form: AdvancedForm, picked: number): string | null {
 
 export function AdvancedPanel(props: AdvancedPanelProps) {
   const { form, twin, files } = props;
-  const lengthId = React.useId();
   const picked = form.concepts.filter((id) => props.tiles.some((t) => t.concept_id === id)).length;
   const twinFile = files.find((f) => f.id === form.twinFileId) ?? null;
   const twinKind = form.twinKind ?? twinFile?.kind ?? "exam";
   const working = props.busy || twin.reading;
   const blocked = blockedReason({ ...form, twinFileId: twinFile?.id ?? null }, picked);
+  const styleId = React.useId();
+  const lengthId = React.useId();
 
   const submit = () => {
     if (form.mode === "pick") props.onStart();
@@ -79,88 +77,83 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     <Dialog
       open
       onClose={props.onClose}
-      title="Advanced quiz"
-      width="min(720px, calc(100vw - 32px))"
+      title={form.mode === "pick" ? "Pick concepts" : "Copy an exam's format"}
+      width={form.mode === "pick" ? "min(1040px, calc(100vw - 32px))" : "min(640px, calc(100vw - 32px))"}
       // A file being read ends in a quiz opening: not something to close on.
       dismissible={!twin.reading}
     >
       <div className="flex flex-col gap-5 text-md text-text" data-testid="quiz-v2-advanced">
-        <div>
-          <Toggle options={MODES} value={form.mode} onChange={form.setMode} testid="quiz-v2-advanced-mode" />
-        </div>
-        {form.mode === "pick" ? (
-          <>
-            <ConceptPicker
-              tiles={props.tiles}
-              selected={form.concepts}
-              onToggle={form.toggleConcept}
-              onSet={form.setConcepts}
-              onClear={form.clearConcepts}
-            />
-            <FilePicker
-              status={props.library}
-              files={files}
-              selected={form.fileIds}
-              onToggle={(file) => form.toggleFile(file, files)}
-              libraryHref={props.libraryHref}
-            />
-            <div className="flex flex-wrap gap-x-8 gap-y-5">
-              <Field label="Length" labelId={lengthId}>
-                <div>
-                  <Toggle
+        <div className="flex flex-col gap-4.5">
+          {form.mode === "pick" ? (
+            // Three columns: what to cover (the concepts, and the files that
+            // tick them), then how: the length, and the style as a list.
+            <div className="grid items-start gap-x-6 gap-y-4.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_--spacing(60)]">
+              <ConceptPicker
+                tiles={props.tiles}
+                selected={form.concepts}
+                onToggle={form.toggleConcept}
+                onSet={form.setConcepts}
+                onClear={form.clearConcepts}
+              />
+              <FilePicker
+                status={props.library}
+                files={files}
+                selected={form.fileIds}
+                onToggle={(file) => form.toggleFile(file, files)}
+                libraryHref={props.libraryHref}
+              />
+              <div className="flex min-w-0 flex-col gap-4.5 md:col-span-2 lg:col-span-1">
+                <Field label="Length" labelId={lengthId}>
+                  <ChoiceTiles
                     options={props.lengths}
                     value={form.length}
                     onChange={form.setLength}
-                    testid="quiz-v2-advanced-length"
                     labelledBy={lengthId}
+                    testid="quiz-v2-advanced-length"
+                    optionTestid={(key) => `quiz-v2-advanced-length-${key}`}
+                    layout="compact"
                   />
-                </div>
-              </Field>
-              <div className="min-w-60 flex-1" onKeyDown={closeOpenList}>
-                <Field label="Question mix">
-                  <CustomSelect
+                </Field>
+                <Field label="Style" labelId={styleId}>
+                  <ChoiceTiles
+                    options={styleTiles(props.presets)}
                     value={form.preset}
-                    options={props.presets.map((p) => ({
-                      value: p.key,
-                      label: p.name,
-                      description: p.blurb || undefined,
-                      testId: `quiz-v2-advanced-mix-option-${p.key}`,
-                    }))}
                     onChange={form.setPreset}
-                    ariaLabel="Question mix"
-                    style={FULL_WIDTH}
-                    testId="quiz-v2-advanced-mix"
+                    labelledBy={styleId}
+                    testid="quiz-v2-advanced-mix"
+                    layout="row"
                   />
                 </Field>
               </div>
             </div>
-          </>
-        ) : (
-          <TwinPicker
-            status={props.library}
-            files={files}
-            fileId={twinFile?.id ?? null}
-            kind={twinKind}
-            onPick={form.pickTwin}
-            onKind={form.setTwinKind}
-            reading={twin.reading}
-            note={twin.note}
-            libraryHref={props.libraryHref}
-          />
-        )}
-        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
-          {blocked && (
-            <span className="mr-auto text-sm text-text-muted" data-testid="quiz-v2-advanced-why">
-              {blocked}
-            </span>
+          ) : (
+            <TwinPicker
+              status={props.library}
+              files={files}
+              fileId={twinFile?.id ?? null}
+              kind={twinKind}
+              onPick={form.pickTwin}
+              onKind={form.setTwinKind}
+              reading={twin.reading}
+              libraryHref={props.libraryHref}
+            />
           )}
-          <Button variant="ghost" onClick={props.onClose} disabled={twin.reading} data-testid="quiz-v2-advanced-cancel">
+        </div>
+        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+          <FooterNote
+            reading={twin.reading}
+            // The twin's own failure, on the tab it belongs to.
+            error={form.mode === "twin" ? twin.note : null}
+            blocked={blocked}
+          />
+          <HomeButton variant="ghost" onClick={props.onClose} disabled={twin.reading} data-testid="quiz-v2-advanced-cancel">
             Cancel
-          </Button>
+          </HomeButton>
           <Raised
             tone="accent"
             fill="solid"
             size="lg"
+            className="h-10"
             onClick={submit}
             disabled={Boolean(blocked) || working}
             data-testid="quiz-v2-advanced-start"
@@ -173,8 +166,35 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
   );
 }
 
+/**
+ * The one thing the footer has to say, on its left: that a file is being
+ * read, what went wrong reading the last one, or why the button is off.
+ */
+function FooterNote({ reading, error, blocked }: { reading: boolean; error: string | null; blocked: string | null }) {
+  if (reading) {
+    return (
+      <p role="status" className={cn(NOTE_PLACE, "text-md text-text-dim")} data-testid="quiz-v2-twin-reading">
+        Reading your file. This can take a minute.
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <p role="alert" className={cn(NOTE_PLACE, "text-md text-err")} data-testid="quiz-v2-twin-error">
+        {error}
+      </p>
+    );
+  }
+  if (!blocked) return null;
+  return (
+    <p className={cn(NOTE_PLACE, "text-sm text-text-muted")} data-testid="quiz-v2-advanced-why">
+      {blocked}
+    </p>
+  );
+}
+
 function submitLabel(mode: AdvancedMode, reading: boolean, busy: boolean): string {
-  if (reading) return "Reading your file…";
+  if (reading) return "Reading…";
   if (busy) return "Starting…";
   return mode === "pick" ? "Start quiz" : "Make practice";
 }

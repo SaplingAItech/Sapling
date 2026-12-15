@@ -82,8 +82,7 @@ QUIZ_QUESTION_TYPES = ("multiple_choice", "short_answer", "numeric", "symbolic",
 # PKG-14b (spec §11.2): the flat per-item delta model (#543 E1) is gone. A
 # quiz moves mastery ONLY through graded evidence — one `mc` Evidence per
 # question through services/graph_service.py::apply_graph_update (BKT, spec
-# §3.1) — for every student, kill switch or not. docs/quiz-mastery-model.md
-# records the options #543 weighed.
+# §3.1) — for every student, kill switch or not.
 
 
 # ── Cost + abuse guards (#544 F1/F2) ────────────────────────────────────────
@@ -100,7 +99,7 @@ QUIZ_QUESTION_TYPES = ("multiple_choice", "short_answer", "numeric", "symbolic",
 # worker-shared window — spends ONE 8-per-300s budget that only a backend
 # restart clears. The redesigned quiz lane needs ~20 real generations, and a
 # function-mode generation costs nothing, so the E2E stacks raise the limit
-# (scripts/e2e-up.sh, .github/workflows/e2e.yml). Production sets neither and
+# (scripts/e2e-up.sh). Production sets neither and
 # keeps the defaults below.
 QUIZ_GENERATE_RATE_LIMIT = _positive_int_env("QUIZ_GENERATE_RATE_LIMIT", 8)
 QUIZ_GENERATE_RATE_WINDOW_SEC = _positive_int_env(

@@ -1,4 +1,6 @@
+import { invalidateForWrite } from '@/lib/readCacheRules';
 import { API_URL, fetchJSON } from './client';
+import type { ConceptsCapped } from '@/lib/upload/stages';
 
 // The library: upload (JSON and the SSE pipeline), list, delete, recategorise
 // and the concept scans — backend/routes/documents.py over services/documents/.
@@ -14,7 +16,11 @@ export const uploadDocument = (formData: FormData, signal?: AbortSignal): Promis
   // that don't care about progress events stay one-line. The streaming /upload
   // route is exposed separately via uploadDocumentStream below.
   return fetch(`${API_URL}/api/documents/upload/sync`, { method: 'POST', body: formData, signal, credentials: 'include' })
-    .then(async r => { if (!r.ok) { const e = await r.text(); throw new Error(e || `HTTP ${r.status}`); } return r.json(); });
+    .then(async r => {
+      if (!r.ok) { const e = await r.text(); throw new Error(e || `HTTP ${r.status}`); }
+      invalidateForWrite('POST', '/api/documents/upload/sync');
+      return r.json();
+    });
 };
 
 // Streaming upload — emits SaplingEvent SSE events while the orchestrator runs.
@@ -44,6 +50,8 @@ export interface UploadResultData {
   classification?: { category?: string; is_syllabus?: boolean };
   summary?: { abstract?: string };
   concepts?: { concepts?: Array<{ name?: string; description?: string }> };
+  /** Set when the per-upload cap left new concepts out (`cappedNoteOf`). */
+  concepts_capped?: ConceptsCapped | null;
   [key: string]: unknown;
 }
 

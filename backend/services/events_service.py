@@ -47,6 +47,7 @@ error.4xx / error.5xx         error     path, method, status_code, duration_ms, 
                                         (an ANONYMOUS 404 that matched no route is not
                                         recorded, #690)
 auth.login                    audit     method ("google" / "test_login")
+promo_card.claimed            audit     premium (bool), tier (/card launch cards)
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
@@ -56,19 +57,19 @@ quiz.started                  usage     quiz_id, concept_node_id, num_questions,
                                         routing_chars, adaptive; plus, ONLY when the agent
                                         actually called the tool that records them,
                                         digest_present, digest_chars, recent_attempts,
-                                        misconceptions (see docs/quiz-prompt-budget.md)
+                                        misconceptions
 quiz.completed                usage     quiz_id, concept_node_id, score, total, p_delta
 quiz.tool_empty               usage     tool, feature, expect, concept_node_id
 quiz.rag_uncovered            usage     concept_node_id, reason, course_chunks, k_chunks
-quiz.answer_key_served        usage     quiz_id
-quiz.answer_key_flag_omitted  usage     quiz_id
 quiz.evidence_excluded        system    quiz_id, concept_node_id, question_hash, flags (the
                                         item's lint codes), excluded_by (the codes that kept it
                                         out), correct — a submitted quiz answer kept out of
                                         mastery evidence for an item-flaw code (spec §13 A132)
                                         or, with quiz_item_gates, for a question its gate did
                                         not verify (excluded_by then holds the gate's codes,
-                                        A145); codes and ids only, never the item's text
+                                        A145), or for a key not written from course material
+                                        alone (`key_not_course_material` / `key_ungrounded`,
+                                        Trov #175); codes and ids only, never the item's text
 quiz_v2.session_created       quiz      session_id, length, preset, types, concepts, entry
                                         (logged BEFORE generation, so a session that
                                         never became ready is still counted)
@@ -80,7 +81,7 @@ quiz_v2.item_answered         quiz      session_id, item_id, type, outcome, cred
 quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4: a failure
                                         of ours, watched separately from a wrong answer)
 quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
-quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms, xp_delta
+quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
 quiz_v2.abandoned             quiz      session_id, answered, total
 quiz_v2.generation_failed     quiz      session_id, code, step
 quiz.items_gated              system    questions, grounded, and a count per gate code
@@ -104,7 +105,9 @@ study_guide.generated         usage     guide_id, mode (resume | update | regene
                                         sections, sections_written, sections_failed
 study_guide.block_regenerated usage     guide_id, block_type
 study_guide.check_answered    usage     guide_id, block_id, correct, counted (false = a
-                                        repeat answer, which moves no mastery)
+                                        repeat answer, which moves no mastery), practice
+                                        (true = the guide is not from course material
+                                        alone, so no answer moves mastery, Trov #176)
 study_guide.saved             usage     guide_id (a guide became saved to the Library;
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
@@ -122,7 +125,9 @@ rag.relevance_scored          usage     doc_id, course_id (BU code), category, s
                                         (summary | first_chunk — what was scored), score (cosine
                                         of the upload vs the course's catalog embedding —
                                         observe-only, #628: the data a threshold gets picked from)
-rag.embedding_breaker_open    error     reason (auth | failures), trial (a failed half-open trial
+rag.embedding_breaker_open    error     reason (auth | billing | failures; billing = the account
+                                        cannot pay, e.g. a 402 from depleted Gemini Prepay
+                                        credits, Trov #162), trial (a failed half-open trial
                                         re-opened it), error_type (a class, never a message),
                                         status_code, failures, cooldown_s — ONE per open of the
                                         embeddings circuit breaker (spec §13 A128); while open,
@@ -285,6 +290,20 @@ decision.made                 system    feature, backend (who answered: jev | fl
                                         honoured), tutor_model (resolved model name) and
                                         model_pref_requested (the raw request field).
                                         ADR 0027 / #640 / #642.
+mcp.connected                 audit     connection_id, client_id, replaced (bool: a live
+                                        connection was revoked by this one): a student allowed
+                                        Claude on the consent page and the code was redeemed
+                                        (services/mcp/); never the client's self-chosen name
+mcp.disconnected              audit     connection_id, reason (user | replaced | code_reuse |
+                                        refresh_reuse)
+mcp.scope_changed             audit     connection_id, scopes (the four switches, booleans),
+                                        all_courses (bool), course_count
+mcp.tool_called               usage     connection_id, tool, ok, latency_ms, error_code (an enum,
+                                        never a message); never the arguments or the result
+issue_report.submitted        usage     report_id, source (app | mcp), screenshots (count); an
+                                        MCP report adds connection_id, severity, environment,
+                                        client (enums). Never the report's text
+                                        (services/issue_reports.py)
 ============================  ========  =====================================================
 
 Note on the two ``rag.*`` error rows (#482): they are ``category="error"``, but
@@ -322,6 +341,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "error.5xx",
     "auth.login",
     "auth.permission_denied",
+    "promo_card.claimed",
     "document.upload",
     "document.processed",
     "quiz.started",
@@ -362,16 +382,12 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # #546: the deprecated `include_answer_key` flag, made countable. Its
-    # deletion is gated on "nobody still asks for the client-side answer
-    # key", and only a rollup can answer that — a log line can't. Two types,
-    # not one with a payload flag, because by_event_type doesn't break
-    # payloads out and the two populations mean opposite things: _served is
-    # the caller that BLOCKS deletion (it got the key), _flag_omitted is the
-    # flag-unaware caller for whom deletion is a no-op. See the emit site,
-    # routes/quiz.py::_record_answer_key_flag.
-    "quiz.answer_key_served",
-    "quiz.answer_key_flag_omitted",
+    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
+    # (#546) to count the `include_answer_key` caller populations while that
+    # parameter was being retired. The parameter is deleted, so nothing emits
+    # them and they are out of the taxonomy. Historical rows are untouched:
+    # the by_event_type rollup aggregates the `events` table, not this set, so
+    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item
@@ -438,9 +454,10 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # so. Rare and per-user, so category="error" is affordable on the feed.
     "rag.visibility_resync_failed",
     # Learning-loop spec §13 A128: the embeddings circuit breaker opened (an
-    # invalid key opens it at once; EMBED_BREAKER_FAILURES service failures in
-    # a row otherwise). ONE per open — a refused call emits nothing, so a dead
-    # key costs one row per cooldown, not one per tutor turn. category="error".
+    # invalid key or a billing failure opens it at once, Trov #162;
+    # EMBED_BREAKER_FAILURES service failures in a row otherwise). ONE per
+    # open — a refused call emits nothing, so a dead key costs one row per
+    # cooldown, not one per tutor turn. category="error".
     "rag.embedding_breaker_open",
     # Spec §13 A128: an evidence-producing model slot (agents/_providers.py::
     # EVIDENCE_SLOTS) resolves to a model outside its evaluated set — an env
@@ -619,6 +636,13 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     #   reads were turned off for that table (plaintext injection).
     "encryption.binding_mismatch",
     "encryption.legacy_refused",
+    # Sapling MCP (Trov #163/#164, services/mcp/events.py): ids, enums,
+    # booleans and counts only, never a note, a title or a tool argument.
+    "mcp.connected",
+    "mcp.disconnected",
+    "mcp.scope_changed",
+    "mcp.tool_called",
+    "issue_report.submitted",
 })
 
 #: Category for rows the SERVER emits about a request (e.g. decision.made, one

@@ -20,7 +20,8 @@ import { AgendaView, MonthView, SemesterView, Swatch, WeekView } from "./Calenda
 import { ItemPanel } from "./ItemPanel";
 import { ItemPopover } from "./ItemPopover";
 import { ItemCard, type CardControl } from "./ItemCard";
-import { useExamReadiness } from "./useExamReadiness";
+import { useExamReadiness, type ExamReadiness } from "./useExamReadiness";
+import type { CoveredConcept } from "./useCoverage";
 import styles from "./CalendarV2.module.css";
 
 export const CALENDAR_COPY = {
@@ -82,7 +83,20 @@ export interface CalendarV2Props {
   onDisconnectGoogle: () => void;
   onExportCsv: () => void;
   onReload: () => void;
+  /** A recording of the calendar (the landing page's Calendar card): what
+   *  the graph and the course outline would say, handed in, so the page
+   *  reads nothing. Unset in the app. */
+  recording?: CalendarRecording;
 }
+
+export interface CalendarRecording {
+  /** Each upcoming exam's readiness, by item id. */
+  readiness: ReadonlyMap<string, ExamReadiness>;
+  /** What each item covers, by item id (none: it covers nothing known). */
+  coverage: Readonly<Record<string, CoveredConcept[]>>;
+}
+
+const NO_EXAMS: CalItem[] = [];
 
 /** The header's 34px controls, beside the view switch (Toggle's small size). */
 const HEADER_BTN = "h-8.5";
@@ -272,9 +286,9 @@ function EmptyCalendar({ onImport, onAdd, onConnect, googleConnected }: { onImpo
 /** An Agenda item opened in its row: what its card shows (ItemCard, inline),
  *  on the row's title edge. Escape closes an open dropdown list first, then
  *  leaves editing, then closes the row. */
-function AgendaDetails({ item, userId, courses, today, googleConnected, onClose, onChanged }: {
+function AgendaDetails({ item, userId, courses, today, googleConnected, onClose, onChanged, coverage }: {
   item: CalItem; userId: string; courses: readonly EnrolledCourse[]; today: Date; googleConnected: boolean;
-  onClose: () => void; onChanged: (closed: boolean) => void;
+  onClose: () => void; onChanged: (closed: boolean) => void; coverage?: CoveredConcept[];
 }) {
   const card = React.useRef<CardControl>(null);
   return (
@@ -285,7 +299,7 @@ function AgendaDetails({ item, userId, courses, today, googleConnected, onClose,
         if (card.current?.editing) card.current.stopEdit(); else onClose();
       }}>
       <ItemCard inline item={item} userId={userId} courses={courses} today={today} googleConnected={googleConnected}
-        onChanged={onChanged} control={card} />
+        onChanged={onChanged} control={card} coverage={coverage} />
     </div>
   );
 }
@@ -379,6 +393,7 @@ export function CalendarV2(props: CalendarV2Props) {
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
   const { peeking, expandedId, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
+  const empty = all.length === 0 && undated.length === 0;
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
 
   const toggleCourse = (id: string | null) => setHidden((h) => {
@@ -397,7 +412,10 @@ export function CalendarV2(props: CalendarV2Props) {
   const tutorShown = useFlag("hide_tutor") !== "on";
   const upcomingExams = React.useMemo(
     () => all.filter((i) => i.kind === "Exam" && i.day >= today), [all, today]);
-  const readiness = useExamReadiness(upcomingExams, props.courses);
+  const liveReadiness = useExamReadiness(props.recording ? NO_EXAMS : upcomingExams, props.courses);
+  const readiness = props.recording?.readiness ?? liveReadiness;
+  // A recording's item covers what it was handed, and is never read.
+  const coverageOf = (i: CalItem) => (props.recording ? props.recording.coverage[i.id] ?? [] : undefined);
   const prepareHref = (i: CalItem) => (tutorShown && i.courseId && i.kind === "Exam" && i.day >= today
     ? `/learn?course=${encodeURIComponent(i.courseId)}&milestone=${encodeURIComponent(i.id)}` : null);
 
@@ -411,7 +429,7 @@ export function CalendarV2(props: CalendarV2Props) {
     onOpen: (i: CalItem, el: HTMLElement) => openItem(i, el, true),
     expandedId,
     renderExpanded: (i: CalItem) => (
-      <AgendaDetails item={i} userId={userId} courses={props.courses} today={today} googleConnected={props.googleConnected}
+      <AgendaDetails item={i} userId={userId} courses={props.courses} today={today} googleConnected={props.googleConnected} coverage={coverageOf(i)}
         onClose={() => closeItem(true, i.id)} onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, i.id); }} />
     ),
   };
@@ -434,8 +452,9 @@ export function CalendarV2(props: CalendarV2Props) {
       {/* While the form is open the calendar behind it is inert: the panel is modal (an item's card is not). */}
       <div className={styles.shell} inert={editing} data-testid="calendar-shell">
       <TopBar title={CALENDAR_COPY.title} actions={actions} />
-      <div className={styles.page} data-testid="calendar-v2" data-view={view}>
-        {all.length === 0 && undated.length === 0 ? (
+      {/* The Agenda (with something on it) fills the screen and scrolls its own list. */}
+      <div className={styles.page} data-testid="calendar-v2" data-view={view} data-fill={!empty && view === "agenda" ? "" : undefined}>
+        {empty ? (
           <EmptyCalendar onImport={props.onImportSyllabus} onAdd={(from) => openItem(null, from)} onConnect={props.onConnectGoogle} googleConnected={props.googleConnected} />
         ) : (
           <>
@@ -485,7 +504,7 @@ export function CalendarV2(props: CalendarV2Props) {
       </div>
       {peeking && openItemNow && (
         <ItemPopover key={openItemNow.id} item={openItemNow} anchor={anchor} userId={userId} courses={props.courses} today={today}
-          googleConnected={props.googleConnected} prepareHref={prepareHref(openItemNow)} onClose={(how) => closeItem(how !== "outside", openItemNow.id)}
+          googleConnected={props.googleConnected} prepareHref={prepareHref(openItemNow)} coverage={coverageOf(openItemNow)} onClose={(how) => closeItem(how !== "outside", openItemNow.id)}
           onChanged={(closed) => { props.onReload(); if (closed) closeItem(true, openItemNow.id); }} />
       )}
       {editing && (

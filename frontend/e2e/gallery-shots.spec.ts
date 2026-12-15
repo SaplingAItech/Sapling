@@ -1,8 +1,6 @@
 /**
  * Product screenshots for the /gallery cards.
  *
- * Design: docs/superpowers/specs/2026-09-03-gallery-screenshots-design.md
- *
  * `/gallery` promises "every screen in Sapling, as it actually looks" and has
  * always rendered twelve empty tinted panels. This captures the twelve, from
  * the same deterministic stack the browser lane uses — seeded PRNG, clock
@@ -117,7 +115,7 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await page.goto(
       `/quiz?course=${COURSE_CS}&concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`,
     );
-    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion", {
+    await expect(page.getByTestId("quiz-v2-start-card")).toContainText("Recursion", {
       timeout: 30_000,
     });
     await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
@@ -136,14 +134,14 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await page.goto(`/flashcards?course=${COURSE_CS}`);
     const everything = page.getByTestId("flashcards-deck-auto:all");
     await expect(everything).toBeVisible({ timeout: 30_000 });
-    await everything.getByRole("button", { name: /^Review All of / }).click();
+    await everything.getByRole("button", { name: /^Practice All of / }).click();
     await expect(page.getByText(/^Card 1 of \d+$/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("flashcards-card")).toBeVisible();
   },
 
   "shot-guide": async (page) => {
     await page.goto("/study/guide");
-    await expect(page.getByRole("heading", { name: "Study Guides", exact: true })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Study guides", exact: true })).toBeVisible({
       timeout: 30_000,
     });
     // The seeded guide's card: the shot is of the home with something on it.

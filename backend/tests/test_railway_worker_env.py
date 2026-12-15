@@ -63,6 +63,9 @@ WORKER_PATH_MODULES = (
 EXCLUDED = {
     "ADMIN_REAUTH_WINDOW_SECONDS": "admin step-up on admin routes (HTTP only)",
     "ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS": "admin step-up on admin routes (HTTP only)",
+    "ADMIN_PASSKEY_WINDOW_SECONDS": "admin passkey step-up on admin routes (HTTP only)",
+    "WEBAUTHN_RP_ID": "admin passkey ceremonies (HTTP only)",
+    "MCP_PUBLIC_ORIGIN": "the Sapling MCP's OAuth issuer and server URL (HTTP only)",
     "ACCOUNT_SYNC_INBOUND_TOKEN": "admin account-copy routes only",
     "ACCOUNT_SYNC_PEER_TOKEN": "admin account-copy routes only",
     "ACCOUNT_SYNC_PEER_URL": "admin account-copy routes only",
@@ -83,7 +86,6 @@ EXCLUDED = {
     "GOOGLE_AUTH_REDIRECT_URI": "OAuth (HTTP only)",
     "GOOGLE_CLIENT_ID": "OAuth (HTTP only)",
     "GOOGLE_CLIENT_SECRET": "OAuth (HTTP only)",
-    "GOOGLE_REDIRECT_URI": "OAuth (HTTP only)",
     "PORT": "the worker serves nothing",
     "JOBS_LEASE_SECONDS": "the worker's own setting, set on the worker service itself (worker/__main__.py); document_jobs reads the same value on both sides",
     "GIT_COMMIT_SHA": "build metadata; Railway sets RAILWAY_GIT_COMMIT_SHA per service",

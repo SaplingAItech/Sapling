@@ -8,31 +8,32 @@
  *
  *   useTermCourses ..... the student's courses, scoped to the active term
  *   useArrival ......... what the URL asked for, read once
- *   useCourse .......... the course the page is on
+ *   useCourse .......... the course the page is on (the URL's `?course=`)
  *   usePageData ........ the page's reads, the builder's draft, the home model
  *   useOpenReview ...... the open review, and what leaving it refreshes
  *   useStarts .......... starting a review: from the builder, a deck, the link
  *   useStartOnArrival .. the `start=1` deep link, acted on once
  */
 import React from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useUser } from "@/context/UserContext";
-import { getCourses, type EnrolledCourse } from "@/lib/api";
-import { consumeStartParam } from "@/lib/toolHrefs";
+import type { EnrolledCourse } from "@/lib/api";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
+import { CONCEPTS_PARAM, consumeStartParam } from "@/lib/toolHrefs";
 import { courseInTerm, useActiveSemester } from "@/lib/useActiveSemester";
-import { useLatestRequest } from "@/lib/useLatestRequest";
 import { useReviewSession } from "../review/reviewSession";
 import { useBuildSession } from "./buildSession";
 import { namesInSets } from "./decksModel";
 import {
   deckTitle,
   draftReducer,
-  emptyDraft,
   homeModel,
   orderNames,
   type Card,
 } from "./flashcardsModel";
 import {
+  arrivalDraft,
   courseAccent,
   courseLabel,
   headerPlace,
@@ -70,31 +71,11 @@ export interface TermCourses {
 export function useTermCourses(): TermCourses {
   const { userId, userReady } = useUser();
   const [semester, , semesterReady] = useActiveSemester();
-  const [all, setAll] = React.useState<EnrolledCourse[]>([]);
-  const [status, setStatus] = React.useState<"loading" | "ready" | "failed">("loading");
-  const req = useLatestRequest();
-
-  const reloadCourses = React.useCallback(() => {
-    if (!userReady || !userId) return;
-    const run = req.begin();
-    setStatus("loading");
-    getCourses(userId)
-      .then(r => {
-        if (!run.isCurrent()) return;
-        setAll(r.courses || []);
-        setStatus("ready");
-      })
-      .catch(err => {
-        if (!run.isCurrent()) return;
-        console.error("flashcards courses load failed", err);
-        setStatus("failed");
-      });
-  }, [userReady, userId, req]);
-
-  React.useEffect(() => {
-    reloadCourses();
-    return req.cancel;
-  }, [reloadCourses, req]);
+  const read = useRead(userReady && userId ? reads.courses(userId) : null);
+  const all = React.useMemo(() => read.data?.courses ?? [], [read.data]);
+  const failed = read.data === undefined && read.error !== undefined;
+  const { reload } = read;
+  const reloadCourses = React.useCallback(() => { void reload(); }, [reload]);
 
   const courses = React.useMemo(
     () => (semester ? all.filter(c => courseInTerm(c, semester)) : all),
@@ -102,8 +83,8 @@ export function useTermCourses(): TermCourses {
   );
   return {
     courses,
-    coursesReady: status === "ready" && semesterReady,
-    coursesFailed: status === "failed",
+    coursesReady: read.data !== undefined && semesterReady,
+    coursesFailed: failed,
     reloadCourses,
     semester,
     semesterReady,
@@ -121,16 +102,30 @@ function useArrival(): Arrival {
 }
 
 /**
- * The course the page is on: the one picked (or named in the URL), else the
- * first. There is no "all courses" here, because the concept map is one
- * course's. Until the list is in, the URL's id stands, so its reads can start.
+ * The course the page is on: the URL's `?course=` (the one picked, or named in
+ * the link), else the first. There is no "all courses" here, because the
+ * concept map is one course's. Until the list is in, the URL's id stands, so
+ * its reads can start.
+ *
+ * `pick` rewrites `?course=` in place, as the Study list pages' course picker
+ * does (study/shell/useListShell.ts), and drops a `concepts=` selection: it
+ * named the course that was left, and a reload would open the builder on it.
  */
-function useCourse(courses: EnrolledCourse[], coursesReady: boolean, initialId: string) {
-  const [picked, setPicked] = React.useState(initialId);
+function useCourse(courses: EnrolledCourse[], coursesReady: boolean) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const wanted = params.get("course") || "";
   const fallback = coursesReady ? courses[0] : undefined;
-  const course = courses.find(c => c.course_id === picked) ?? fallback;
-  const pending = coursesReady ? "" : picked;
-  return { course, courseId: course ? course.course_id : pending, pick: setPicked };
+  const course = courses.find(c => c.course_id === wanted) ?? fallback;
+  const pending = coursesReady ? "" : wanted;
+  const pick = React.useCallback((id: string) => {
+    const next = new URLSearchParams(params.toString());
+    next.set("course", id);
+    next.delete(CONCEPTS_PARAM);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [params, pathname, router]);
+  return { course, courseId: course ? course.course_id : pending, pick };
 }
 
 /** Runs `onSwitch` when the page moves from one course to another (not when
@@ -155,17 +150,18 @@ interface DataInput {
   semester: string;
   semesterReady: boolean;
   now?: Date;
-  /** The concepts the URL named: the draft starts with them ticked. */
-  concepts: string[];
+  /** What the URL named: the draft starts with its concepts ticked and its
+   *  options set. */
+  arrival: Arrival;
 }
 
-function usePageData({ userId, courseId, courseName, semester, semesterReady, now, concepts }: DataInput) {
+function usePageData({ userId, courseId, courseName, semester, semesterReady, now, arrival }: DataInput) {
   const today = React.useMemo(() => now ?? new Date(), [now]);
   const cards = useCards(userId, semester, semesterReady, now);
   const map = useCourseConcepts(userId, courseId, semester, semesterReady, today);
   const exams = useCourseExams(userId, courseId);
   const sets = useFlashcardSets(userId, courseId);
-  const [draft, dispatch] = React.useReducer(draftReducer, concepts, emptyDraft);
+  const [draft, dispatch] = React.useReducer(draftReducer, arrival, arrivalDraft);
   const inSets = React.useMemo(() => namesInSets(sets.sets), [sets.sets]);
   const model = React.useMemo(
     () => homeModel({ cards: cards.cards, courseId, courseName, concepts: map.concepts, custom: draft.custom, known: inSets, now: cards.now }),
@@ -303,9 +299,9 @@ export function useFlashcardsPage(input: PageInput) {
   const { courses, coursesReady, coursesFailed, reloadCourses, semester, semesterReady, random } = input;
   const { userId } = useUser();
   const arrival = useArrival();
-  const { course, courseId, pick } = useCourse(courses, coursesReady, arrival.courseId);
+  const { course, courseId, pick } = useCourse(courses, coursesReady);
   const courseName = course?.course_name;
-  const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, concepts: arrival.concepts });
+  const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, arrival });
   const { cards, map, sets, draft, dispatch } = data;
 
   const [build, setBuild] = React.useState<OpenBuild | null>(() => (opensBuilder(arrival) ? { note: "" } : null));

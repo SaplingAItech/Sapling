@@ -47,7 +47,7 @@ WEIGHT_LOW_CONFIDENCE = 0.5
 # tracing) the apex's effective slip exceeds the item channel's: a partial
 # observation, at the loop's one partial weight.
 WEIGHT_MULTI_CONCEPT = 0.5
-# † spec §13 A167 (quiz v2 §8.2): one PART of a multi-part item — a case's
+# † spec §13 A171 (quiz v2 §8.2): one PART of a multi-part item — a case's
 # sub-question, a worked problem's step, a design's role. Each part is its own
 # observation on its own channel, but answering five parts of one case is not
 # five independent measurements of the concept: the parts share a stem, a
@@ -55,7 +55,7 @@ WEIGHT_MULTI_CONCEPT = 0.5
 # n-part item is worth about one full observation, floored at
 # WEIGHT_PART_MIN so a six-part case's parts do not vanish into noise.
 WEIGHT_PART_MIN = 0.25
-# † spec §13 A157 (quiz v2 §8.2): a structured answer whose credit is at or
+# † spec §13 A161 (quiz v2 §8.2): a structured answer whose credit is at or
 # above NEAR_CREDIT_MIN but short of full marks — an order with one adjacent
 # swap, a sort with one item in the wrong bucket. "Almost the right order" is
 # not the same kind of not-knowing as "the wrong order": it is counted as a
@@ -65,14 +65,23 @@ WEIGHT_NEAR = 0.5
 # † The credit a structured answer needs before `near` applies. The quiz's
 # graders read it from here so the flag and the threshold cannot drift apart.
 NEAR_CREDIT_MIN = 0.8
-# † spec §13 A167: an item with fewer than this many parts has no parts, so
+# † spec §13 A171: an item with fewer than this many parts has no parts, so
 # `part_of` would multiply by 1 — a flag that says nothing is a flag that
 # will be set by mistake.
 EVIDENCE_MIN_PARTS = 2
-# † spec §13 A158: the longest quiz v2 type key the journal's `surface_type`
+# † spec §13 A162: the longest quiz v2 type key the journal's `surface_type`
 # accepts. A bound, not a meaning: the column is text and the real list lives
 # in services/quiz_v2/catalog.py, which grows with the product.
 SURFACE_TYPE_MAX_CHARS = 40
+# † Same sitting (owner decision 2026-12-08, spec §13 A157): answers on one
+# concept close together are not independent evidence — BKT reads five right
+# answers in one quiz as five separate proofs (35% → 99.7%). The first graded
+# answer on a concept in a sitting counts in full; every later one in the same
+# sitting counts at this weight, right or wrong. A sitting ends when the
+# concept has had no graded answer of its own for SITTING_WINDOW_HOURS. A
+# heuristic product choice, not a research finding.
+WEIGHT_SAME_SITTING = 0.25
+SITTING_WINDOW_HOURS = 3.0
 S_IDK = 0.02
 
 # Per-channel guess/slip (KT-IDEM). `idk` is NOT a row: it is the idk=True
@@ -365,6 +374,7 @@ ZPD_RATING_EVERY_N_CHECKS = 30
 # rows PKG-01 defines above; this block adds the rest.
 CHECK_ITEM_MAX_CHUNKS = 8  # † A6
 CHECK_ITEM_MAX_CONCEPTS_PER_DOC = 10  # † A6; per upload — the backfill is uncapped
+CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC = 5  # A172; per upload to a course the student typed (their own budget)
 CHECK_ITEM_OUTPUT_RETRIES = 2  # A6; mirrors agents/note_concepts.py
 CHECK_HASH_VERSION = "v1"
 CHECK_ITEM_INITIAL_PER_CONCEPT = 9  # † §3.5 = len(FORMATS) x len(DIFFICULTIES)
@@ -786,8 +796,18 @@ ITEM_STATS_MIN_N = 30
 ITEM_STATS_EASY_P = 0.90
 ITEM_STATS_HARD_P = 0.20
 ITEM_STATS_LOW_DISCRIMINATION = 0.20
+# Trov #174 (F2): `suspect_key` — the blind key solve confirms a key agrees
+# with its passages, not that the passages are right, so a wrong key can be
+# stored verified and graded against every student. Its trace in the numbers:
+# few students get it right, with confidence (the Wilson 95% interval's UPPER
+# bound under ITEM_STATS_HARD_P), and the item is not shown to separate
+# stronger from weaker students (no item–rest correlation of at least
+# ITEM_STATS_LOW_DISCRIMINATION from ITEM_STATS_MIN_N students). A warning for
+# staff in the review queue: it never holds the item.
 # The flags, in the order they are listed (the admin page labels each).
-ITEM_STATS_FLAGS = ("too_easy", "too_hard", "low_discrimination", "negative_discrimination")
+ITEM_STATS_FLAGS = (
+    "too_easy", "too_hard", "low_discrimination", "negative_discrimination", "suspect_key",
+)
 
 # ── Check-item alignment (spec §13 A119) ────────────────────────────────────
 # † items per check_items_verify call (agents/check_items_verify.py): one
@@ -923,7 +943,7 @@ MULTI_CONCEPT_PER_CONCEPT_SESSION = 1
 # A144: the quiz's three difficulty names, easiest first. A difficulty the
 # learner model chooses is the loop's: the band's LOOP_CHECK_DIFFICULTY_BY_BAND
 # level (1-3) names the quiz difficulty at that position, so the quiz targets
-# the level an in-session check would. Equal to services/quiz_config.py's
+# the level an in-session check would. Equal to services/quiz/config.py's
 # CONCRETE_DIFFICULTIES (pinned by test).
 QUIZ_DIFFICULTY_NAMES = ("easy", "medium", "hard")
 # † A144: the misconception keys one planned quiz names to the writing model —

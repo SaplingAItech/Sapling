@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from config import APP_ENV, FRONTEND_URL, MAX_AVATAR_SIZE, PORT, STORAGE_BUCKET, validate_config
 from services.cors_origins import allowed_origins as cors_allowed_origins
@@ -35,9 +36,11 @@ from services import log_privacy  # noqa: E402
 log_privacy.install()
 
 from routes import graph, learn, learn_loop, learn_plans, quiz, quiz_v2, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
 from routes.admin import router as admin_router
@@ -45,16 +48,23 @@ from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
+from routes.admin_passkeys import router as admin_passkeys_router
 from routes.admin_llm import router as admin_llm_router
+from routes.admin_promos import router as admin_promos_router
+from routes.admin_journal import router as admin_journal_router
 from routes.admin_email import router as admin_email_router
 from routes.admin_accounts import router as admin_accounts_router
 from routes.admin_account_sync import router as admin_account_sync_router
 from routes.internal_account_sync import router as internal_account_sync_router
 from routes.email import router as email_router
 from routes.newsletter import router as newsletter_router
+from routes.journal import router as journal_router
 from routes.internal_metrics import router as internal_metrics_router
 from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
+from routes.mcp import router as mcp_router
+from routes.mcp_oauth import router as mcp_oauth_router
+from routes.mcp_server import McpEndpoint
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
@@ -188,6 +198,15 @@ async def _lifespan(_app: FastAPI):
     # read helpers fail soft, so a mismatch otherwise surfaces as garbage reads
     # and writes the real environment can never decrypt.
     verify_encryption_key()
+    # #704: find out NOW whether this image's OCR engine can actually run,
+    # instead of letting the first unlucky upload discover it. Reported by
+    # /api/health and /api/extract/health as ocr_engine. Never raises and never
+    # refuses the boot: the `api` image has no OCR stack by design, which the
+    # probe reports as "absent". Skipped under pytest; off with
+    # OCR_BOOT_PROBE=false. Nothing to tear down, so it starts nothing on the
+    # exit stack below.
+    from services.extraction_service import probe_ocr_engine_at_boot
+    probe_ocr_engine_at_boot()
     # Learning-loop spec §13 A138 review: one ERROR when the wave-4 learning
     # schema is behind the code. Warn only: its readers read no rows meanwhile.
     # Its reads are sync PostgREST calls, so they run off the event loop.
@@ -277,7 +296,7 @@ async def _start(stack: AsyncExitStack) -> None:
     # so their decision.shadow + llm_usage rows reach the event drain, then close
     # the Jev clients. Registered after the events worker and the tutor-router
     # drain, so both run before either of those stops. No-ops when Jev never ran
-    # (JEV_ENABLED=false).
+    # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions
     stack.push_async_callback(_jev.aclose_clients)
@@ -518,7 +537,7 @@ async def unscoped_query_handler(request: Request, exc: UnscopedQueryError):
     )
 
 
-# #119: a student past today's LLM token budget (services/llm_budget.py). The
+# #119: a student past today's AI spend budget (services/llm_budget.py). The
 # exception IS a 429 HTTPException (so routes' `except HTTPException: raise`
 # pass it through); this only adds `error.reset_at` for clients that want to
 # say when it resets. Quiz routes convert it to their own coded 429 first.
@@ -623,14 +642,18 @@ app.include_router(extract.router,     prefix="/api/extract")
 app.include_router(auth.router,        prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
+# Admin passkeys (the admin step-up itself): outside /api/admin, each handler
+# checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
+app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
 app.include_router(feedback.router,    prefix="/api")
 app.include_router(careers.router,     prefix="/api/careers", dependencies=_SVC)  # public; job_applications is service-only
+app.include_router(promo_card.router,  prefix="/api/card", dependencies=_SVC)  # /card launch QR; promo_* are service-only
 app.include_router(onboarding.router,  prefix="/api/onboarding")
-app.include_router(profile_router,     prefix="/api/profile")
+app.include_router(profile_router,     prefix="/api/profile", dependencies=nav_feature_path_gate("/api/profile"))
 # Mounted BEFORE admin_router so its specific /flags paths win over any
 # generic admin_router route that could otherwise shadow them.
 app.include_router(admin_flags_router, prefix="/api/admin/flags", dependencies=_ADMIN_SVC)
@@ -642,8 +665,12 @@ app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", depe
 # #116: the job queue's depth and dead letters (`jobs` is service-only).
 # Mounted before the generic admin router so /jobs is never shadowed.
 app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
+app.include_router(admin_passkeys_router, prefix="/api/admin/passkeys", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)
+app.include_router(admin_promos_router, prefix="/api/admin/promos", dependencies=_ADMIN_SVC)  # promo_* are service-only
+# The Sapling Journal's admin (articles incl. drafts, upsert, delete). Before admin_router.
+app.include_router(admin_journal_router, prefix="/api/admin/journal", dependencies=_ADMIN_SVC)
 app.include_router(admin_router,       prefix="/api/admin", dependencies=_ADMIN_SVC)
 app.include_router(admin_analytics_router, prefix="/api/admin/analytics", dependencies=_ADMIN_SVC)
 app.include_router(admin_documents_router, prefix="/api/admin/documents", dependencies=_ADMIN_SVC)
@@ -651,6 +678,7 @@ app.include_router(admin_documents_router, prefix="/api/admin/documents", depend
 app.include_router(admin_check_items_router, prefix="/api/admin/check-items", dependencies=_ADMIN_SVC)
 app.include_router(admin_email_router, prefix="/api/admin/email", dependencies=_ADMIN_SVC)
 app.include_router(newsletter_router,  prefix="/api/newsletter", dependencies=_SVC)  # public; newsletter_emails is service-only
+app.include_router(journal_router,     prefix="/api/journal", dependencies=_SVC)  # public /news; journal_articles is service-only
 # Public, no session: the unsubscribe page linked from every email (and the
 # RFC 8058 one-click POST). Token-authenticated; see routes/email.py.
 app.include_router(email_router,       prefix="/api/email", dependencies=_SVC)
@@ -665,6 +693,19 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
+# Sapling MCP (Trov #163/#164, services/mcp/; all 404 while `mcp_connect` is
+# off). /api/mcp: the session routes (Settings' connection card, the OAuth
+# authorization endpoint and the consent page's read/decision), user-scoped;
+# the mcp_* tables are service-only and services/mcp/store.py runs as service.
+app.include_router(mcp_router,         prefix="/api/mcp")
+# The public OAuth server Claude calls (discovery, registration, token): no
+# session; mcp_* are service-only.
+app.include_router(mcp_oauth_router, prefix="", dependencies=_SVC)
+# The MCP server itself: bearer MCP tokens only (never a session cookie), the
+# tools run as the student (services/mcp/gate.py stamps db_user_scope enforce).
+app.router.routes.append(
+    Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
+)
 
 
 @app.get("/api/health")
@@ -677,11 +718,18 @@ def health():
     # secret: it names a mode, not a key.
     from agents._providers import _model_mode
     from config import build_commit
+    from services.extraction_service import ocr_engine_status
 
     return {
         "status": "ok",
         "service": "sapling-backend",
         "model_mode": _model_mode(),
+        # #704: the boot probe's verdict on the OCR engine — ok | absent |
+        # degraded | skipped | unknown. "degraded" is the alertable one: the
+        # stack is installed but unusable, so every upload silently drops to
+        # tesseract. "absent" is normal in the api image. Read from the
+        # snapshot the lifespan took; this route builds nothing.
+        "ocr_engine": ocr_engine_status()["state"],
         # The deployed commit, so a promotion can verify the code it merged is
         # actually the code answering (#516). "unknown" off Railway.
         "commit": build_commit(),

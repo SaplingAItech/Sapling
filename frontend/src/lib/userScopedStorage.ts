@@ -1,3 +1,5 @@
+import { clearReadCache } from './readCache';
+
 /**
  * Browser storage that belongs to ONE signed-in account (#756).
  *
@@ -11,6 +13,9 @@
  * Purely device-level UI preferences stay (sidebar collapsed, list/grid
  * layout, graph mode, tutor rail open, the landing animation): they say
  * nothing about the person. A new per-user key belongs in the lists below.
+ *
+ * The in-memory read cache (lib/readCache.ts) holds the same account's
+ * answers, so it is wiped here too.
  *
  * Deliberately NOT here: onboarding's under-13 memory
  * (`sapling_age_gate_until:<user id>`, components/onboarding/age.ts). It is
@@ -43,6 +48,8 @@ export const USER_SCOPED_LOCAL_KEYS = [
 export const USER_SCOPED_LOCAL_PREFIXES = [
   'sapling_onboarding_draft:', // lib/onboardingDraft.ts onboardingDraftKey(userId), #757
   'sapling.flags.v1:', // context/FlagsContext.tsx last-known flags per user, #771
+  'sapling.getting-started.v1:', // components/dashboard/gettingStartedSteps.ts: the dashboard's Getting started card
+  'sapling.tour.v1:', // components/tour/tourStore.ts: the guided tours (welcome seen, a tour queued for its page)
 ] as const;
 
 /** sessionStorage keys holding one account's data. */
@@ -66,8 +73,10 @@ function keysOf(storage: Storage): string[] {
   return keys;
 }
 
-/** Remove every user-scoped key. Never throws (storage may be unavailable). */
+/** Remove every user-scoped key and the read cache. Never throws (storage
+ * may be unavailable). */
 export function clearUserScopedStorage(): void {
+  clearReadCache();
   if (typeof window === 'undefined') return;
   try {
     const local = window.localStorage;

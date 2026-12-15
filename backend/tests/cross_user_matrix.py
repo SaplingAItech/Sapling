@@ -213,6 +213,7 @@ ID_SOURCES: dict[str, IdSource] = {
     "anchor_node_id": _owned(_NODE),
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
+    "assessment_id": _owned(_ASSIGNMENT),   # /api/study/{id}/readiness: an exam or assignment row
     "exam_id": _owned(_ASSIGNMENT),         # flashcard sets name an exam assignment
     "guide_id": _owned("SELECT id::text FROM study_guides WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
@@ -266,6 +267,10 @@ EXCLUDED_PARAMS: dict[str, str] = {
     "question_id": "index of a question inside the caller's own attempt (the attempt is probed)",
     "topic_id": "topic key inside the caller's own enrollment-scoped outline (the course is probed)",
     "popup_id": "OAuth popup correlation nonce, stored only in the signed state cookie",
+    "challenge_id": "admin passkey ceremony (admin role first, 403 otherwise); the challenge is consumed "
+                    "only with user_id = the session's (tests/test_admin_passkeys.py)",
+    "passkey_id": "admin passkey (admin role first, 403 otherwise); removal filters on user_id = the "
+                  "session's, so another admin's id is a 404 (tests/test_admin_passkeys.py)",
     "gradescope_course_id": "external Gradescope id; sync uses the caller's own Gradescope credentials",
     "role_id": "catalog id (roles); holding a role is checked against the caller",
     "cosmetic_id": "catalog id (cosmetics); ownership is checked against the caller",
@@ -395,6 +400,10 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("GET", "/api/learn/loop/status"):
         ((200,), "a fresh loop: _session_scope's 404 for a session that is not B's reads as "
                  "'no session yet', the same answer as an unknown id; A's state is never loaded"),
+    ("GET", "/api/learn/loop/checkable"):
+        ((200,), "{'checkable_node_ids': []}: the session is read as /status reads it "
+                 "(sessions._session_doc), so A's session is a fresh loop with no course, "
+                 "the same answer as an unknown id; A's state and bank are never read"),
     ("POST", "/api/learn/loop/posttest/shown"):
         ((200,), "{'served': false}: the stamp looks for B's own open pose (user_id = B) and "
                  "B has none on A's node, the same answer as an unknown node id"),
@@ -515,7 +524,7 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
         "learning_style": "visual", "majors": ["Biology"], "course_ids": [COURSE_SHARED],
         # Any string passes request validation; B is refused at require_self
         # before the versions are compared (services/legal.py).
-        "accepted_terms_version": "2026-10-22", "accepted_privacy_version": "2026-11-16",
+        "accepted_terms_version": "2026-12-12", "accepted_privacy_version": "2026-11-16",
     },
     ("POST", "/api/calendar/save"): {"assignments": []},
     # Admin bodies: valid enough that B reaches require_admin, never more.
@@ -525,6 +534,12 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/admin/email/suppressions/remove"): {"email": "matrix-probe@example.com"},
     ("POST", "/api/admin/email/broadcasts/test"): {"subject": "matrix", "body": "matrix"},
     ("PUT", "/api/admin/flags/{key}/targets"): {"target_type": "user", "variant": "off"},
+    # The synthesized date and photo src fail the article contract (422).
+    ("PUT", "/api/admin/journal/{slug}"): {
+        "tag": "Matrix", "cat": "product", "publishedAt": "2026-12-09",
+        "art": {"kind": "motif", "motif": "graph"}, "title": "Matrix probe", "deck": "Matrix probe",
+        "body": [{"t": "p", "text": "matrix"}],
+    },
 }
 
 #: Query values a handler needs beyond the declared-required ones.

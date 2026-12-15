@@ -56,6 +56,7 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--font-gummi`: font plumbing (see Type)
 - `--medium-stroke`: font plumbing (see Type)
 - `--surface-stage`: not a token this format holds
+- `--quiz-shadow-pop`: not a token this format holds
 - `--font-inter`: font plumbing (see Type)
 - `--sp-1`: not a token this format holds
 - `--sp-2`: not a token this format holds
@@ -91,6 +92,7 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--z-popover`: not a token this format holds
 - `--z-overlay`: not a token this format holds
 - `--z-modal`: not a token this format holds
+- `--z-tour`: not a token this format holds
 - `--z-toast`: not a token this format holds
 - `--ease`: motion
 - `--dur-fast`: motion

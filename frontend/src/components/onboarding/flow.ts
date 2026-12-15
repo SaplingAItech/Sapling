@@ -27,6 +27,33 @@ export function screenIndex(id: ScreenId): number {
   return SCREENS.findIndex(s => s.id === id);
 }
 
+/**
+ * The guided flow (flag `guided_onboarding`) has no "Get to know Sapling"
+ * chapter: its two explainer screens are passed over, and the app shows the
+ * student around once they are in it (the dashboard's Getting started card).
+ * Every other screen keeps its number in SCREENS, so a stored draft's numbers
+ * mean the same in either flow.
+ */
+const EXPLAINER_CHAPTER: number = CHAPTERS.indexOf("Get to know Sapling");
+
+/** Whether a flow has the screen: the guided one has no explainer screens. */
+export function inFlow(screen: number, guided: boolean): boolean {
+  return !guided || SCREENS[screen].ch !== EXPLAINER_CHAPTER;
+}
+
+/** The flow's next screen after `from` (`by` 1) or the one before it (-1); `from` itself at either end. */
+export function stepFrom(from: number, by: 1 | -1, guided: boolean): number {
+  for (let i = from + by; i >= 0 && i <= LAST; i += by) {
+    if (inFlow(i, guided)) return i;
+  }
+  return from;
+}
+
+/** A flow's chapters in order, as indexes into CHAPTERS: one pill each in the stepper. */
+export function chaptersOf(guided: boolean): number[] {
+  return CHAPTERS.map((_, ch) => ch).filter(ch => !guided || ch !== EXPLAINER_CHAPTER);
+}
+
 export const YEARS = [
   ["freshman", "Freshman"], ["sophomore", "Sophomore"], ["junior", "Junior"],
   ["senior", "Senior"], ["graduate", "Graduate"], ["other", "Other"],
@@ -36,15 +63,6 @@ export const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-
-/** Third field: logo height inside its tile, so logos match by visual area. */
-export const OTHER_SCHOOLS = [
-  ["Northeastern", "northeastern-t.png", "68%"], ["MIT", "mit-t.png", "56%"], ["Harvard", "harvard-t.png", "76%"],
-  ["Boston College", "bc-t.png", "77%"], ["Tufts", "tufts-t.png", "51%"],
-] as const;
-
-/** Where a student can join the beta list (the landing's newsletter section). */
-export const BETA_LIST_HREF = "/#newsletter";
 
 export type ConnKey = "gradescope" | "gcal" | "blackboard" | "canvas" | "classroom";
 export type ConnChoices = Partial<Record<ConnKey, boolean>>;
@@ -69,9 +87,9 @@ export interface Connection {
 export const CONNECTIONS: Connection[] = [
   {
     key: "gradescope", name: "Gradescope", icon: "gradescope.png", flag: "hide_grades",
-    desc: "Assignments, due dates and grades into your Gradebook.",
+    desc: "Sync assignment deadlines to Calendar and Learn.",
     consent: [
-      ["How", "After setup, your Gradebook opens and you sign in to Gradescope there."],
+      ["How", "After setup, Connected accounts opens so you can sign in to Gradescope and sync matching courses."],
       ["Stores", "Assignment names and due dates. Scores are encrypted before they're saved."],
       ["Undo", "Disconnect any time in Settings → Connected accounts."],
     ],

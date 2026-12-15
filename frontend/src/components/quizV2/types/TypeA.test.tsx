@@ -302,9 +302,20 @@ it("locks every blank while the answer is being checked, and marks none", () => 
   );
   for (const id of ["b1", "b2"]) {
     const blank = screen.getByTestId(`quiz-v2-blank-${id}`);
-    expect(blank).toBeDisabled();
+    // Read-only, not disabled: a locked answer keeps its ink and stays
+    // reachable, as the option rows do.
+    expect(blank).toHaveAttribute("readonly");
+    expect(blank).not.toBeDisabled();
     expect(blank).toHaveAttribute("data-mark", "none");
   }
+});
+
+it("draws a blank at the height of every other inline field, not at its sentence's line height", () => {
+  render(<FillQuestion payload={FILL} draft={null} onDraft={vi.fn()} />);
+  // Left to inherit the sentence's tall line, a blank stood 56px.
+  const blank = screen.getByTestId("quiz-v2-blank-b1");
+  expect(blank.className).toContain("h-9");
+  expect(blank.className).toContain("leading-normal");
 });
 
 it("shows nothing about the key on a try-again fill", () => {
@@ -375,7 +386,7 @@ it("counts characters only near the cap, and says when it is reached", () => {
 it("locks the short box and leaves it unmarked until the final Check", () => {
   render(<ShortQuestion payload={{}} draft={{ text: "They are not different." }} onDraft={vi.fn()} locked />);
   const box = screen.getByTestId("quiz-v2-short-input");
-  expect(box).toBeDisabled();
+  expect(box).toHaveAttribute("readonly");
   expect(box).toHaveAttribute("data-mark", "none");
   expect(screen.queryByTestId("quiz-v2-short-model")).toBeNull();
 });
@@ -392,7 +403,7 @@ it("marks a wrong short answer and shows the model answer under it", () => {
   );
   expect(screen.getByTestId("quiz-v2-short-input")).toHaveAttribute("data-mark", "wrong");
   expect(screen.getByTestId("quiz-v2-short-model")).toHaveTextContent(
-    "Model answer: Sister chromatids are identical copies.",
+    "Model answerSister chromatids are identical copies.",
   );
 });
 

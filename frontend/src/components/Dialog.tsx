@@ -31,14 +31,18 @@ export function useOverlayBehaviour({
   onClose,
   dismissible = true,
   initialFocusRef,
+  appear = true,
 }: {
   open: boolean;
   onClose: () => void;
   dismissible?: boolean;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /** False: open already in place, with no enter transition (a dialog that
+   *  takes the place of another one already on screen). */
+  appear?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(!appear);
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<Element | null>(null);
 
@@ -58,10 +62,12 @@ export function useOverlayBehaviour({
       // Already in the panel: the student reached a control first (a list they
       // opened keeps its focus, and its Escape). Never take it from them.
       if (!panel || panel.contains(document.activeElement)) return;
+      // Without scrolling: the panel is still animating in, and a focus that
+      // scrolls would slide the page behind it sideways on a phone.
       const preferred = initialFocusRef?.current;
-      if (preferred) { preferred.focus(); return; }
+      if (preferred) { preferred.focus({ preventScroll: true }); return; }
       const focusable = panel.querySelector<HTMLElement>(FOCUSABLE);
-      (focusable ?? panel).focus();
+      (focusable ?? panel).focus({ preventScroll: true });
     }, 20);
 
     return () => {
@@ -127,6 +133,12 @@ interface DialogProps {
    * the panel by then stays where it is.
    */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * False: the dialog opens already in place, with no fade or scale in. For a
+   * dialog that takes the place of another one already on screen (a loading
+   * stand-in), so the swap does not animate in a second time.
+   */
+  appear?: boolean;
 }
 
 export default function Dialog({
@@ -142,6 +154,7 @@ export default function Dialog({
   padding = '28px',
   zIndex = 100,
   initialFocusRef,
+  appear = true,
 }: DialogProps) {
   const autoTitleId = useId();
   const effectiveLabelledBy = labelledBy ?? (title ? autoTitleId : undefined);
@@ -150,6 +163,7 @@ export default function Dialog({
     onClose,
     dismissible,
     initialFocusRef,
+    appear,
   });
 
   if (!mounted || !open) return null;

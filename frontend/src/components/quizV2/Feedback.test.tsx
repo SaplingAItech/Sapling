@@ -9,7 +9,6 @@
  * a student's use of the product:
  *
  * - a flat mastery bar with no explanation reads as being cheated;
- * - red for lost XP reads as punishment for ordinary forgetting;
  * - an honest "I missed it" that seemed to cost mastery teaches dishonesty;
  * - the answer shown beside a "Try again" button makes the retry a sham.
  */
@@ -18,14 +17,15 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
+  CheckFailed,
   Feedback,
   FeedbackCta,
   FeedbackDetails,
+  NOTICE,
   percent,
   revealsKey,
   toneFor,
   verdictLabel,
-  xpLabel,
 } from "./Feedback";
 import type { QuizV2AnswerResult } from "@/lib/quizV2/types";
 
@@ -41,7 +41,6 @@ function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
       moved: true,
       concepts: [{ concept_id: "n1", name: "Photosynthesis", before: 0.52, after: 0.64 }],
     },
-    xp: { delta: 118, total: 4200, enabled: true },
     can_try_again: false,
     ...over,
   } as QuizV2AnswerResult;
@@ -78,7 +77,7 @@ it("shows the mastery move, behind Why?", () => {
   expect(screen.getByTestId("quiz-v2-mastery-n1")).toHaveTextContent("52% → 64%");
 });
 
-it("says why mastery did not move", () => {
+it("says why mastery did not move, behind Why?", () => {
   // An unexplained flat bar after a correct answer reads as the app being
   // broken or the student being cheated.
   //
@@ -88,32 +87,48 @@ it("says why mastery did not move", () => {
   // `not_verified` under a green tick. The words come from
   // `lib/quizV2/unmoved`.
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         mastery: { moved: false, unmoved_reason: "reported", concepts: [] },
       })}
     />,
   );
+  expect(screen.getByTestId("quiz-v2-why-panel")).toContainElement(screen.getByTestId("quiz-v2-unmoved"));
   expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent(
     "doesn't count towards your mastery",
   );
+});
+
+it("keeps the reason out of the verdict, where it stood under every answer", () => {
+  // Said once, where the mastery change is shown. Under every verdict it
+  // was a line nobody read, and it made the verdict a third taller.
+  render(
+    <Feedback
+      result={result({
+        mastery: { moved: false, unmoved_reason: "not_verified", concepts: [] },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-feedback")).not.toHaveTextContent("mastery");
 });
 
 it("prints no code when it has no words for one", () => {
   // A server newer than this build sends a reason this one has never
   // heard of. No message beats a leaked identifier on the screen.
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         mastery: { moved: false, unmoved_reason: "some_new_rule", concepts: [] },
       })}
     />,
   );
   expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-why-panel")).not.toHaveTextContent("some_new_rule");
 });
 
 it("says nothing about unmoved mastery when it did move", () => {
-  render(<Feedback result={result()} />);
+  render(<FeedbackDetails result={result()} />);
   expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
 });
 
@@ -131,37 +146,9 @@ it("renders a concept whose meter stayed put without a misleading arrow", () => 
   expect(screen.getByTestId("quiz-v2-mastery-n1")).not.toHaveTextContent("→");
 });
 
-// ── XP ──────────────────────────────────────────────────────────────────────
-
-it("writes a gain and a loss the same way", () => {
-  expect(xpLabel(118)).toBe("+118 XP");
-  // A real minus sign: "-40" renders narrow and reads as a dash, and this
-  // is the number students screenshot.
-  expect(xpLabel(-40)).toBe("−40 XP");
-  // §6.3: zero is "+0 XP", in grey — not "No XP change". Under mastery XP
-  // a zero is a result, not an absence: the answer was graded and the
-  // shown mastery came back where it started.
-  expect(xpLabel(0)).toBe("+0 XP");
-});
-
-it("never shows lost XP as an alarm", () => {
-  // §9.2: neutral grey, never red. XP tracks mastery, mastery decays, and a
-  // student who sees red for ordinary forgetting learns to avoid the quiz.
-  render(<Feedback result={result({ xp: { delta: -40, total: 100, enabled: true } })} />);
-  const xp = screen.getByTestId("quiz-v2-xp");
-  expect(xp).toHaveTextContent("−40 XP");
-  expect(xp.className).not.toContain("err");
-});
-
-it("hides XP entirely when the flag is off", () => {
-  // §9.4: absent, not shown as zero.
-  render(<Feedback result={result({ xp: { delta: 0, total: 0, enabled: false } })} />);
-  expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
-});
-
 // ── part marks ──────────────────────────────────────────────────────────────
 
-it("marks each part and shows the answer for the wrong ones", () => {
+it("marks each part, and leaves the answer to the question, which shows it in place", () => {
   render(
     <FeedbackDetails
       result={result({
@@ -177,7 +164,13 @@ it("marks each part and shows the answer for the wrong ones", () => {
       })}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-parts")).toHaveTextContent("Answer: 9.8");
+  const parts = screen.getByTestId("quiz-v2-parts");
+  expect(parts).toHaveTextContent("Step 1");
+  expect(parts).toHaveTextContent("Step 2");
+  // The renderer reveals the right answer in place after the final verdict;
+  // printing it here as well said it twice.
+  expect(parts).not.toHaveTextContent("9.8");
+  expect(parts).not.toHaveTextContent("Answer:");
 });
 
 it("does not draw an undecided part as wrong", () => {
@@ -189,7 +182,10 @@ it("does not draw an undecided part as wrong", () => {
         feedback: {
           verdict: "ungraded",
           explanation: "",
-          parts: [{ label: "Step 1", correct: null, credit: 0 }],
+          parts: [
+            { label: "Step 1", correct: true, credit: 1 },
+            { label: "Step 2", correct: null, credit: 0 },
+          ],
         },
       })}
     />,
@@ -197,6 +193,39 @@ it("does not draw an undecided part as wrong", () => {
   const parts = screen.getByTestId("quiz-v2-parts");
   expect(parts).toHaveTextContent("Not marked:");
   expect(parts).not.toHaveTextContent("✕");
+});
+
+it("lists no marks for a question with one part: its mark is the verdict", () => {
+  // "✓ Answer" at the top of what Why? opens said what the banner had
+  // just said.
+  render(
+    <FeedbackDetails
+      result={result({
+        feedback: {
+          verdict: "correct",
+          explanation: "",
+          parts: [{ label: "Answer", correct: true, credit: 1 }],
+        },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-parts")).toBeNull();
+});
+
+it("keeps a lone part that carries the grader's note", () => {
+  render(
+    <FeedbackDetails
+      result={result({
+        outcome: "partial",
+        feedback: {
+          verdict: "partial",
+          explanation: "",
+          parts: [{ label: "Answer", correct: false, credit: 0.5, note: "Right idea, wrong unit." }],
+        },
+      })}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-parts")).toHaveTextContent("Right idea, wrong unit.");
 });
 
 // ── §5.4: couldn't check ────────────────────────────────────────────────────
@@ -210,7 +239,6 @@ const UNGRADED = result({
     unchecked_reason: "grader_timeout",
   },
   mastery: { moved: false, unmoved_reason: "We couldn't check this one, so it didn't count.", concepts: [] },
-  xp: { delta: 0, total: 100, enabled: true },
 });
 
 it("offers I got it and I missed it", () => {
@@ -237,6 +265,44 @@ it("stops offering once the student has said", () => {
 it("offers self-assessment only when we could not check", () => {
   render(<Feedback result={result()} onSelfAssess={vi.fn()} />);
   expect(screen.queryByTestId("quiz-v2-self-assess")).toBeNull();
+});
+
+it("does not say its own heading again as the first line under it", () => {
+  // The server's remark for an unchecked answer IS the heading.
+  render(
+    <Feedback
+      result={{
+        ...UNGRADED,
+        feedback: { ...UNGRADED.feedback, explanation: "We couldn't check this one. The rate levels off." },
+      }}
+      onSelfAssess={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-verdict")).toHaveTextContent("We couldn't check this one");
+  expect(screen.getByTestId("quiz-v2-explanation")).toHaveTextContent(/^The rate levels off\.$/);
+});
+
+it("draws no empty line when the heading was all the server had to say", () => {
+  render(
+    <Feedback
+      result={{ ...UNGRADED, feedback: { ...UNGRADED.feedback, explanation: "We couldn't check this one." } }}
+      onSelfAssess={vi.fn()}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-explanation")).toBeNull();
+});
+
+it("says once in the verdict that a self-assessment is not mastery: under the buttons", () => {
+  const ungraded = { ...UNGRADED, mastery: { moved: false, unmoved_reason: "ungraded", concepts: [] } };
+  const { rerender } = render(<Feedback result={ungraded} onSelfAssess={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-self-assess")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  // Once they have said, the buttons go and nothing takes their place: the
+  // reason is in what "Why?" opens.
+  rerender(<Feedback result={ungraded} onSelfAssess={vi.fn()} selfAssessed />);
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  render(<FeedbackDetails result={ungraded} />);
+  expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent("doesn't count towards your mastery");
 });
 
 it("points at the model answer", () => {
@@ -269,13 +335,10 @@ it("does not offer it when the server says it may not", () => {
   expect(screen.getByTestId("quiz-v2-next")).toBeInTheDocument();
 });
 
-it("announces no XP on a first attempt that can be tried again", () => {
-  // Handoff §6.1: "Attempt 1 wrong or partly right changes no XP." The
-  // question's XP is announced once, with its final verdict.
+it("says which attempt it was on a first attempt that can be tried again", () => {
   render(<Feedback result={result({ outcome: "partial", can_try_again: true })} attemptLabel="Attempt 1 of 2" />);
   expect(screen.getByTestId("quiz-v2-verdict")).toHaveTextContent("Almost there");
   expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
-  expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
 });
 
 it("withholds the key while Try again is still on offer", () => {
@@ -310,22 +373,49 @@ it("shows mastery as whole percents, like the graph", () => {
   expect(percent(0)).toBe("0%");
 });
 
-// ── the design handoff's banner (Quiz Shell.dc.html `FB`) ───────────────────
+// ── the verdict's look ──────────────────────────────────────────────────────
 
-it("tints the banner by outcome, through the repo's own tokens", () => {
-  // The handoff's hexes are already Sapling tokens: sap-100 is its #e1ecd7,
-  // warn-soft its #f7e6d8, err-soft its #f5d8d3. Reaching the design's
-  // palette through the repo's AA-checked pairs rather than new hex.
-  expect(toneFor("correct")).toContain("bg-sap-100");
-  expect(toneFor("partial")).toContain("bg-warn-soft");
-  expect(toneFor("wrong")).toContain("bg-err-soft");
+it("tints the verdict by outcome, in the house feedback colours", () => {
+  // Right is `positive`, wrong `state-struggle`, partly `warn`: a soft tint
+  // with a border, and never the colour alone (the badge and the words say
+  // it too).
+  expect(toneFor("correct")).toBe("border-positive/40 bg-positive/10");
+  expect(toneFor("wrong")).toBe("border-state-struggle/40 bg-state-struggle/10");
+  expect(toneFor("partial")).toBe("border-warn/40 bg-warn-soft");
 });
 
-it("tinting the banner is not alarming about XP", () => {
-  // §9.2 forbids red on the XP number. The banner's tone is the outcome's;
-  // the number below it stays neutral.
-  render(<Feedback result={result({ outcome: "wrong", xp: { delta: -5, total: 10, enabled: true } })} />);
-  expect(screen.getByTestId("quiz-v2-xp").className).not.toContain("err");
+it("says the verdict in an icon and words, at the app's type sizes", () => {
+  render(<Feedback result={result({ outcome: "wrong" })} />);
+  const banner = screen.getByTestId("quiz-v2-feedback");
+  expect(banner.querySelector("[role=img]")).toHaveAccessibleName("Incorrect");
+  const title = screen.getByTestId("quiz-v2-verdict");
+  expect(title).toHaveClass("font-serif", "text-lg");
+  expect(banner.innerHTML).not.toMatch(/text-\[\d+px\]/);
+});
+
+it("gives the verdict, the check-failed notice and the Why panel one inset", () => {
+  expect(NOTICE).toBe("rounded-md border px-4 py-3");
+  const { unmount } = render(<Feedback result={result()} />);
+  expect(screen.getByTestId("quiz-v2-feedback")).toHaveClass(...NOTICE.split(" "));
+  unmount();
+  render(
+    <>
+      <CheckFailed />
+      <FeedbackDetails result={result()} />
+    </>,
+  );
+  expect(screen.getByTestId("quiz-v2-check-failed")).toHaveClass(...NOTICE.split(" "));
+  expect(screen.getByTestId("quiz-v2-why-panel")).toHaveClass(...NOTICE.split(" "));
+});
+
+it("says a check did not arrive, and leaves the retry to Check itself", () => {
+  // Check stands directly under the notice in the same bar: a second
+  // "Try again" beside it was the same button twice.
+  render(<CheckFailed />);
+  const notice = screen.getByTestId("quiz-v2-check-failed");
+  expect(notice).toHaveAttribute("role", "alert");
+  expect(notice).toHaveTextContent("Your answer is saved");
+  expect(notice.querySelector("button")).toBeNull();
 });
 
 it("calls the button Continue, as the handoff does", () => {
@@ -333,10 +423,11 @@ it("calls the button Continue, as the handoff does", () => {
   expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
 });
 
-it("keeps the banner to the verdict, the XP and the explanation", () => {
+it("keeps the banner to the verdict and the explanation", () => {
   // Handoff §6.1. The keys are the footer's and the marks are behind
   // "Why?": a banner that also held Continue, the part marks and the
-  // mastery list was a card to read, not a verdict to see.
+  // mastery list was a card to read, not a verdict to see. The concept's
+  // change is behind "Why?" too, and only there.
   render(
     <Feedback
       result={result({
@@ -350,7 +441,8 @@ it("keeps the banner to the verdict, the XP and the explanation", () => {
   );
   const banner = screen.getByTestId("quiz-v2-feedback");
   expect(banner).toHaveTextContent("Nice work!");
-  expect(banner).toHaveTextContent("+118 XP");
+  expect(banner).not.toHaveTextContent("Photosynthesis");
+  expect(banner).not.toHaveTextContent("52%");
   expect(banner).toHaveTextContent("Because the enzyme denatures.");
   expect(banner.querySelector("button")).toBeNull();
   expect(screen.queryByTestId("quiz-v2-parts")).toBeNull();
@@ -399,19 +491,44 @@ it("says nothing when there is no misconception to name", () => {
   expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
 });
 
+it("never prints the misconception's filing key as if it were a sentence", () => {
+  // What the server really sends: the snake_case key the mistake is filed
+  // under. It names the mistake to the system, not to the student.
+  render(
+    <Feedback
+      result={result({
+        outcome: "wrong",
+        feedback: {
+          verdict: "wrong",
+          explanation: "They line up first.",
+          parts: [],
+          misconception: "confuses_meiosis_i_and_ii",
+        },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-feedback")).not.toHaveTextContent("confuses_meiosis_i_and_ii");
+});
+
 // ── the house button ────────────────────────────────────────────────────────
 
-it("draws the way forward with the app's button: primary when right, the verdict's colour when not", () => {
-  // Continue after a right answer is the one filled button the app has.
+it("draws the way forward as the app's one primary button, whatever the verdict", () => {
+  // The verdict is said by the banner directly above. The button is the
+  // action bar's primary on every question, the same height as Check.
   const { unmount } = render(<FeedbackCta result={result()} onNext={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-next")).toHaveClass("btn", "btn--primary", "btn--lg");
+  expect(screen.getByTestId("quiz-v2-next")).toHaveClass("btn", "btn--primary");
+  expect(screen.getByTestId("quiz-v2-next").className).not.toMatch(/btn--(sm|lg|xl)/);
   unmount();
-  // The house has no amber or coral button, and the colour is the verdict
-  // the student has just read, so those two stay the quiz's own.
   render(<FeedbackCta result={result({ outcome: "wrong" })} onNext={vi.fn()} />);
   const wrong = screen.getByTestId("quiz-v2-next");
-  expect(wrong).toHaveClass("btn", "bg-state-struggle");
-  expect(wrong).not.toHaveClass("btn--primary");
+  expect(wrong).toHaveClass("btn", "btn--primary");
+  expect(wrong.className).not.toMatch(/bg-state-struggle|bg-warn/);
+  cleanup();
+  render(
+    <FeedbackCta result={result({ outcome: "wrong", can_try_again: true })} onTryAgain={vi.fn()} onNext={vi.fn()} />,
+  );
+  expect(screen.getByTestId("quiz-v2-try-again")).toHaveClass("btn", "btn--primary");
 });
 
 it("reports a problem through the app's link button", () => {

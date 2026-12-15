@@ -22,6 +22,14 @@ export const COURSE_ID = "rich-course-cs101";
 export const CONCEPT_ID = "rich-node-cs-recursion";
 
 /**
+ * The seeded concept a `label` question can be asked on in function mode:
+ * "Cell Membrane", for which the function-mode handlers serve a drawn,
+ * checked figure (a membrane cross-section, four parts to name). No other
+ * seeded concept has one there.
+ */
+export const DIAGRAM_SUBJECT = { course: "rich-course-bio110", concept: "rich-node-bio-membrane" };
+
+/**
  * The 26 keys, from the catalog (`backend/services/quiz_v2/catalog.py`).
  * Written out rather than read from `/config`: a list fetched from the
  * thing under test would shrink with it in silence.
@@ -52,19 +60,23 @@ export async function resetGenerationLimit(): Promise<void> {
 }
 
 /**
- * Open the quiz home on the seeded student's course, with one concept as
- * the quiz's subject (the link every "Quiz me on this" button sends).
+ * Open the Quizzes page on the seeded student's course, with one concept as
+ * the quiz's subject (the link every "Quiz me on this" button sends). The
+ * green block (`quiz-v2-start-card`) is there once the plan has been read.
  */
-export async function openQuizV2(page: Page): Promise<void> {
+export async function openQuizV2(
+  page: Page,
+  subject: { course: string; concept: string } = { course: COURSE_ID, concept: CONCEPT_ID },
+): Promise<void> {
   await resetGenerationLimit();
-  await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=${CONCEPT_ID}&from=hub`);
+  await page.goto(`${FRONTEND_URL}/quiz?course=${subject.course}&concept=${subject.concept}&from=hub`);
   await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
 }
 
 /**
  * Build the next quiz from exactly these types.
  *
- * The quiz home offers question mixes, never single types, so the choice
+ * The Quizzes page offers question mixes, never single types, so the choice
  * is made on the wire: the page's one `POST /sessions` is rewritten to the
  * catalog's "custom" mix with these types. Everything else about the
  * request is the page's own. Call it before `startSession`.
@@ -81,14 +93,24 @@ export async function pickTypes(page: Page, keep: readonly QuizV2TypeKey[]): Pro
   });
 }
 
-/** From the quiz home through Building your quiz to the first question. There is
- *  nothing to confirm in between: a built quiz opens on question 1. */
+/** Open the Quizzes page's setup dialog (the green block's Adjust): the
+ *  Start card (what the quiz is on, length, style), Due for review, and the
+ *  ways into the Advanced panel. */
+export async function openSetup(page: Page): Promise<void> {
+  await page.getByTestId("quiz-v2-adjust").click();
+  await expect(page.getByTestId("quiz-v2-setup")).toBeVisible();
+}
+
+/** From the Quizzes page through Building your quiz to the first question:
+ *  Adjust, the length, then the setup's Start. There is nothing to confirm in
+ *  between: a built quiz opens on question 1. */
 export async function startSession(
   page: Page,
-  length: "quick" | "standard" | "deep" | "exam" = "quick",
+  length: "quick" | "standard" | "deep" = "quick",
 ): Promise<void> {
+  await openSetup(page);
   await page.getByTestId(`quiz-v2-length-${length}`).click();
-  await page.getByTestId("quiz-v2-start").click();
+  await page.getByTestId("quiz-v2-setup-start").click();
   // Fail on the error card the moment it shows, instead of waiting out the
   // generation timeout for a question that is not coming.
   const failed = page.getByTestId("quiz-v2-error");
@@ -98,6 +120,57 @@ export async function startSession(
   }
   await expect(page.getByTestId("quiz-v2-prompt")).toBeVisible();
 }
+
+/**
+ * Keep the next session on "Building your quiz" until `release()`.
+ *
+ * Function mode writes a quiz in well under a second, so by the time the
+ * session's page asks, the quiz is usually built and the building screen is
+ * never drawn. This makes the page see what a student on a real model sees:
+ * the session's first read says it is still being written, and the
+ * generation stream is not answered until `release()`. The stream itself is
+ * the server's, replayed from its start as it is for any late reader; only
+ * its timing is held. Call it before the click that starts the quiz.
+ */
+export async function holdBuilding(page: Page): Promise<{ release: () => void }> {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let held = true;
+  // The session's own read only: `/sessions/{id}?user_id=`, not `/items`,
+  // `/events` or `/start` below it.
+  await page.route(/\/api\/quiz\/v2\/sessions\/[^/?]+\?/, async (route) => {
+    if (!held || route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const view = (await response.json()) as {
+      session: { status: string; generation_json?: Record<string, unknown> };
+      items: unknown[];
+    };
+    view.session.status = "generating";
+    view.session.generation_json = { ...(view.session.generation_json ?? {}), state: "running" };
+    view.items = [];
+    await route.fulfill({ response, json: view });
+  });
+  await page.route(/\/api\/quiz\/v2\/sessions\/[^/]+\/events/, async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  return {
+    release: () => {
+      held = false;
+      open();
+    },
+  };
+}
+
+/**
+ * The session's one way out: the back link, last in the top bar. While a
+ * session is live it is a button that opens the Leave dialog; once the
+ * quiz is finished or failed it is a plain link (`leaveLink`).
+ */
+export const leaveButton = (page: Page) => page.getByTestId("quiz-v2-leave").getByRole("button");
+export const leaveLink = (page: Page) => page.getByTestId("quiz-v2-leave").getByRole("link");
 
 /** Which type is on screen, by its own root (`quiz-v2-{key}`); "" if none. */
 export async function typeOnScreen(page: Page): Promise<QuizV2TypeKey | ""> {

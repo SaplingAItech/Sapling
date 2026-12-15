@@ -1,5 +1,6 @@
 import logging
 import os
+from urllib.parse import urlparse as _urlparse
 from dotenv import load_dotenv
 
 from learning.params import PROBE_PLAN_READS_PER_MIN
@@ -12,7 +13,6 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:5000/api/calendar/callback")
 GOOGLE_AUTH_REDIRECT_URI = os.getenv("GOOGLE_AUTH_REDIRECT_URI", "http://localhost:5000/api/auth/google/callback")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -26,6 +26,22 @@ LOGFIRE_TOKEN = os.getenv("LOGFIRE_TOKEN", "")
 
 PORT = int(os.getenv("PORT", "5000"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+# The Calendar consent callback. Derived, not configured: the frontend reaches
+# GET /api/calendar/auth-url through its own /api rewrite (API_URL is ''), so
+# the flow's host-only state cookie is set on the FRONTEND host, and Google must
+# call back to that same host or the cookie is missing (calendar_error=
+# invalid_state). A separate env var for it drifted: prod set the sign-in one
+# but not this one and sent Google the localhost default (redirect_uri_mismatch).
+# Register `<FRONTEND_URL>/api/calendar/callback` on the OAuth client.
+GOOGLE_CALENDAR_REDIRECT_URI = FRONTEND_URL.strip().rstrip("/") + "/api/calendar/callback"
+# The API's public origin (https://api.saplinglearn.com): the MCP OAuth issuer
+# and the base of the MCP server URL people add in Claude (<origin>/mcp). Unset,
+# it is GOOGLE_AUTH_REDIRECT_URI's origin, which is always the API host.
+# services/mcp/urls.py reads it.
+MCP_PUBLIC_ORIGIN = (
+    os.getenv("MCP_PUBLIC_ORIGIN")
+    or "{0.scheme}://{0.netloc}".format(_urlparse(GOOGLE_AUTH_REDIRECT_URI))
+).strip().rstrip("/")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 _sc_env = os.getenv("SECURE_COOKIES")
 SECURE_COOKIES: bool = _sc_env.lower() == "true" if _sc_env is not None else FRONTEND_URL.startswith("https://")
@@ -55,15 +71,28 @@ SESSION_MAX_AGE_SECONDS = 14 * 24 * 3600
 # sign-in it descends from (its `auth_time` claim, carried across renewals;
 # the twin is frontend/src/lib/sessionToken.ts SESSION_ABSOLUTE_MAX_AGE).
 SESSION_ABSOLUTE_MAX_AGE_SECONDS = 90 * 24 * 3600
-# Admin routes need a Google sign-in within this window (step-up: an older one
+# Admin routes need a Google sign-in within this window, 3 days (step-up: an older one
 # answers 401 `reauth_required` and the admin signs in with Google again). A
 # renewal is not a sign-in: the window is measured from `auth_time`.
-ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(12 * 3600)))
+ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(3 * 24 * 3600)))
 # The stricter window for destructive admin actions: account wipe/seed/copy,
 # role changes, email broadcasts and feature-flag changes.
 ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
     os.getenv("ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS", str(30 * 60))
 )
+# Admin passkeys (services/admin_passkeys/, flag `admin_passkeys`). With the
+# flag on, a passkey check replaces the Google step-up above: admin routes
+# need one within ADMIN_PASSKEY_WINDOW_SECONDS, destructive ones within
+# ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS. The relying party is the frontend's
+# host (FRONTEND_URL) unless WEBAUTHN_RP_ID names a parent domain; a passkey
+# works only on that domain and its subdomains, so one registered on
+# production never answers staging.
+ADMIN_PASSKEY_WINDOW_SECONDS = int(os.getenv("ADMIN_PASSKEY_WINDOW_SECONDS", str(7 * 24 * 3600)))
+WEBAUTHN_RP_ID = (
+    os.getenv("WEBAUTHN_RP_ID", "").strip().lower()
+    or (_urlparse(FRONTEND_URL).hostname or "localhost").lower()
+)
+WEBAUTHN_RP_NAME = "Sapling"
 
 # There is no sign-in email-domain restriction (ALLOWED_EMAIL_DOMAINS was
 # removed, docs/design/open-access-gate.md): the waitlist is the only gate, and
@@ -76,8 +105,10 @@ ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
 # time_scale= to learning.gates (HANDOFF-06). Must be finite and > 0 (params.gate_seconds).
 LEARNING_GATE_TIME_SCALE = float(os.getenv("LEARNING_GATE_TIME_SCALE", "1.0"))
 
-# AI budget (spec §3.5, §13 A20): owner-approved caps (†), env-overridable so a deploy or a
-# paid tier can move them without a code change. services/ai_budget.py reads them at call time.
+# AI budget (spec §3.5, §13 A20): owner-approved caps (†), env-overridable without a code change.
+# services/ai_budget.py reads them at call time. Since AI plans (2026-12-07) the student's plan
+# sets the daily $ cap (and ten times it a month, ai_plans.PLAN_MONTHLY_MULTIPLIER); these two
+# are the fallback for an unreadable plan.
 # They bind learning-loop students only (owner decision 2026-11-18: "caps only when the loop is
 # on"): with the loop off, the legacy tutor and the topic checklist read none of them.
 STUDENT_DAILY_BUDGET_USD = float(os.getenv("STUDENT_DAILY_BUDGET_USD", "0.20"))
@@ -149,7 +180,7 @@ AUTH_SCOPES = [
 # layer can read them, including the db/ ops scripts (.importlinter). The
 # frontend keeps the same two values in frontend/src/lib/legal/versions.ts, and
 # tests/test_legal_versions.py fails when they differ: bump both together.
-TERMS_VERSION = "2026-10-22"
+TERMS_VERSION = "2026-12-12"
 PRIVACY_VERSION = "2026-11-16"
 
 

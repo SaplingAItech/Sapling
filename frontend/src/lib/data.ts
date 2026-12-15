@@ -1,4 +1,4 @@
-import type { GraphNode as ApiNode } from "@/lib/types";
+import type { GraphEdge as ApiEdge, GraphNode as ApiNode } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { LOOP_GOAL_MAX_TARGETS } from "@/lib/inputLimits";
 
@@ -145,6 +145,21 @@ export function apiToGraphNode(n: ApiNode, courses: EnrolledCourse[]): GraphNode
   };
 }
 
+/** A whole `GET /api/graph` payload in the shape `KnowledgeGraph` draws:
+ *  every node through `apiToGraphNode`, every edge reduced to its ends and
+ *  strength. A screen that draws the API's graph goes through this (or
+ *  `apiToGraphNode`); the raw payload names a concept `concept_name`, and
+ *  the renderer reads `name`. */
+export function apiToGraph(
+  g: { nodes?: unknown[] | null; edges?: unknown[] | null },
+  courses: EnrolledCourse[],
+): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  return {
+    nodes: ((g.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, courses)),
+    edges: ((g.edges ?? []) as ApiEdge[]).map((e) => ({ source: e.source, target: e.target, strength: e.strength })),
+  };
+}
+
 export type Assignment = {
   id: string;
   title: string;
@@ -195,7 +210,7 @@ export type Achievement = {
   id: string;
   name: string;
   description: string;
-  category: "milestone" | "activity" | "social" | "special";
+  category: "habits" | "practice" | "mastery" | "toolkit" | "community" | "rare";
   rarity: "common" | "uncommon" | "rare" | "epic" | "legendary";
   icon: string;
   earnedAt?: string;

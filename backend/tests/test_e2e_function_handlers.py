@@ -33,10 +33,8 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.summary import summary_agent
-from routes.quiz import (
-    _agent_question_to_wire,
-    _resolve_model_pref as _resolve_quiz_model_pref,
-)
+from services.quiz.generation import _resolve_model_pref as _resolve_quiz_model_pref
+from services.quiz.wire import _agent_question_to_wire
 
 
 @pytest.fixture(autouse=True)
@@ -434,6 +432,33 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
         assert task in providers._FUNCTION_HANDLERS
 
 
+def test_env_module_classifier_calls_a_students_own_notes_personal(e2e_seam):
+    """Trov #173: who wrote a document decides course_material. The scripted
+    classifier answers `personal_notes` when the upload says a student (or an
+    AI tool, for them) wrote it, read from the WRAPPED prompt the upload
+    pipeline sends, and keeps the instructor fixture shared."""
+    from agents.function_handlers_e2e import (
+        E2E_DOC_SHAREABILITY,
+        E2E_DOC_STUDENT_SHAREABILITY,
+    )
+    from services.prompt_safety import wrap_document_input
+
+    def classify(text: str):
+        with classifier_agent.override(model=model_for("classifier")):
+            return classifier_agent.run_sync(wrap_document_input(text), deps=_deps()).output
+
+    assert E2E_DOC_STUDENT_SHAREABILITY == "personal_notes"
+    assert classify("my notes from lecture 7\nbackprop = chain rule").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("ChatGPT summary of week 4\nmerge sort is n log n").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("Lecture 7: Backpropagation\nThe chain rule ...").shareability == (
+        E2E_DOC_SHAREABILITY
+    )
+
+
 def test_env_module_summary_handler_passes_real_output_schema(e2e_seam):
     """The scripted summary payload must satisfy the Summary output tool's
     real schema (headline <= 140 chars, 3-8 key points): drift between the
@@ -605,13 +630,13 @@ def test_generate_route_stores_the_scripted_cards_in_function_mode(e2e_seam):
     from agents.flashcard import flashcard_agent
     from agents.function_handlers_e2e import E2E_FLASHCARDS
     from main import app
+    from services.flashcards.context import FlashcardGrounding
     from tests.split_patches import patch_flashcards
 
     sys.modules.pop("agents.function_handlers_e2e", None)  # the import above registered early
     clear_function_handlers()
     with flashcard_agent.override(model=model_for("flashcard")), \
-         patch_flashcards("_get_course_documents", return_value=[]), \
-         patch_flashcards("_get_weak_concepts", return_value=[]), \
+         patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
          patch_flashcards("table") as table, \
          patch_flashcards("check_achievements"):
         r = TestClient(app).post("/api/flashcards/generate", json={
@@ -892,6 +917,39 @@ def test_e2e_alignment_handler_answers_none_for_an_unmarked_item(e2e_seam):
         ).output
     assert verdicts(out)["1"].concept == "none"
     assert dict(verdicts(out)["1"].asked) == {"c1": True, "c2": True}
+
+
+def test_e2e_alignment_handler_names_the_concept_of_a_drawn_label_question(e2e_seam):
+    """A drawn quiz `label` question carries no marker: its prompt is composed
+    in code from the concept's name (services/quiz_v2/drawing.py). The handler
+    names that concept when the course lists it, so the gate does not drop the
+    question as misaligned (it did, and no scripted session served a label
+    question); a diagram of a concept the course does not list is still none."""
+    from agents.check_items_verify import (
+        VerifyItem,
+        build_verify_prompt,
+        check_items_verify_agent,
+    )
+    from services.quiz_v2 import drawing, gating
+
+    def question(name: str) -> str:
+        spec = type("Spec", (), {"concept_name": name})()
+        payload = drawing.generated_payload(
+            spec, {"slots": [{"id": "s1", "x": 1.0, "y": 2.0}]}, ["Cholesterol"])
+        return gating.reads(payload)
+
+    items = [
+        VerifyItem("1", "free", question("Cell Membrane"), None, (), ()),
+        VerifyItem("2", "free", question("Nephron"), None, (), ()),
+    ]
+    with check_items_verify_agent.override(model=model_for("check_items_verify")):
+        out = check_items_verify_agent.run_sync(
+            build_verify_prompt(["Meiosis", "Cell Membrane"], items), deps=_deps()
+        ).output
+    # Read the way the quiz reads it (services/quiz_v2/wire.py::_align_all):
+    # a quiz item has no criteria, so `verdicts` would hold no row for it.
+    assert {c.item: c.concept for c in out.concepts} == {
+        "1": "Cell Membrane", "2": "none"}
 
 
 def test_env_module_key_check_verifies_every_e2e_item(e2e_seam):

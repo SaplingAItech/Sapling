@@ -17,7 +17,7 @@ import pytest
 
 import services.quiz.submission as quiz_submission
 from learning.evidence import Evidence
-from learning.params import BKT_PROFICIENT, RUNG_ASSISTED_MIN, RUNG_NO_CREDIT_MIN
+from learning.params import BAND_DEVELOP_MAX, RUNG_ASSISTED_MIN, RUNG_NO_CREDIT_MIN
 from models.study_guide import (
     CheckBlock,
     CheckOption,
@@ -85,7 +85,9 @@ def world(monkeypatch, sink):
     quiz's evidence rules run for real (#866 review A8) over an in-memory
     `quiz_evidence_claims` (`claims`) and help ledger (`help`: hash → rung)."""
     box = {"answered": {}, "graph": [], "scores": {"Loops": 0.5, "Recursion": 0.1},
-           "graph_error": None, "events": sink, "claims": _Claims(), "help": {}}
+           "graph_error": None, "events": sink, "claims": _Claims(), "help": {},
+           # Trov #176: whether the guide's sources are all course material
+           "course_material": True}
 
     def quiz_table(name):
         assert name == "quiz_evidence_claims", name
@@ -133,12 +135,30 @@ def world(monkeypatch, sink):
             changes.append({"concept": name, "before": before, "after": after})
         return changes
 
+    async def achecks_count(user_id, content):
+        assert user_id == ME
+        return box["course_material"]
+
+    monkeypatch.setattr(answers.practice, "achecks_count", achecks_count)
     monkeypatch.setattr(answers.store, "aload_guide", aload_guide)
     monkeypatch.setattr(answers.store, "arecord_answer", arecord_answer)
     monkeypatch.setattr(answers.signals, "aconcept_node", aconcept_node)
     monkeypatch.setattr(answers, "academics",
                         SimpleNamespace(offering_course_id=lambda offering_id: COURSE))
     monkeypatch.setattr(answers.graph_service, "apply_graph_update", apply_graph_update)
+
+    def read_states(user_id, node_ids, now=None):
+        """Spec §13 A160: the skill the reader shows. Every concept here has a
+        graded answer of its own (its score is its skill) unless it is named
+        in `box["unmeasured"]`."""
+        names = {node_id: name for name, node_id in NODE_IDS.items()}
+        return {
+            n: SimpleNamespace(p_known=box["scores"][names[n]], opps=1)
+            for n in node_ids if names.get(n) in box["scores"] and names[n] not in box["unmeasured"]
+        }
+
+    box["unmeasured"] = set()
+    monkeypatch.setattr(answers, "read_states", read_states)
     return box
 
 
@@ -202,7 +222,8 @@ def test_a_wrong_first_answer_writes_incorrect_evidence_and_gives_the_nudge(worl
 
 
 def test_the_mastery_change_reports_tiers_before_and_after(world):
-    world["scores"]["Loops"] = BKT_PROFICIENT - STEP / 2  # one correct answer short
+    # one correct answer short of Proficient (the ladder's top level, A160)
+    world["scores"]["Loops"] = BAND_DEVELOP_MAX - STEP / 2
     out = _answer("s1-i2", "b")
     assert out.mastery.model_dump() == {"concept": "Loops", "before": "learning", "after": "mastered"}
 
@@ -223,6 +244,15 @@ def test_before_is_the_tier_the_student_was_shown_not_the_estimates_prior(world,
     )
     out = _answer("s1-i2", "a")
     assert out.mastery.model_dump() == {"concept": "Loops", "before": "struggling", "after": "struggling"}
+
+
+def test_a_concept_never_graded_moves_from_not_started(world, monkeypatch):
+    """Spec §13 A160: a concept with no graded answer read Not started on every
+    screen, whatever score it is stored with, so its first move starts there."""
+    world["scores"]["Loops"] = 0.5
+    world["unmeasured"].add("Loops")
+    out = _answer("s1-i2", "b")
+    assert out.mastery.model_dump() == {"concept": "Loops", "before": "unexplored", "after": "learning"}
 
 
 def test_a_graph_that_moves_nothing_reports_no_change(world, monkeypatch):
@@ -305,10 +335,34 @@ def test_each_answer_emits_ids_and_outcome_only(world):
     assert (first["category"], first["user_id"]) == ("usage", ME)
     assert first["payload"] == {
         "guide_id": "g1", "block_id": "s1-i2", "correct": False, "counted": True,
+        "practice": False,
     }
     assert again["payload"] == {
         "guide_id": "g1", "block_id": "s1-i2", "correct": True, "counted": False,
+        "practice": False,
     }
+
+
+# ── Trov #176: only a guide from course material alone moves mastery ─────────
+
+
+def test_a_guide_from_the_students_own_notes_is_practice(world):
+    """Graded, explained and stored as ever; no evidence is written, the
+    claim is not taken, and the answer says it was practice."""
+    world["course_material"] = False
+    result = _answer("s1-i2", "b")
+    assert result.correct is True and result.counted is True
+    assert result.mastery is None and result.practice is True
+    assert world["graph"] == []
+    assert world["answered"]["s1-i2"].option_id == "b"
+    (event,) = _events(world)
+    assert event["payload"]["practice"] is True
+
+
+def test_a_guide_from_course_material_moves_mastery_and_says_it_is_not_practice(world):
+    result = _answer("s1-i2", "b")
+    assert result.practice is False and result.mastery is not None
+    assert len(world["graph"]) == 1
 
 
 # ── The quiz's evidence rules (#866 review A8) ────────────────────────────────

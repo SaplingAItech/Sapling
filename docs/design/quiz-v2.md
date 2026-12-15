@@ -1,19 +1,33 @@
-> **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
-> come here for the data model, XP, mastery, evidence and flags.
+> **Still current, but as a LOOKUP only.** Start from `docs/design/quiz-v2-build.md`;
+> come here for the data model, mastery and evidence.
 
 # Quiz v2 — design (Phase 1 of 3)
 
-**Status:** approved by the owner (2026-12-03). Nothing here is built yet; learning-system changes
-must pass §21 before rollout.
+**Status:** approved by the owner (2026-12-03) and built on `feat/quiz-v2` (PR #985). The
+learning-system changes must pass §21 before they are switched on.
 **Branch:** `feat/quiz-v2`, cut from the AI learning system branch (PR #866, `feat/learning-loop-reland`), not from `main`.
-**Flag:** `quiz_v2` (per-user, default off).
+**Flag:** none. Quiz v2 is the quiz at `/quiz` (a clean swap, owner decision 2026-12-08). It sits
+under the `hide_quiz` nav gate like the rest of Quiz.
 **Learning system:** everything about belief, evidence, review and misconceptions is the learning
 loop's (`backend/learning/**`, `docs/learning-loop/**`). This quiz is a new *surface* on that system,
-not a second brain. §19 is the integration; §8 is how mastery works through it.
-**Reference UI:** the "Sapling Quiz Design Handoff" artifact, `project/Quiz Simulation.dc.html`
-(plus `Quiz Setup`, `Quiz Launcher 7`, `Quiz Session`, `qtype-previews.js`). Where this doc and the
-simulation disagree on *look*, the simulation wins. Where they disagree on *behaviour*, this doc wins
-and the simulation gets fixed.
+not a second brain. §19 is the integration; §8 is how mastery works through it. In PR #985 the
+connection is switched off at one constant, `services/quiz_v2/wire.py::LEARNING_SYSTEM = False`:
+no evidence is written and learner state reads as empty. `feat/quiz-v2-learning-system` (#1015)
+turns it on, and carries the journal columns of §3.6 and the format profile (§19.4, Q6).
+**Look:** the house design system is the authority for how the quiz looks: the app shell, the
+components in `frontend/src/components/ui/` and the app's tokens (owner decision, 2026-12-09). The
+design handoff (`docs/design/quiz-v2-reference/`, `Quiz Simulation.dc.html` and the files beside
+it) is the old prototype. Its sizes and its layout are not a requirement and nothing is measured
+against it. Where this doc and the prototype disagree on *behaviour*, this doc wins.
+
+**As built, where it differs from the sections below.** The sections were written before the
+build and some describe screens that were later cut. What a student gets today:
+
+- One quiz home at `/quiz` (`components/quizV2/launcher/`): start a quiz, review what is due, past
+  quizzes, and an Advanced panel. It replaced the Builder, Setup, the session preview, the
+  "Practice from your files" steps and the Quick Reviews screen (owner decision, 2026-12-08).
+- A session has its own page, `/quiz/session/{id}`, inside the app shell (§10).
+- No stopwatch and no time anywhere (owner decision, 2026-12-07; §9.5).
 
 Phases:
 
@@ -21,11 +35,12 @@ Phases:
    every user action and failure. Sign-off gate.
 2. **Backend.** Migrations, `services/quiz_v2/`, agents, routes, tests (unit + function-mode E2E
    handlers). Old quiz untouched.
-3. **Frontend.** `components/quizV2/**` matching the simulation, wired to the backend, Playwright
-   journeys. Then flag rollout.
-4. **Replacement.** A separate follow-up PR, after the flag is at 100%, deletes the old quiz (§14, §18).
+3. **Frontend.** `components/quizV2/**` on the house design system, wired to the backend, Playwright
+   journeys.
+4. **Replacement.** A separate follow-up PR deletes the old quiz engine (§14, §18). The old `/quiz`
+   screen is already gone; `/api/quiz` and `components/quiz/` remain for the Tutor's in-chat quiz.
 
-Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phase 4 is its own PR.
+Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, no flag). Phase 4 is its own PR.
 
 ---
 
@@ -33,19 +48,19 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 
 | Topic | Decision |
 |---|---|
-| Rollout | New quiz behind `quiz_v2`; old quiz stays until the flag is flipped; a follow-up PR deletes it. |
+| Rollout | No flag: quiz v2 replaces the `/quiz` screen in one swap (owner, 2026-12-08, which withdrew the `quiz_v2` flag plan of 2026-12-03). A follow-up PR deletes the old engine. |
 | Mastery | Extend the existing engine — which, with PR #866, is the learning system's learner model: BKT `p_known` per (student, concept) with per-channel guess/slip, FSRS-6 decay and review, written only through `apply_graph_update` with `Evidence`. One source of truth; the quiz adds observations, never its own math. |
 | Delivery | Claude Code builds Phases 2–3 in one PR on `feat/quiz-v2` (base `feat/learning-loop-reland`, or `main` once #866 merges), many commits, all authored by the owner's git identity, no AI attribution. Phase 4 is a separate PR after the flag reaches 100%. |
-| Mode | Practice only. No Exam Twin (PR #866's `exam_twin` path is removed in Phase 4). A stopwatch (on/off), never a countdown. |
-| Builder vs Setup | Two screens: Builder picks concepts → **Set up quiz** → Setup → **Start Quiz** → session preview → quiz. "Start quiz" on the Study hub's Up next card skips straight to the preview. |
+| Mode | Practice only. No Exam Twin (PR #866's `exam_twin` path is removed in Phase 4). No stopwatch and no countdown (owner, 2026-12-07, which withdrew the on/off stopwatch). |
+| Home | One quiz home with one Advanced panel; a session is build, answer, summary (owner, 2026-12-08, which withdrew the Builder, Setup and preview screens). A link with `?start=1` opens the quiz without stopping at the home. |
 | Answer categories | Use only the learning system's existing channels; no new ones (owner, option B). |
 | Learning-system rule changes | The owner (Jack) approves the §19.4 amendments himself; they are recorded as A-rows and do not wait on another reviewer. |
 | Spec approval | The owner approved this spec (2026-12-03). The learning-system changes it makes must still be **checked and tested** before rollout (§21). |
 | Retry | At most 5 questions, chosen by value (§9.3); the rest are left to the learning system's review queue. |
-| XP | **XP = 1,000 × the sum of every concept's mastery shown on the student's knowledge graph** (a mastered concept is worth 1,000). It goes up and **down** with mastery (wrong answers, decay). It is shown live after every answer. Stated confidence, hints and attempts have no separate XP effect; they act only through mastery. Details §9.4. |
+| XP | **None.** Quiz v2 awards no XP and shows none. An answer moves mastery, and the mastery change is what the quiz shows after every answer. Stated confidence, hints and attempts act only through mastery. Details §9.4. |
 | Models | Haiku 5.5 for every quiz_v2 agent slot, including "Best for next exam" (no Sonnet escalation). Env-overridable like every slot. The learning loop's own slots (grader, `quiz_check`) keep their configured models. |
 | Dictation | Browser speech only (Web Speech API). Unsupported browser → the mic button is hidden; no server transcription. |
-| Label diagrams | Curated templates first; otherwise the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. Details §4.16. |
+| Label diagrams | Always drawn: the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. A curated template is a list of parts that guides and checks the drawing, never artwork. Details §4.16. |
 | PR #846 migration | Unknown whether it was applied; it affects only Phase 4. Claude Code asks the owner to check before Phase 4 (§22); it does not block Phases 2–3. |
 
 ---
@@ -62,7 +77,7 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 - Every action recorded per item (answer, hint, skip, wager, time, retry), idempotent and resumable.
 - Mastery that moves for good reasons, can reach **100%** under a clear rule, can **go down**, and
   goes **stale** with time (§8).
-- Identical UI to the simulation (§10).
+- A UI drawn with the house design system, inside the app shell (§10).
 
 **Non-goals (v2)**
 
@@ -75,7 +90,7 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 
 ## 2. Glossary
 
-- **Session** — one quiz run (`quiz_sessions` row). Has a plan, items, a stopwatch, a retry round.
+- **Session** — one quiz run (`quiz_sessions` row). Has a plan, items, a retry round.
 - **Item** — one question instance in a session (`quiz_items`). Holds the encrypted payload and key.
 - **Response** — one answer submission to an item (`quiz_item_responses`); attempt 1, attempt 2
   ("try again" after a wrong answer), and retry-round attempts are separate rows.
@@ -108,10 +123,9 @@ Free text (prompts, options, answers, feedback, transcripts) is **encrypted** wi
 | length | text | `quick` (5) \| `standard` (12) \| `deep` (20) |
 | preset | text | `ai_next_exam` \| `exam_style` \| `learn` \| `concept` \| `calc` \| `recall` \| `custom` |
 | types | text[] | the enabled type keys (§4) |
-| stopwatch_on | bool | |
-| elapsed_ms | int | stopwatch total, client-reported, server-clamped (§9.5) |
+| stopwatch_on | bool | not written since the stopwatch was removed (§9.5) |
+| elapsed_ms | int | not written since the stopwatch was removed (§9.5) |
 | budget_ms | int | Σ recommended time of the served items (§4 table) |
-| xp_delta | int | final, written at completion |
 | generation_json | jsonb | step statuses, counts, model ids, `request_id` (plaintext, no student text) |
 | created_at / started_at / completed_at / abandoned_at | timestamptz | |
 
@@ -125,7 +139,7 @@ Index `(user_id, status, created_at desc)` for resume and history.
 | session_id | text fk | on delete cascade |
 | position | int | 0-based order in the main round |
 | type | text | one of the 26 keys |
-| variant | text null | e.g. `mc.single` \| `mc.multi` \| `mc.tf_calc`, `sequence.time` \| `sequence.rank` |
+| variant | text null | the form the item came out as, read off the stored payload (`catalog.variant_of`): `mc.single` \| `mc.multi` \| `mc.tf_calc`, `tf.calc`, `sequence.time` \| `sequence.rank`, `fill.single` \| `fill.multi`; null for a type with no variants (§4) |
 | concept_node_id | text fk graph_nodes | the primary concept (mastery target) |
 | secondary_concept_ids | text[] | evidence also flows here at 0.3 weight (§8.2) |
 | difficulty | text | `easy` \| `medium` \| `hard` |
@@ -159,15 +173,13 @@ Index `(user_id, status, created_at desc)` for resume and history.
 | grader | text | `deterministic` \| `ai` \| `self` |
 | grader_confidence | real null | AI grader only |
 | feedback_json | jsonb 🔒 | verdict text, per-part marks, misconception tag, rubric marks |
-| xp_delta | int | |
 | answered_at | timestamptz | |
 
 `UNIQUE (item_id, round, attempt)` = idempotency (a retried POST returns the stored row).
 
 ### 3.4 `quiz_item_events` (plaintext, analytics only)
 
-One row per action: `hint`, `skip`, `unskip`, `stopwatch_pause`, `stopwatch_resume`, `stopwatch_hide`,
-`how_open`, `guide_open`, `report`, `dialogue_turn`, `dictation_start/stop`. Columns: `id, item_id,
+One row per action. Four are written today: `hint`, `skip`, `report`, `dialogue_turn`. Columns: `id, item_id,
 session_id, type, at, meta jsonb` (counts and enums only). Feeds `events_service` mirrors.
 
 ### 3.5 `quiz_source_sets` and `quiz_blueprints` (Practice from your files)
@@ -190,29 +202,25 @@ review, strong-observation counts), the append-only journal `node_mastery_events
 `node_mastery_events` through a learning-loop amendment (§19.4): `surface_type` (the quiz type key) and
 `part_index`. Staleness, decay and "mastered" are read from the learner model (§8.4–8.5).
 
-### 3.6b `mastery_xp_events` (XP from mastery, §9.4)
-
-Append-only, one row per change of a student's mastery XP: `id, user_id, amount int (signed),
-total_after int, cause text CHECK in ('quiz_answer','sync','baseline'), source_id uuid null (the
-`quiz_item_responses.id` for `quiz_answer`), idempotency_key text, created_at`. UNIQUE
-`(user_id, idempotency_key)`. Plaintext, no student text. Plus a cache column `users.mastery_xp int
-not null default 0` (= latest `total_after`). Per-user table: added to wipe, bundle (recomputed on import
-like `total_xp`) and purge. RLS: students SELECT own rows; writes are service-only (like `xp_events`).
-
 ### 3.7 Migrations
 
 One file per concern, UTC-prefixed, append-only (`db/migrations/README.md`):
 `…_quiz_v2_sessions.sql`, `…_quiz_v2_items_responses.sql`, `…_quiz_v2_events.sql`,
-`…_quiz_v2_sources.sql`, `…_chunk_profiles.sql`, `…_mastery_events_quiz_surface.sql` (the two journal columns, §19.4),
-`…_mastery_xp.sql` (§3.6b table + `users.mastery_xp`), `…_quiz_v2_flag.sql` (registers `quiz_v2` and `mastery_xp`). Each with RLS + grants per
-`20261108094129_rls_policies.sql` conventions.
+`…_quiz_v2_sources.sql`, `…_chunk_profiles.sql`, and `…_quiz_v2_flag.sql`, which seeds a `quiz_v2`
+flag row that nothing reads since the flag was withdrawn. Each with RLS + grants per
+`20261108094129_rls_policies.sql` conventions. The journal columns of §19.4
+(`…_mastery_events_quiz_surface.sql`) are not in PR #985; they come with the learning-system
+connection (#1015). Later files on this branch add the event table's text id and, for §15.16 to
+§15.19, the "Skip anytime" setting, `is_spare`, the hub snapshot, and `version` with the draft.
 
 ---
 
 ## 4. Question types
 
-26 keys. "Recommended" is the stopwatch hint per item (sum = session budget; already in the
-simulation's `AIM`). "Grader": **D** deterministic server code, **AI** rubric grader agent (§5.3),
+26 keys. "Recommended" is the time a question of the type is expected to take (the simulation's
+`AIM`). With the stopwatch gone its one use on screen is the home's "about N min" estimate
+(`launcher/launcherModel.ts::minutesFor`); it is still stored per item (`recommended_ms`) and summed
+into the session's `budget_ms`. "Grader": **D** deterministic server code, **AI** rubric grader agent (§5.3),
 **D+AI** deterministic parts plus an AI-graded text part.
 
 | # | key | name in UI | group | recommended | grader | partial credit |
@@ -245,8 +253,18 @@ simulation's `AIM`). "Grader": **D** deterministic server code, **AI** rubric gr
 | 26 | `build` | Build | Calculate & apply | 60 s | D | no (exact sequence) |
 
 Variants (not separate types): `mc.single`, `mc.multi` ("Select all that apply"), MC/TF worded as a
-calculation when the Calculation preset is on; `sequence.time` and `sequence.rank` (rank = order by
-amount, e.g. "most variation first"); `fill` single or multi-blank.
+calculation when the Calculation preset is on (`mc.tf_calc`, `tf.calc`); `sequence.time` and
+`sequence.rank` (rank = order by amount, e.g. "most variation first"); `fill` single or multi-blank.
+
+Variants are planned on purpose; the type picker never offers them. The planner counts the slots of
+each type in plan order and asks for the alternate form on the second of every three
+(`catalog.planned_variant`, `VARIANT_EVERY = 3`): `mc.multi` for `mc`, `sequence.rank` for
+`sequence`. Under the `calc` preset the other `mc` slots are `mc.tf_calc` and every `tf` slot is
+`tf.calc`. `fill` is not planned: one gap or several is the sentence's own shape. The writer's brief
+names the variant and its rule (`agents/quiz_v2_writer.py::VARIANT_RULES`), the server sets the
+payload flag the variant stands for (`catalog.VARIANT_FLAGS`: `multi`, `rank`, `calculation`), and
+the form the item came out as is stored in `quiz_v2_items.variant` (`catalog.variant_of`, read off
+the stored payload, not the plan). A retry spare keeps its original's variant.
 
 ### 4.0 Shared scenarios across consecutive items (from PR #846)
 
@@ -345,30 +363,55 @@ AI grader over the whole transcript with the rubric "did the student correct the
 accurately, with a reason". Max 6 student turns; Finish enables after 1.
 
 ### 4.16 `label`
-payload `{diagram: {kind:'template', id} | {kind:'generated', spec}, slots:[{id,x,y}], chips: string[], drawn_by: 'library'|'ai'}` ·
+payload `{diagram: {kind:'generated', spec}, slots:[{id,x,y}], chips: string[], drawn_by: 'ai'}` ·
 key `{slots: {id: chipIndex}}` · answer `{slots}`.
 
-Where the diagram comes from, in order:
+(`{kind:'template', id}` with `drawn_by:'library'` is a retired shape: it still parses, so a stored
+row can be read and graded, and `validate_item` refuses it for anything new.)
 
-1. **Curated template** (`frontend/src/components/quizV2/diagrams/`, ~20 to start: animal cell, plant
+Every diagram is DRAWN. The handoff described a library of vetted SVG templates and never delivered
+one, so a served template was an empty box with numbered pins on it.
+
+1. **What a curated template knows** (`services/quiz_v2/diagram_templates.py`, 20: animal cell, plant
    cell, heart, neuron, mitochondrion, DNA, flower, eye, ear, kidney nephron, simple circuit, cell
    membrane, atom, water cycle, rock cycle, plate boundary, supply/demand axes, free-body block,
-   right triangle, Earth layers), keyed by concept tag. The writer only fills labels.
-2. **Generated on the fly** when no template fits and the concept has visual structure (§16.2). Agent
+   right triangle, Earth layers), matched on the concept's name: the PARTS such a diagram labels,
+   and nothing else. No artwork, no coordinates. A match makes the concept plannable with no course
+   material (`profiles.material_for_concept`, `has_diagram`); the parts go to the drawer as guidance
+   ("label these, unless the material shows the concept is about something else") and into the text
+   the labels are checked against in step 3, where they stand in for material a course has not
+   indexed.
+2. **Drawn** for every `label` slot, template or not. Agent
    `agents/quiz_v2_diagram.py`, slot `quiz_v2_diagram` (Haiku 5.5, existing Anthropic key), returns a
    **typed spec**, never SVG or HTML: `{viewbox:[w,h], shapes:[{id, kind:'rect'|'ellipse'|'polygon'|'path'|'line'|'arrow', geometry (numbers only), fill_token, stroke_token}], slots:[{id, x, y, anchor_shape_id, answer}]}`.
    `path` geometry is a restricted command list (`M L Q C Z`, numbers only); colours are design-token
    names, not CSS. The frontend `GeneratedDiagram` renderer draws it with React SVG elements (no
-   `dangerouslySetInnerHTML`), so nothing the model writes can execute.
+   `dangerouslySetInnerHTML`), so nothing the model writes can execute. The drawer's own ids are
+   replaced (`a1…` for shapes, `s1…` for slots) before the spec goes anywhere: it names a slot after
+   its answer, and that name would reach the blind solve and the student's page. The renderer lays a
+   fixed-size numbered pin over each slot and draws a line from it to its anchor shape, which is how
+   the student (and the solver, who is told the anchor) knows which part a pin names.
 3. **Verification before serving** (fail-closed, per the learning loop's W4 visual-pipeline spike):
-   schema valid; geometry sane (every slot inside the viewbox and on or next to its anchor shape, slots
-   ≥ 24 px apart, 3–8 slots, shapes non-degenerate); the labels are parts of the concept named in the
-   cited material or the concept card; and a **blind solve** on the independent `quiz_check` slot
-   (given only the shape list with geometry and the chips, it must place every chip correctly).
-   Any failure → regenerate once → still failing → the item is dropped and the type substituted with the
-   preview note (§16.4). Generated diagrams are labelled "AI-drawn diagram (simplified)". A generated
-   `label` item is evidence only when this verification and the §6.5 gates pass.
-4. Neither possible → the generator never emits `label`.
+   schema valid; geometry sane (viewbox between 1:1 and 2:1, every slot inside it and anchored to a
+   shape, slots at least 12% of the width apart so two pins never overlap on a phone, 3–8 slots,
+   every shape visible and non-degenerate: `types/label.py::undrawable`, twin of the renderer's
+   `drawable`); no label on two slots; the labels are parts named in the cited material, the concept
+   name or the template's part list; and a **blind solve** on the independent `quiz_check` slot
+   (given only the shapes with geometry and colours, each slot with the shape it points at, and the
+   chips, it must place every chip correctly).
+   A fault a redraw can fix (geometry, a repeated label, a failed blind solve) → regenerate once,
+   told what was wrong → still failing → the slot is written as another type the student chose, with
+   the preview note (§16.4), or dropped when there is none. Generated diagrams are labelled
+   "AI-drawn diagram (simplified)". A generated `label` item is evidence only when this verification
+   and the §6.5 gates pass.
+4. **One diagram per concept per session.** Two drawings of one structure name the same parts, which
+   is one question asked twice (and the repeat guard drops the second). The first `label` slot on a
+   concept is drawn; its others take another chosen type. A session of only `label` on one concept
+   therefore has one question, which is below the floor (§11): the student is told to add a type or
+   a concept.
+5. No visual structure and no template → the planner never emits `label`.
+6. **Never a blank.** If a stored payload has nothing the renderer can draw, the question shows its
+   slots with "This diagram could not be drawn" instead of an empty frame.
 
 ### 4.17 `sequence`
 payload `{items: string[]}` (shuffled) · key `{order: int[]}` · answer `{order}`.
@@ -425,7 +468,7 @@ answered the returning copy.
 Attempt 2: after a wrong or partly right main-round answer the student may **Try again** once
 (design handoff §6.2; §15.16).
 Attempt-2 credit drives the score; for mastery it is the learning system's same-session recheck
-(§8.2), with no extra multiplier, and XP follows mastery (§9.4).
+(§8.2), with no extra multiplier.
 
 ### 5.2 Deterministic parsers
 
@@ -468,7 +511,7 @@ confidence, empty/garbage input the parser rejects (e.g. non-number in `calc` �
 ungraded, with feedback "That isn't a number").
 Behaviour: outcome `ungraded`, show the model answer and "We couldn't check this one. Compare with the
 model answer:" + **I got it** / **I missed it** buttons. Self-assessment stored with `grader='self'`
-for the score and calibration only. It is never evidence (§8.2), so it moves neither mastery nor XP. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
+for the score and calibration only. It is never evidence (§8.2), so it moves no mastery. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
 verdict updates the response and, if the session is still open, the summary.
 
 ### 5.5 Misconceptions (through the learning system)
@@ -539,14 +582,17 @@ For each planned concept (+ focus section):
 
 ### 6.3 Planning (deterministic, no LLM)
 
-Input: selected concepts + mastery, focus sections, length, preset/types, prereq warm-up, recent
-items (repetition guard: `services/quiz/repetition.py`), upcoming exam (Study hub data).
+Input: selected concepts + mastery, focus sections, length, preset/types, prereq warm-up, upcoming
+exam (Study hub data). What the student was asked before is not a planner input: it goes to the
+writer and the check (§6.4, §6.5 step 4).
+
+- **Variants:** which slots are a type's alternate form is decided here, by count (§4).
 
 - **Concept split:** proportional to need: `need = (1 − mastery) + 0.3·stale + 0.4·misconception`,
   at least 1 item per selected concept, prereq warm-ups first (max 2) when the switch is on and a
   prerequisite is below Learning.
 - **Type assignment:** cycle through the enabled types, weighted by preset, filtered by fit:
-  - `label` only when a diagram template matches the concept tag; `sketch` only for quantities over a
+  - `label` only when the concept has visual structure or a diagram template names it (§4.16); `sketch` only for quantities over a
     process; `calc`/`steps` only when the material/concept is quantitative (detected from chunks or the
     course subject); `passage` needs ≥ 150 words of relevant prose material **or** a humanities/social
     course (general passages allowed there); `dialogue` max 1 per session; long types (`passage`, `case`,
@@ -567,7 +613,10 @@ items of compatible types**, run concurrently (bounded `asyncio.Semaphore(4)`), 
 - the per-item spec (type, variant, concept, section, difficulty, source mode, the chunk texts with ids),
 - the type's JSON schema (flat: one `items` list of a discriminated union by `type`; per-type schemas
   live in `services/quiz_v2/types/*.py` and generate the Pydantic models and the TS types),
-- quality rules (below), `INJECTION_GUARD_PROMPT`, the do-not-repeat block.
+- quality rules (below), `INJECTION_GUARD_PROMPT`, the do-not-repeat block: the prompts this student
+  was already asked on the slot's concept, up to 15, newest first (`wire._recently_asked`, the same
+  list §6.5 step 4 refuses from). A writer that is shown a question writes another; one that is not
+  told has its repeat dropped by the check and the slot costs a rewrite.
 
 Quality rules (in the system prompt, and checked in §6.5):
 
@@ -585,20 +634,55 @@ Quality rules (in the system prompt, and checked in §6.5):
 Per item, in order (drop or repair, never serve broken):
 
 1. **Schema/shape validation** (per-type validators: option counts, key indices in range, unique
-   options, sentence indices valid, steps ≥ 2, buckets ≥ 2, etc.).
+   options, sentence indices valid, steps ≥ 2, buckets ≥ 2, etc.). Two things happen first, so that
+   a sound item is not lost to its form:
+   - **A bound is clipped, never the reason an item is dropped** (`types/base.py`). The writer's
+     model cannot enforce a length, a count or a range while it writes, so over-long prose is cut at
+     a word boundary (`clip_prose`), a list that is too long keeps its first N entries (`clip_list`)
+     and a number out of range moves to the nearest end (`clamp`). A prompt over 400 characters
+     keeps its last sentence, the question, and gives what came before it to the stem. Each of
+     these is logged. Structure is
+     never repaired: an unknown field, a wrong type, a missing field, too FEW entries or a key that
+     points outside its list still drops the item, and a cut list is still checked against its key.
+   - **A slip with one reading is repaired** (`types.repair`, a per-type hook run before
+     validation). It changes only the form of something whose meaning is fixed and returns its input
+     when unsure. Two types have one today: `compare` turns a key cell written as an option's text
+     into that option's index, and `connect` removes spare right-hand entries no pair uses.
 2. **Deterministic recompute** for `calc`/`steps`/`tf.calc` (evaluate the worked solution's arithmetic
    with the safe parser from `services/quiz/algebra.py`; mismatch → drop).
 3. **Learning-system gates** (`learning/quiz_gates.py`, slot `quiz_check`, independent of the writer):
    concept check + blind key solve on **every** item; `dropped` never served, `verified` is evidence,
    `practice` is served but never evidence (A145). Plus `item_lint` on choice-based items (A132).
-4. **Repetition guard** (`question_hash` vs the last 30 days).
+   One rule is the quiz's own (`gating.METHOD_TYPES`, today `design`): a question about a method
+   tests the method on a concept it uses as its setting, so the concept check answers "none of
+   these" for a sound item. For those types "none" is read as unverified, which makes the item
+   `practice` and not `dropped`. Naming a DIFFERENT listed concept still drops it, as for any type.
+4. **Repetition guard.** An item whose `question_hash` is among the student's recent questions is
+   dropped (`recently_asked`). The list is by concept, up to 15 each, newest first
+   (`wire._recently_asked`): quiz v2's own items first (`store.recent_questions`: the student's own
+   sessions, spares and `label` items left out, since a diagram of a concept is the same diagram
+   every time), then the old quiz's attempts (`shared/repetition.py`). Items already accepted in
+   the same session count too. A failed read plans a quiz with no repeat protection, never an error.
 5. **Top-up:** dropped slots are regenerated once (one extra batch); still short → serve fewer items and
    say so in the preview ("11 questions"), never fail the whole session for a few drops.
 
 ### 6.6 Function mode / E2E
 
-Each agent gets a deterministic handler in `agents/function_handlers_e2e.py` that returns one canned
-item per type (the 28 simulation questions are the fixtures), so Playwright journeys run with no LLM.
+Each agent gets a deterministic handler in `agents/function_handlers_e2e.py`, so Playwright journeys
+run with no LLM. The writer's handler reads the slots back and returns one item per slot, of the
+type and variant the slot asked for, from the fixtures the unit suite grades against
+(`tests/quiz_v2_fixtures.py`: `ITEMS`, one per type for all 26, and `VARIANT_ITEMS` for `mc.multi`,
+`sequence.rank`, `mc.tf_calc` and `tf.calc`). Each prompt is numbered for its slot ("(question 3)"),
+and takes the next unused number when the slot's do-not-repeat block already holds it: the same
+fixture in two slots was one `question_hash`, so a session of one type served one question.
+
+Function mode has no retrieval (embeddings are off), so the planner is told nothing about a
+concept's material. `calc`, `steps`, `passage` and `highlight` therefore cannot be planned there
+(`fit.py::_never`), and `label` can only on a concept whose name matches a curated diagram template
+(`diagram_templates.match`). There the scripted drawer is handed the template's parts and draws them
+(a real figure for the rich seed's "Cell Membrane", a box per part for any other list), so the lane
+walks the drawing stage real mode does; one diagram per concept, so a scripted `label` question is
+reached beside a second type. Those types are covered by the unit suite and by the harness in §12.
 
 ### 6.7 Cost and limits
 
@@ -617,35 +701,39 @@ citing the original ("Twin of Midterm 1, Q4"). Twins are `source.kind = 'materia
 
 ## 7. Endpoints
 
-All under `/api/quiz/v2`, `require_self`, behind `quiz_v2` (404 when off, via `nav_feature_gate`
-exemptions like the other flagged routers). Errors use the #540 envelope
+All under `/api/quiz/v2`, `require_self`. There is no flag; the router is mounted under the
+`hide_quiz` nav gate, with `GET /resume` exempt because the Study hub's resume card calls it. Thirty
+handlers (`backend/routes/quiz_v2.py`). Errors use the #540 envelope
 `{error: {code, message, retryable}}`.
 
 | method | path | purpose |
 |---|---|---|
 | GET | `/config` | types (keys, names, groups, recommended ms, icons), presets, lengths |
-| GET | `/setup?course_id&concepts[]&from` | Setup screen data: concept tiles (tier, flags, %, sections), related suggestions, AI preset reasons |
+| GET | `/setup?course_id&concepts[]&from` | the quiz home's data: concept tiles (tier, flags, %, sections), related suggestions, AI preset reasons |
+| GET | `/reviews?course_id` | what is due to be tested again, for the home's "Due for review" card |
 | POST | `/sessions` | plan + create; answers `{session_id, wanted}` and starts the generation (§6.1) |
 | GET | `/sessions/{id}/events` | the generation, replayed and followed (SSE: `status`, `tip`, `question_ready`, then `ready` or `error`) |
 | GET | `/sessions/{id}/items` | the questions written so far (payloads, no keys) |
 | GET | `/sessions/{id}` | full session for render/resume (payloads, no keys for unanswered items) |
-| POST | `/sessions/{id}/start` | marks `in_progress`, sets `started_at`, stopwatch on/off |
-| POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change and XP delta |
+| POST | `/sessions/{id}/start` | marks `in_progress`, sets `started_at` |
+| POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change |
 | POST | `/items/{id}/hint` | returns hint n (1..3); records event; idempotent per n |
 | POST | `/items/{id}/skip` | allowed after 3 hints (simulation rule); moves item to the end as `returning` |
 | POST | `/items/{id}/self-assess` | for `ungraded`: `{got_it: bool}` |
 | POST | `/items/{id}/dialogue` | one turn: `{text, transcript?}` → `{reply, turn, remaining, can_continue}`; ≤ 6 turns, counted by the server (§15.21) |
 | POST | `/items/{id}/report` | "Report a problem": `{reason: wrong_key|unclear|off_topic|other, note?}`; item excluded from mastery |
-| POST | `/sessions/{id}/stopwatch` | `{elapsed_ms, per_item: {id: ms}, paused}` heartbeat every 15 s and on blur |
+| GET | `/items/{id}/source` | the material the question was written from, for the study-guide drawer |
+| GET / PATCH | `/prefs` | the student's own quiz settings: "Skip anytime" (§15.16) |
 | POST | `/sessions/{id}/retry` | computes the retry set (§9.3) → `{items, missed, more_saved, saved_to_quick_review}` |
 | PATCH | `/sessions/{id}/progress` | keeps the answer being written: `{item_id, draft, wager?, version?}`; read back as `session.draft` (§15.19) |
 | GET | `/sessions/{id}/hub-delta?tz_offset_min` | what a finished quiz changed on the Study hub (§15.18) |
 | POST | `/sessions/{id}/hub-delta/seen` | the hub has played that update |
-| POST | `/sessions/{id}/complete` | finalises: streak, completion achievements, summary payload (evidence and XP were already written per answer; claim-once) |
+| POST | `/sessions/{id}/complete` | finalises: stamps the session and returns the summary payload (evidence was already written per answer; claim-once) |
 | POST | `/sessions/{id}/abandon` | leave dialog "Leave" (progress kept, resumable 7 days) |
 | GET | `/resume?course_id` | the newest resumable session (Study hub "Resume quiz" card) |
 | GET | `/history` / `/history/{id}` | past sessions + per-item review |
-| POST | `/source-sets` / GET `/source-sets/{id}` | Practice from your files (§6.8) |
+| POST / GET | `/source-sets` | Practice from your files (§6.8): make a set from library documents; list the student's sets |
+| GET / PATCH | `/source-sets/{id}` | one set's blueprint rows; which of them to practise |
 
 Answer request (shared envelope):
 
@@ -659,13 +747,14 @@ POST /items/{id}/answer
         "key": { /* revealed */ },
         "mastery": {"moved": true, "unmoved_reason": null,
                     "concepts": [{"concept_id": "…", "name": "Photosynthesis", "before": 0.52, "after": 0.638}]},
-        "xp": {"delta": 118, "total": 23410, "enabled": true},
         "can_try_again": true }
 ```
 
 Status codes: 400 malformed answer for the type (client bug, not a wrong answer); 404 not your item;
 409 already answered this `(round, attempt)` → returns the stored result with 200 instead when the
-`client_request_id` matches; 410 session abandoned/expired; 422 wager missing in the main round
+`client_request_id` matches (the same shape as a first answer; its `mastery` is
+`{"moved": false, "unmoved_reason": "replayed", "concepts": []}`, because the first request wrote the
+evidence and this one wrote none); 410 session abandoned/expired; 422 wager missing in the main round
 (simulation requires a wager before Check); 429 grader rate limit → `ungraded`; 503 never for grading
 (degrades to `ungraded`).
 
@@ -681,7 +770,7 @@ Status codes: 400 malformed answer for the type (client bug, not a wrong answer)
   `Evidence` (`backend/learning/evidence.py`), in one evidence transaction **per graded answer**
   (`learning/evidence_transaction.py`, operation receipt keyed by the `quiz_item_responses.id`, so a
   retried answer POST never double-counts). Committing per answer is what lets the quiz show the
-  mastery change and XP live.
+  mastery change live.
 - **Belief changes only by the model's arithmetic** (invariant 3): BKT with the observation's channel
   guess/slip, weights derived in code from flags (assisted, recheck, low grader confidence,
   multi-part), one-hop asymmetric propagation along prerequisite edges, FSRS rating per observation.
@@ -713,7 +802,7 @@ Correctness and weight:
   observations: `mc` correct + `mc_reasoned` wrong.
 - **Near-correct structured answers** (`sequence`/`sort`/`connect`/`label`/`highlight`/`position`/`sketch`
   with credit ≥ 0.8 but < 1): `correct = true` with the `near` flag → half weight; below 0.8 →
-  `correct = false`. Partial credit still drives score, XP and feedback as in §5.
+  `correct = false`. Partial credit still drives score and feedback as in §5.
 - **Help:** quiz hints are ladder rungs (§19.3): hint 1 = H1, hint 2 = H2 (cited passage), hint 3 = H3.
   The grade carries the **help floor** (`learning/help_ledger.py::max_help`): correct after H1–H3 →
   assisted, half weight, FSRS Hard; a Study-guide open on the concept during the item counts as H2.
@@ -722,8 +811,7 @@ Correctness and weight:
 - **AI-graded items:** the grader's `confidence < GRADER_LOW_CONFIDENCE` halves the weight (existing
   rule); "couldn't check" + self-assessment is **never evidence** (only a graded answer is).
 - **Stated confidence** ("How sure?": Guessing / Fairly sure / Sure) is stored as
-  `student_confidence` for calibration (A127) and misconceptions (A146) — **never a weight**. It has
-  no XP effect either (§9.4).
+  `student_confidence` for calibration (A127) and misconceptions (A146) — **never a weight**.
 - **Exclusions:** an item the gates did not verify (A145), one carrying an evidence-excluding lint flag
   (A132), a reported item, or a farm-guard-blocked concept (A100, rolling 24 h) is scored and shown
   but not evidence; the summary states why (`mastery_unmoved` reasons, `services/quiz/unmoved.py`).
@@ -764,10 +852,12 @@ weighted by exam coverage where the Study hub has it. "Course fully mastered" = 
 
 ### 9.1 Flow
 
-Study hub → (Quiz Builder → **Set up quiz**) → Quiz Setup → **Start Quiz** → session preview → (loading)
-→ questions → retry intro (if any) → retry round → summary. Up next "Start quiz" goes to the preview
-with defaults (single concept, Standard, Best for next exam, stopwatch switch shown on the preview).
-Back/× everywhere returns to where the student came from (`?from=hub|guide|tree|reviews|builder`).
+Quiz home (`/quiz`) → **Start** → `/quiz/session/{id}`: building → questions → retry round (if
+anything was missed) → summary. Every start is one `POST /sessions`; there is no preview to confirm
+on and no screen between the main round and the retry round (owner decision, 2026-12-08). A link
+from elsewhere in the app with `?start=1` (the Study hub's Up next, a study guide, a concept)
+opens the quiz without stopping at the home, with defaults. The one exit in the top bar returns to
+where the student came from (`?from=`, read in `lib/quizV2/entry.ts`).
 
 ### 9.2 Per item
 
@@ -775,15 +865,15 @@ Back/× everywhere returns to where the student came from (`?from=hub|guide|tree
 |---|---|
 | Wager | required before Check in the main round (`unsure`/`fairly`/`certain`, keys 1–3). Not in retry. |
 | Check | enabled when the type's "answered" rule holds (§4). Enter = Check. |
-| Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery and therefore less XP. |
+| Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery. |
 | Skip | unlocked after 3 hints, or always with the student's "Skip anytime" setting (§15.16); item returns at the end once (`returning`). Not offered in the retry round or on the last question. |
 | Try again | once, after a wrong or partly right main-round answer (attempt 2, a same-session recheck). The first attempt's response carries the verdict only: the key, the explanation and the per-part marks come with the final attempt (§15.16). A quick review's questions get one attempt (design handoff §6.2). |
-| How to answer (?) | animated preview from `qtype-previews.js`. |
-| Study guide | opens the guide section for the concept in a side sheet (does not pause the stopwatch). |
-| Report a problem | from the feedback card; the item is excluded from mastery and XP. |
+| How to answer (?) | a popover beside the prompt with the type's preview (`previews/`). |
+| Study guide | opens the material the question was written from in a drawer (`GET /items/{id}/source`). |
+| Report a problem | from the feedback card; the item is excluded from mastery. |
 | Leave (×) | dialog: Leave (session `abandoned`, resumable) / Keep going. |
-| Dictation | `explain`, `scenario`, `short`: Web Speech API in the browser only; unavailable → mic hidden. |
-| XP | top bar shows the student's XP total; after each Check the feedback card shows the change ("+118 XP · Photosynthesis 52% → 64%", or "−40 XP" in neutral grey, never red alarm styling). Hidden when the `mastery_xp` flag is off. |
+| Dictation | not built. |
+| Mastery | after each Check the feedback card shows the concept's change ("Photosynthesis 52% → 64%"). No XP is shown anywhere in the quiz. |
 
 ### 9.3 Retry round
 
@@ -793,69 +883,42 @@ Picks up to **5** of the main-round **wrong** items:
    types (`passage`, `case`, `scenario`, `design`, `steps`, `explain`, `dialogue`);
 2. greedy: ≤ 2 per concept and distinct types first, then ≤ 2 per concept, then anything;
 3. the rest are left to the review queue: their concepts already carry the wrong observation, so FSRS
-   makes them due; the intro says "N more are in your review queue" and links Due on Study.
+   makes them due. Nothing on screen says so: the retry questions follow the main round directly,
+   under a "Retry N of M" progress line, with "Skip to results" always offered.
 
 Retry items are **isomorphs** of the missed items (same concept, type, difficulty; a surface the student has not met), so they are real evidence (§8.2). They are written one per miss, when the miss happens, and not with the main batch (§15.17). The rest are handed to the learning system's review queue, not a separate list (§19.2).
 
-### 9.4 XP = mastery (owner decision, replaces activity XP)
+### 9.4 The mastery a student sees (and no XP)
 
-**Definition.** `mastery_xp(user) = round(1000 × Σ shown_mastery(node))` over every concept node on
-the student's knowledge graph (subject roots excluded). `shown_mastery` is **the exact number the
-graph shows** for that node: 1.0 when `bkt.is_mastered` holds, otherwise the decayed belief the graph
-displays. It lives in one pure function, `learning/shown_mastery.py::shown_mastery`, which the graph
-read, the quiz summary meters and XP all call, so they cannot disagree (if the graph currently computes
-its number inline, switch it to this function in the same commit and keep its tests green). Pure
-function `learning/mastery_xp.py::mastery_xp(nodes, states, now)`; it reads learner state and never
-writes it (not a second writer).
+**Shown mastery.** `shown_mastery(node)` is the 0..1 number the quiz shows for a concept: 1.0 when
+`bkt.is_mastered` holds, otherwise the decayed belief, and 0 for a concept with no graded answer of
+its own ("Not started", never the BKT prior). It lives in one pure function,
+`learning/shown_mastery.py::shown_mastery`, which the launcher's concept tiles, the session view and
+the readiness rollups all call, so they cannot disagree. It reads learner state and never writes it
+(not a second writer).
 
-**Consequences.** A mastered concept is worth 1,000 XP. A correct strong answer that moves a concept
-from 52% to 64% earns +118 XP (one question earns a meaningful amount without a 5% mastery jump); a
-wrong answer that lowers mastery loses XP; decay between sessions lowers XP. XP can drop; it never goes
-below 0 (it is a sum of non-negative numbers).
+**No XP.** Quiz v2 has no XP of its own. There is no XP ledger, no XP column on a session or a
+response, no XP flag, and nothing in the quiz shows an XP number. Completing a quiz v2 session awards
+no activity XP, streak or achievement either: `POST /sessions/{id}/complete` stamps the session and
+returns the summary. The app's activity XP (`xp_events`, `award_xp`, levels, the leaderboard, the daily
+goal) is unchanged and is not part of this design.
 
-**Recording** (`services/mastery_xp_service.py`, the only writer of §3.6b):
-`sync(user_id, cause, source_id=None) -> (delta, total)` computes `mastery_xp` now, compares it with the
-latest `total_after`, and appends one row with the difference (none if 0). Called:
-- after each answer's evidence transaction commits, `cause='quiz_answer'`, `source_id` = response id,
-  idempotency key `quiz_answer:<response id>` (a retried POST writes nothing new);
-- at quiz session start, `cause='sync'`, so decay and other surfaces' changes since the last sync are not
-  credited to the first answer;
-- on `GET /api/gamification/me`, `cause='sync'`, at most once per hour per user (key
-  `sync:<user>:<UTC hour>`), so decay and tutor/loop changes show up;
-- once per user by `scripts/backfill_mastery_xp.py` (`cause='baseline'`) when the flag is turned on.
+**Not a weight.** Stated confidence (wager), hints, attempt number, retry round, self-assessment and
+reports matter only through the evidence they produce. An excluded item (§8.2) moves no mastery and the
+feedback says why.
 
-**Where it is shown.** Behind a global flag `mastery_xp` (server + client visible, default off; turned on
-for all users at once, never by percentage, so the leaderboard stays on one scale). A seam
-`services/xp_source.py` answers "total XP, level, XP since T, best day" from `mastery_xp_events` when the
-flag is on and from the existing `xp_events` ledger when it is off. `gamification_service.read_me_inputs`,
-`me_payload`, the leaderboard, `/activity` and the achievement readers `level` and `xp_in_day` read only
-through the seam. Flag off → today's behaviour exactly; flag back off → old numbers return (nothing is
-rewritten).
+### 9.5 Time
 
-**Activity XP.** `award_xp` is unchanged and keeps writing `xp_events` (quiz completion, uploads, notes,
-achievement payouts), so turning the flag off is lossless, but while the flag is on those rows are not
-counted: XP is mastery only. Badges still unlock as before.
-
-**Scale.** With the flag on, levels use the existing `growth_stages` curve on `mastery_xp / 10`
-(constant `MASTERY_XP_LEVEL_DIVISOR = 10` in `services/xp_source.py`), and the daily goal shown is
-`users.daily_goal_xp × 10` (default 500 XP/day). "Today's XP" is the net sum of today's rows (can be
-negative; the goal ring shows 0 when negative). The level shown can drop; only a rise triggers the
-level-up toast.
-
-**Not XP.** Stated confidence (wager), hints, attempt number, retry round, self-assessment and reports
-have no XP rule of their own; they matter only through the evidence they produce. An excluded item
-(§8.2) moves neither mastery nor XP and the feedback says why.
-
-### 9.5 Stopwatch and time
-
-Client counts; server stores. Paused when the tab is hidden, the stopwatch is paused, or the leave
-dialog is open. Server clamps `time_ms` per item to `[0, 30 min]` and session elapsed to the sum.
-Time does **not** affect mastery directly. It feeds the loop's genuine-attempt timing only as a signal for help-abuse reporting (A133), never as a weight.
+There is no stopwatch (owner decision, 2026-12-07): no clock on a question, no time on the summary
+and no `/stopwatch` endpoint. The client still sends `time_ms` with each answer, and the columns of
+§3.1 remain. Time does **not** affect mastery directly. It feeds the loop's genuine-attempt timing
+only as a signal for help-abuse reporting (A133), never as a weight.
 
 ### 9.6 Resume
 
 `GET /resume` returns sessions `in_progress`/`retry`/`abandoned` < 7 days old. Answered items keep their
-responses; the student lands on the first unanswered item with the stopwatch restored.
+responses; the student lands on the first unanswered item, with the answer they were writing
+restored (§15.19).
 
 ---
 
@@ -863,43 +926,80 @@ responses; the student lands on the first unanswered item with the stopwatch res
 
 ### 10.1 Structure
 
-`frontend/src/components/quizV2/` with `QuizV2Root` (route `/quiz` when the flag is on), screens
-`Setup/`, `Preview/`, `Loading/`, `Question/`, `Retry/`, `Summary/`, and `types/` — one component per
-question type with a shared contract:
+`frontend/src/components/quizV2/`. Two pages, both inside the app shell (`app/(shell)/quiz/`):
+
+- `/quiz`, the quiz home: `QuizRoute` → `launcher/QuizLauncher`. Start a quiz (subject, style,
+  length), "Due for review", mastery, the concept map, past quizzes, and one Advanced panel (pick
+  concepts and files, or copy an exam's format). "Question mix" is labelled "Style" on the page.
+- `/quiz/session/{id}`, one session: `QuizSessionRoute` → `QuizV2Root` → `QuizV2Screen`, whose
+  states are `opening | loading | session | summary | error` (`data-screen`).
+
+`types/` holds the renderers for the 26 types under one contract (`types/contract.ts`):
 
 ```ts
-type TypeProps<P, A> = { payload: P; answer: A | null; onChange(a: A): void;
-  feedback: Feedback | null; disabled: boolean };
-// plus answered(a): boolean — drives the Check button
+interface TypeProps { payload; draft: Draft; onDraft(value): void;
+  locked?: boolean; result?: { outcome; parts?; key? } | null; onAsk? };
+// plus a per-type "answered" predicate, which drives the Check button
 ```
 
-State machine in `lib/quizV2/machine.ts` (XState-style reducer like today's `lib/quiz/machine.ts`):
-`preview → generating → question(answering|checking|feedback) → retryIntro → retry → summary`, with
-`error` and `leaving` overlays.
+State machine in `lib/quizV2/machine.ts` (a reducer with selectors, no network and no timers).
+Phases: `loading → building → answering ⇄ feedback → retry-wait → summary`, and `error`. `building`
+and `retry-wait` end by themselves; neither is a screen the student confirms.
 
-### 10.2 Visual parity
+### 10.2 Look: the house design system
 
-Tokens from `globals.css` only (forest `#445D22`, accent `#597536`, panel `#fdfcf9`, border
-`rgba(42,39,31,.10)`, positive `#3a7d4e`, struggle `#b25855`, warn `#b4562c`, info `#3e6f8a`, gold
-`#c89b5e`). Every screen and state in the simulation becomes a Storybook-style fixture and a Playwright
-screenshot comparison (`frontend/e2e/quiz-v2-visual.spec.ts`) at 1440×900.
+The quiz is one part of Sapling, not its own web app (owner decision, 2026-12-09). Its screens are
+drawn with the app's components (`frontend/src/components/ui/`), at the app's sizes and tokens, in
+the app's shell. The design handoff's pixel sizes are not a requirement and nothing measures them.
+This reverses the earlier rule that the simulation wins on look, and the screenshot comparison
+against the prototype that went with it is deleted (§12).
 
-### 10.3 Screens to port 1:1
+Two unit tests hold the rule: `components/quizV2/designContract.test.tsx` (the screens use the
+shell and the house components, and the old full-viewport session markup is gone) and
+`types/houseContract.test.tsx` (the 26 renderers).
 
-Setup (concept tiles, presets incl. "Best for next exam", type picker with hover previews and
-"N out of 26 types chosen"), Builder tray "Set up quiz", Study hub resume card, session preview
-(stopwatch switch on the Up next path), loading (progress, steps, rotating tips), question chrome
-(progress, stopwatch with pause/hide, clock icon time, keyboard + "?" buttons, wager, hints, skip,
-notifications/toasts), all 26 type UIs, feedback states (correct/partial/wrong/ungraded), retry intro
-with reasons and the review-queue line, summary (answers grid wrapping, stats, mastery bars, time chart with
-thinned labels, What you learned), leave dialog.
+### 10.3 The session screen
 
-### 10.4 Layout rules learned in the simulation
+Every session state is drawn in one frame, `SessionLayout.tsx::QuizFrame`, inside the shell's
+`<main>` with the side nav where it always is:
 
-- Passage: two columns, each scrolls; the page does not.
-- Answers grid on the summary wraps at ~13 per row.
-- Time chart labels: Q1 and every 5th when more than 14 items.
-- Long questions scroll inside the question area; the action bar stays fixed.
+- **Top bar.** The house `TopBar`: "Quiz" over the quiz's title, then the keyboard-shortcuts
+  button, then the one way out. While a session is live the exit opens the Leave dialog; once it
+  is finished or failed it is a plain link back to where the student came from.
+- **Column.** One centred column, 800px at most, shared by all five states, so the title, the exit
+  and the column's edges do not move between them.
+- **Question.** A progress line ("Question N of M", or "Retry N of M", over a thin bar) and the
+  concept, then the question as one card: the prompt, the "How to answer" button and the type's
+  renderer. The progress line stays put between questions and only the card slides.
+- **Action bar.** Stuck to the bottom of the scrolling page, the same width as the column. The
+  verdict on a marked answer stands directly above the action row, inside the same bar, so it is
+  next to Continue however long the question is. The row reads left to right: "How sure?" (Unsure /
+  Fairly sure / Certain, keys 1 to 3), then Hint and Skip, and the primary button (Check, then
+  Continue) last.
+
+The 26 renderers share one layout (`types/shared.tsx`): one root column (`TypeRoot`), two inner
+containers (a quiet tint for material to read, an edged box for a region to act in), three kinds of
+text, the house answer row for every list of options (`ChoiceGroup`), and one way to show the right
+answer (`Reveal`). `types/tone.tsx` is the one verdict map: right, wrong and partly right are one
+house colour each wherever they land, never colour alone, and only ever chosen from a graded
+result. Dropdowns are the house `CustomSelect` (`compare` cells, the `calc` unit); there is no
+native `<select>`.
+
+**Summary.** A plain stack in the same column: the heading "Quiz complete"; one result line over
+the answer squares (for example "9 correct · 1 partly · 2 missed", main round only; the retry
+round's squares follow after a divider); two figures, hints used and questions skipped and returned
+to; the mastery rows, before and after, when there are any; the hand-offs the server chose ("What
+next");
+and one primary, "Run it again". There is no time, no time chart, no "What you learned" list, no
+percent score, no XP and no confetti.
+
+### 10.4 Layout rules
+
+- The page scrolls; nothing inside a question has its own scrollbar. The one exception is a long
+  explanation in the verdict slot, which scrolls within the action bar.
+- Passage: the source and its parts sit side by side where the card is wide enough and stack on a
+  phone.
+- The answer squares on the summary wrap.
 
 ---
 
@@ -908,15 +1008,14 @@ thinned labels, What you learned), leave dialog.
 | case | behaviour |
 |---|---|
 | generation fails entirely | SSE `error` (`generation_failed`, retryable) → loading screen shows "Couldn't build your quiz" + Try again / Back; rate limit refunded (`refund_rate_limit`) |
-| partial generation | serve what passed (≥ 3 items), preview shows the real count |
+| partial generation | serve what passed (≥ 3 items); the progress line shows the real count |
 | < 3 items after top-up | `error` `not_enough_items` with "Try a different mix" |
 | no material at all | allowed; every item labelled General practice |
 | concept deleted mid-session | items keep a frozen concept name; mastery write skipped for that node |
 | answer POST lost | client retries with the same `client_request_id`; server returns the stored result |
 | double tab | both read the same session; answers idempotent; complete is claim-once (like `submit_quiz`'s claim) |
 | grader slow | spinner on Check up to 8 s, then ungraded path |
-| offline | Check disabled with toast "You're offline"; stopwatch paused |
-| flag off mid-session | in-flight sessions finish; new ones use the old quiz |
+| a request fails on the network | said once, above Check; the answer stays on screen and Check can be pressed again |
 | account deletion | sessions/items/responses wiped and purged with the account |
 | prompt injection in library text | `INJECTION_GUARD_PROMPT`, chunks quoted as data, verifier blind-solves |
 | inappropriate generated content | `services/prompt_safety` checks + report button |
@@ -926,7 +1025,7 @@ thinned labels, What you learned), leave dialog.
 ## 12. Tests
 
 - **Unit:** each type's validator and grader (correct/partial/wrong/ungraded/garbage), number/unit
-  parser, Kendall credit, sketch key points, retry picker, XP, and the **response → Evidence mapping** for every type
+  parser, Kendall credit, sketch key points, retry picker, and the **response → Evidence mapping** for every type
   (channel, per-part `part_of`, `near`, help floor, recheck, exclusions, self-assessed = no evidence),
   asserted against `learning/bkt.py` outcomes (wrong lowers, strong-channel correct raises more, three
   strong unassisted observations reach mastered). The learning loop's own invariant suite
@@ -936,8 +1035,20 @@ thinned labels, What you learned), leave dialog.
   handlers for all 26 types.
 - **API:** every endpoint × success, 400, 404, 409 replay, 410, 422, 429.
 - **Data:** wipe/bundle/purge coverage tests updated; RLS tests.
-- **E2E (function mode):** full session through every type; retry round; resume after leave; ungraded
-  path; Practice from your files; flag off = old quiz.
+- **E2E (function mode):** full session through every type the planner can reach there (§6.6);
+  retry round; resume after leave; ungraded path. Specs: `frontend/e2e/quiz-v2-types`, `-learning`,
+  `-report`, `-a11y`, `-motion`, `-viewports`. There is no screenshot comparison against the
+  prototype: `quiz-v2-design.spec.ts`, `e2e/support/designDiff.ts` and `e2e/design/` were deleted
+  when the house design system became the authority for the look (§10.2).
+- **Real-model harness:** `backend/scripts/quiz_v2_generate_all_types.py`. From `backend/`, with
+  `ANTHROPIC_API_KEY` in `.env`: `venv/bin/python -m scripts.quiz_v2_generate_all_types`. It skips
+  the planner and asks the real writer for one slot of each of the 26 types plus `mc.multi` and
+  `sequence.rank` (and, as extras, the two calculation wordings, a second `data` slot and a
+  generated `label` diagram), then runs the server's own gates, checks, one top-up and the
+  deterministic graders on what came back. No database. `--types calc,steps,mc.multi` narrows it,
+  `--fixtures` runs the same path with no model. Exit 0 when every required row has an item that
+  passed checking and graded as expected, 1 when one does not, 2 when the run could not start.
+  Besides the unit suite, this is the only place the four types function mode cannot plan are run.
 - **Eval (live, manual gate):** 50 sessions across BIO/MATH/ENG/CS seed courses scored by a rubric
   (relevance to material, correctness, ambiguity, level) before rollout.
 
@@ -956,20 +1067,22 @@ wager), `.ungraded`, `.reported`, `.completed`, `.abandoned`; LLM usage via `rec
 The goal is a **complete replacement**: when Phase 4 merges, no code path, route, table writer or test
 of the old quiz remains, and every screen that used to open the old quiz opens the new one.
 
-1. Merge the Phases 2–3 PR (dark: `quiz_v2` and `mastery_xp` off). 2. Pass the §21.4 gate. 3. Run
-`scripts/backfill_mastery_xp.py`, then turn `mastery_xp` on for everyone. 4. `quiz_v2` on for staff →
-10% → 50% → 100%, each step gated by the live eval (§12) and the error dashboards (§13). 5. Phase 4 (a separate PR) performs the §18
-checklist, deletes the old code and the `quiz_v2` flag (the new quiz becomes unconditional), and archives
-the old tables. 6. A final migration drops the archived tables after 90 days.
+There is no flag and no staged rollout (owner decision, 2026-12-08, which withdrew the `quiz_v2`
+per-user flag): merging the Phases 2–3 PR makes quiz v2 the quiz at `/quiz` for everyone, so its
+lanes pass before that merge. The §21.4 gate belongs to the learning-system connection (#1015);
+PR #985 writes no evidence. Phase 4 (a separate PR) then performs the §18 checklist,
+deletes the old code and archives the old tables, and a final migration drops the archived tables
+after 90 days. `docs/design/quiz-v2-rollout.md` is the runbook.
 
 ## 15. Owner decisions (all resolved, 2026-12-03)
 
 1. **Channels:** existing channels only (`tf` → `mc`, structured types → `mc_reasoned`).
-2. **Label diagrams:** curated templates, then verified generated diagrams (§4.16).
+2. **Label diagrams:** always a verified generated diagram; a curated template supplies the parts (§4.16).
 3. **Dictation:** browser speech only.
 4. **Models:** Haiku 5.5 for all quiz_v2 slots, including "Best for next exam".
 5. **Amendments:** the owner approves them; each §19.4 row is an A-row "approved by owner".
-6. **XP:** 1,000 × Σ shown mastery; can drop; live per answer (§9.4).
+6. **XP:** none. The quiz shows the mastery change per answer and awards no XP (§9.4; the
+   2026-12-03 "XP = mastery" decision was withdrawn by the owner).
 7. **Phase 4:** separate PR after 100% rollout.
 8. **PR #846 migration:** check before Phase 4 (§22).
 
@@ -1003,6 +1116,9 @@ New questions found during implementation are added here as they are answered by
     key pasted into one of those pages is still caught. gitleaks scans full history, so an allowlist
     was the only fix available without rewriting history.
 14. **The static seed writes quiz v2 state only for an account with `quiz_v2` on** (2026-12-06).
+    *No longer true: the flag was withdrawn on 2026-12-08, and the seeder now writes quiz v2 rows
+    for any account whose pack course declares them (`account_seed/quiz_v2_rows.py`). The
+    `learner_state` caveat below still holds.*
     The brief asks for a seed pack for "test and review accounts only", and nothing enforced that:
     `POST /api/admin/accounts/{id}/seed` runs on every environment against any account.
     `seeder.seed_account` now reads the per-user flag; with it off the seed is exactly what it was.
@@ -1044,10 +1160,9 @@ New questions found during implementation are added here as they are answered by
       attempt as well, which contradicted invariant 6 for anyone who opened the network tab. The
       stored row keeps the whole feedback; the final attempt and the summary show it.
     - Evidence is unchanged: the first attempt is still evidence and the second is still a
-      same-session recheck (§8.2). What changed is the announcement. The first attempt's XP and
-      mastery movement are not shown; the final attempt shows one number for the whole question
-      and the concept's mastery from where it stood before the first attempt (handoff §6.1:
-      "attempt 1 wrong or partly right changes no XP").
+      same-session recheck (§8.2). What changed is the announcement. The first attempt's
+      mastery movement is not shown; the final attempt shows the concept's mastery from where
+      it stood before the first attempt (handoff §6.1).
     - "Skip anytime" is the student's own setting (`user_settings.quiz_skip_anytime`, default
       off; `GET`/`PATCH /api/quiz/v2/prefs`; Settings → Quiz → "Hints and skip"). A column on
       `user_settings` and not a flag, because it is a preference every student has, not a gate.
@@ -1077,8 +1192,6 @@ New questions found during implementation are added here as they are answered by
       prompt, type and why it was picked: `sure` for a Fairly sure or Certain wager, `weak` for a
       concept under 30% shown mastery) and `more_saved` (questions, where
       `saved_to_quick_review` counts concepts).
-    - A session's `xp_delta` is now the sum of its answers' changes over both rounds. It was
-      stamped 0 at completion.
 
 18. **The Study hub's progress update reads a snapshot** (2026-12-06; design handoff §8.6).
     Decided by Claude Code during the takeover, pending owner review.
@@ -1168,7 +1281,7 @@ New questions found during implementation are added here as they are answered by
       drops being a sort and a position question that had drifted off their concept.
     - **Open, for the owner:** an item is evidence only when the gates verify it (A145), and
       the blind solve can verify five types (six with `label`, which has its own solve).
-      Every other type is served as practice: answering it moves no mastery and earns no XP.
+      Every other type is served as practice: answering it moves no mastery.
       That is the rule as written in `gating.py` before this work ("anything else returns
       None rather than being guessed at"), but it had never run against a real checker, and
       it means a real session of mixed types moves mastery on a minority of its questions.
@@ -1310,7 +1423,7 @@ core / advanced). Profiles are refreshed when a document is re-indexed. Library-
 | compare | comparison (2 entities × ≥ 3 attributes) | yes | only one entity exists in the course |
 | flaw | process or quantity with ≥ 3 steps, or argument | yes | — |
 | dialogue | misconception (+ cause_effect to correct it) | yes | max 1 per session |
-| label | structure with nameable parts (anatomy, apparatus, circuit, map, cycle, axes) | yes: curated template, else a verified generated diagram (§4.16) | no visual structure (pure definitions, dates); verification fails twice |
+| label | structure with nameable parts (anatomy, apparatus, circuit, map, cycle, axes) | yes: a verified generated diagram, guided by a curated part list where one matches (§4.16) | no visual structure (pure definitions, dates); verification fails twice |
 | sequence | process (≥ 3 ordered stages) or an ordinal ranking (rank variant) | yes | order is arbitrary |
 | sketch | quantity that changes over a process/time | yes | no graphable variable |
 | sort | category (≥ 2 groups, ≥ 6 items) | yes | — |
@@ -1380,7 +1493,7 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 | Library has slides for some concepts only | Mixed sources per item, each labelled correctly. |
 | Only a syllabus uploaded | `catalog` items; objectives drive relevance. |
 | Student picks only Calculate in a history course | Calculate unavailable (non-quantitative) → substituted by the closest selected type; if none, preview explains and offers Setup. |
-| Student picks only Label with no diagram template | A verified generated diagram is used; if it can't be verified, the same substitution path. Never a broken or unverified diagram. |
+| Student picks only Label | Every diagram is generated and verified, one per concept; a slot that can't be drawn or verified takes the same substitution path, and with no other type chosen a single-concept quiz falls below the floor and says so. Never a broken, blank or unverified diagram. |
 | One concept from the Study page, Quick length | 5 items on that concept (+ ≤ 1 warm-up), default preset, preview first. |
 | Many concepts (10+) | Each gets ≥ 1 item up to the length; Deep recommended in Setup. |
 | Focus on one section | Items limited to that section's chunks; general items still stay in the section's scope. |
@@ -1390,7 +1503,7 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 | Student skips everything | Returning copies at the end; never answered = skipped; small negative evidence. |
 | Student leaves mid-quiz, comes back days later | Resume card; decay not applied mid-session. |
 | Student retakes the same concept right away | Repetition guard gives new items; mastery gain smaller (η on low N, same E). |
-| Wrong answer key reported | Item excluded from mastery/XP, counted for analytics, regenerated from then on. |
+| Wrong answer key reported | Item excluded from mastery, counted for analytics, regenerated from then on. |
 | AI grader down | "Couldn't check" path; self-assess; background regrade. |
 | Provider fully down at generation | Error screen with retry; nothing charged. |
 | Two devices at once | Idempotent answers; one completion. |
@@ -1531,7 +1644,7 @@ UI and one-format generation are replaced; the learning modules it calls are reu
 | Q6 | Format profile read by the learner brief and `practice_formats` | `learning/learner_brief.py`, new `learning/format_profile.py` (pure) | structured data only; never steers the grader (invariant 8) |
 | Q7 | Staff "propose as check-item seed" from quiz items | admin review queue | quiz still serves no check item |
 | Q8 | Remove `exam_twin` (v2 is practice-only) | `learning/quiz_session_mode.py`, route, UI | farm guard semantics unchanged for practice |
-| Q10 | XP shown during the quiz (top bar total + per-answer change), overriding W7.D1's "no XP in the session top bar" for the quiz surface only. XP is derived from learner state (§9.4), read-only | `docs/learning-loop/w7-*.md` decision note; `learning/shown_mastery.py`, `learning/mastery_xp.py` (pure) | no new writer to `learner_state`; XP never feeds belief |
+| Q10 | One function for the mastery number the quiz shows (§9.4): 1.0 when mastered, else the decayed belief, 0 with no graded answer of its own. Derived from learner state, read-only. No XP is shown in the quiz, so W7.D1's "no XP in the session top bar" holds here too | `learning/shown_mastery.py` (pure) | no new writer to `learner_state`; the shown number never feeds belief |
 | Q9 | A `copied` written answer (§5.2) counts as assisted: `Evidence.assisted` derived from the copy check, never from the caller | `learning/evidence.py` derivation + `services/quiz_v2/grading/copy_check.py` (pure, over `stem_match`/`leak` primitives) | weight derived in code; no new threshold (reuses `LEAK_PROVENANCE_MIN_TOKENS`) |
 
 No new channels are added (owner decision): every v2 observation uses an existing channel, so
@@ -1594,7 +1707,7 @@ the quiz adds the checks below.
 | Q8 remove Exam Twin | no `session_mode` path left; farm-guard tests for practice unchanged |
 | Q9 copy check | homoglyph / zero-width / re-punctuated pastes of the stem, passage and hint text are all caught; paraphrases and a shared opening phrase are not; copied correct → assisted weight; text never shown → never `copied` |
 | §4.0 shared scenarios | each member graded alone; a later member states earlier results; group gated as a whole; retry isomorph gets a new scenario |
-| §9.4 mastery XP | `mastery_xp` equals 1000 × Σ `shown_mastery` for fixture graphs (mastered node = 1000; decayed node uses decayed value); graph read and XP use the same function; per-answer delta equals the before/after difference; a retried answer POST writes no second row; decay sync lowers XP; flag off → seam returns ledger values unchanged; wipe/bundle/purge cover the table; `mastery_xp` modules in the invariant suite's PURE_MODULES / no-writer scans |
+| §9.4 shown mastery | a mastered node shows exactly 1.0; belief alone is never mastered; an unmastered node shows its decayed belief; a node with no graded answer of its own shows 0; a corrupt belief is clamped; `shown_mastery.py` in the invariant suite's PURE_MODULES / no-writer scans |
 | §4.16 generated diagrams | schema rejects raw SVG/HTML/CSS strings; geometry checks reject out-of-box and overlapping slots; blind-solve failure → dropped + substituted; renderer test: no `dangerouslySetInnerHTML`, only allow-listed elements; unverified diagram is never evidence |
 | §8.2 mapping | one test per type: response → exact list of `Evidence` (channel, correct, part_of, near, help, recheck); excluded cases produce none and the right `mastery_unmoved` reason |
 
@@ -1625,13 +1738,15 @@ Drive real `bkt.update` / `fsrs.next_state` through the mapping (no mocks of the
 - **E2E (function mode):** `make e2e` with new journeys `frontend/e2e/quiz-v2-learning.spec.ts`
   (all 26 types → evidence written; hint → assisted; retry isomorph → evidence; misconception recorded
   then resolved; summary skill meters match `learner_state`) alongside the loop's existing
-  `learn-loop.spec.ts` and `quiz-learning.spec.ts` journeys, which must stay green.
+  `learn-loop.spec.ts` journey, which must stay green.
+- **Real model:** `scripts/quiz_v2_generate_all_types.py` (§12), for a change to the writer, a type's
+  shape, the gates or the checks.
 - **Oracles:** `python -m e2e_oracles` plus a new `--check quiz_v2` judge: every graded v2 response has
   matching evidence or a recorded exclusion reason; no evidence from a `practice`/held/revealed item;
   `graph_nodes` mirror equals `learner_state`; no key in any served hint.
 - **Accessibility:** `npx playwright test e2e/a11y.spec.ts` extended to every v2 type.
 
-### 21.4 Gate before turning the flag on for students
+### 21.4 Gate before the learning-system connection reaches students
 
 1. All lanes above green on the quiz v2 PR (Phases 2–3).
 2. **Simulation report**: a script (`backend/scripts/quiz_v2_learning_sim.py`) runs 1,000 simulated

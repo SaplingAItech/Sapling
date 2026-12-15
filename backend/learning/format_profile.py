@@ -5,7 +5,7 @@ A student who recognises every definition and cannot apply one is a different
 student from the reverse, and before v2 the loop could not tell them apart —
 the old quiz wrote only `mc`, so every observation looked the same.
 
-This reads the mastery journal's ``surface_type`` (A158) and reports, per
+This reads the mastery journal's ``surface_type`` (A162) and reports, per
 format, the share of FIRST UNASSISTED attempts the student got right, and
 how well their stated confidence tracked it.
 
@@ -98,7 +98,7 @@ def _first_unassisted(rows: Iterable[Mapping]) -> list[Mapping]:
 def profile(rows: Iterable[Mapping]) -> dict[str, FormatStat]:
     """Per-format statistics from mastery-journal rows.
 
-    Each row needs ``surface_type`` (A158), ``correct``, and optionally
+    Each row needs ``surface_type`` (A162), ``correct``, and optionally
     ``student_confidence``. Rows with no surface — every row the loop itself
     writes — are skipped: this is a report about QUIZ formats.
     """

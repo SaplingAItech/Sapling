@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 
 import Dialog from "@/components/Dialog";
 import { Icon } from "@/components/Icon";
-import { AdminTableSkeleton } from "@/components/Skeleton";
+import { FlagsTabSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip, Tooltip } from "@/components/ui/Tooltip";
@@ -16,6 +16,7 @@ import {
   changeSummary, flagMeta, forcedNote, groupFlags, relativeTime, rolloutPhrase, switchFor, variantLabel,
 } from "./flagLabels";
 import { sentenceCase } from "@/lib/sentenceCase";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
 /** The row's open chevron (Icon's `size`, px). */
 const CHEVRON_PX = 14;
@@ -39,7 +40,7 @@ export function FeatureFlagsTab() {
   React.useEffect(() => {
     adminListFlags().then(
       (r) => setFlags(r.flags),
-      (err) => { setFlags([]); toast.error(`Couldn't load flags: ${String(err)}`); },
+      (err) => { setFlags([]); toast.error(adminErrorMessage("Couldn't load flags", err)); },
     );
     adminListRoles().then((r) => setRoles(r.roles), () => setRoles([]));
   }, [toast]);
@@ -49,7 +50,7 @@ export function FeatureFlagsTab() {
     [],
   );
 
-  if (!flags) return <AdminTableSkeleton />;
+  if (!flags) return <FlagsTabSkeleton />;
 
   const openFlag = flags.find((f) => f.key === openKey) ?? null;
 
@@ -231,7 +232,7 @@ function ConfirmDefault({ pending, onCancel, onSaved }: {
       onSaved(r.flag);
       toast.success(`${title}: ${variantLabel(flag, next)} for everyone`);
     } catch (err) {
-      toast.error(`Couldn't save: ${String(err)}`);
+      toast.error(adminErrorMessage("Couldn't save", err));
     } finally {
       setSaving(false);
     }

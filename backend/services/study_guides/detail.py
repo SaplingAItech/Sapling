@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Mapping
 
 from models.study_guide import CheckAnswer, GuideContent, GuideDetail, Item, Section, Tier
-from services.study_guides import cards, scopes, signals, store
+from services.study_guides import cards, practice, scopes, signals, store
 from services.study_guides.errors import StudyGuideError
 from services.study_guides.scopes import Scope
 from services.study_guides.store import GuideRow
@@ -79,7 +79,8 @@ async def _amastery(guide: GuideRow, course_id: str) -> dict[str, Tier]:
     mentioned = mentioned_concepts(guide.content)
     if not mentioned or not course_id:
         return {}
-    live = signals.tiers(await signals.amastery(guide.user_id, course_id))
+    # spec §13 A160: the skill every screen shows, cut by the one ladder
+    live = signals.tiers(await signals.askills(guide.user_id, course_id))
     by_key = {signals.concept_key(name): tier for name, tier in live.items()}
     return {
         name: by_key[signals.concept_key(name)]
@@ -99,13 +100,13 @@ async def abuild_detail(guide: GuideRow) -> GuideDetail:
     return GuideDetail(
         **fields,
         content=reader_content(guide.content, guide.answers),
-        scope_id=guide.exam_id,
         due_date=scope.due_date,
         use_history=guide.use_history,
         read_sections=guide.read_sections,
         answers=guide.answers,
         feedback=guide.feedback,
         mastery=await _amastery(guide, card.course_id),
+        checks_count=await practice.achecks_count(guide.user_id, guide.content),
     )
 
 

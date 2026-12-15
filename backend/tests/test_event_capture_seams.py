@@ -96,6 +96,7 @@ def test_event_taxonomy_is_pinned():
         "error.5xx",
         "auth.login",
         "auth.permission_denied",
+        "promo_card.claimed",
         "document.upload",
         "document.processed",
         "quiz.started",
@@ -109,11 +110,10 @@ def test_event_taxonomy_is_pinned():
         "quiz.mastery_write_failed",  # #760
         "quiz.tool_empty",            # F5: a personalization input came back empty
         "quiz.rag_uncovered",         # E8: generation ran without course grounding
-        # #546: the deprecated include_answer_key flag's two straggler
-        # populations, made countable. Emit coverage lives in
-        # test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry (the C3 file).
-        "quiz.answer_key_served",
-        "quiz.answer_key_flag_omitted",
+        # `quiz.answer_key_served` / `quiz.answer_key_flag_omitted` were here
+        # until #546 deleted `include_answer_key` and the telemetry that gated
+        # the deletion. test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry
+        # pins that nothing emits them any more.
         # Learning-loop spec §13 A132: a quiz answer kept out of mastery
         # evidence for an item-flaw code. Emit coverage lives in
         # test_quiz_confidence_lint.py.
@@ -249,6 +249,15 @@ def test_event_taxonomy_is_pinned():
         # test_encryption_aad.py.
         "encryption.binding_mismatch",
         "encryption.legacy_refused",
+        # Sapling MCP (services/mcp/events.py). Emit coverage lives in
+        # test_mcp_foundation.py.
+        "mcp.connected",
+        "mcp.disconnected",
+        "mcp.scope_changed",
+        "mcp.tool_called",
+        # Both bug-report paths (services/issue_reports.py); covered in
+        # test_mcp_tools.py.
+        "issue_report.submitted",
     })
 
 
@@ -976,7 +985,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
         mock.insert.return_value = []
         return mock
 
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
@@ -1023,7 +1032,7 @@ def test_ungrounded_generation_emits_rag_uncovered(sink):
     resolves but has zero indexed chunks — a different problem from a course
     whose material simply didn't match the concept."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1082,7 +1091,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     """The two reasons need different fixes — index the course, versus look
     at why retrieval missed. Collapsing them would waste the signal."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1342,9 +1351,10 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
 def test_consume_pending_emits_session_started(sink):
-    import routes.learn as learn
+    from services.tutor.pending import _consume_pending
+    from services.tutor_sessions import PENDING_SESSIONS
 
-    learn.PENDING_SESSIONS["sess-p1"] = {
+    PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",
         "mode": "socratic",
         "topic": "Extremely Private Topic",
@@ -1353,7 +1363,7 @@ def test_consume_pending_emits_session_started(sink):
         "graph_update": {},
     }
     with patch_tutor("table"):
-        learn._consume_pending("sess-p1", "u1")
+        _consume_pending("sess-p1", "u1")
 
     events = _of_type(sink, "session.started")
     assert len(events) == 1

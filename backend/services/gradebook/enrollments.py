@@ -101,8 +101,11 @@ def load_categories(enrollment_id: str, order: str | None = None) -> list[dict]:
 def load_assignments(enrollment_id: str, *, order: str | None = None, decrypt: bool = True) -> list[dict]:
     assigns = table("assignments").select(
         "id,enrollment_id,category_id,title,due_date,assignment_type,"
-        "points_possible,points_earned,notes,source,"
-        "curve_class_mean,curve_class_sd",
+        "points_possible,points_earned,notes,source,gradescope_assignment_path,"
+        "curve_class_mean,curve_class_sd,"
+        # Sapling MCP provenance (20261212223706): 'app' | 'mcp' and an MCP
+        # row's review state, for the "From Claude" chip and the MCP's reads.
+        "origin,review_state",
         filters={"enrollment_id": f"eq.{enrollment_id}"},
         order=order or "due_date.asc",
     )

@@ -212,6 +212,16 @@ NEWSLETTER_SUBSCRIBE = abuse_limit(
     "newsletter", limit=30, window_sec=_HOUR,
     detail="We've received a lot of sign-ups from this connection.",
 )
+#: GET /api/journal and /api/journal/{slug} (the landing site's /news): reads
+#: with no write behind them, so this only stops a scraper hammering the
+#: database. Sized for server rendering, not browsers: the frontend Worker
+#: renders /, /news and every article server-side, so all visitors' reads
+#: arrive from a few Cloudflare egress addresses, and with no incremental
+#: cache yet (#1022) each page view is one read.
+JOURNAL_READ = abuse_limit(
+    "journal-read", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of requests from this connection.",
+)
 
 # The same routes when the caller's address is not a public one: behind a
 # proxy that uvicorn has not been told to trust, every caller arrives from the
@@ -225,4 +235,49 @@ CAREERS_APPLY_SHARED = abuse_limit(
 NEWSLETTER_SUBSCRIBE_SHARED = abuse_limit(
     "newsletter-shared", limit=600, window_sec=_HOUR,
     detail="We're receiving a lot of sign-ups right now.",
+)
+JOURNAL_READ_SHARED = abuse_limit(
+    "journal-read-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of requests right now.",
+)
+
+# ── Promo cards (/card, routes/promo_card.py) ───────────────────────────────
+# A launch QR scan opens the page and previews the card once; a claim is one
+# per account and card. Codes are 96-bit random, so these only stop floods.
+CARD_PREVIEW = abuse_limit(
+    "card-preview", limit=60, window_sec=_MINUTE,
+    detail="That's a lot of card checks from this connection.",
+)
+CARD_PREVIEW_SHARED = abuse_limit(
+    "card-preview-shared", limit=1200, window_sec=_MINUTE,
+    detail="We're getting a lot of card scans right now.",
+)
+CARD_CLAIM = abuse_limit(
+    "card-claim", limit=20, window_sec=_MINUTE,
+    detail="You're claiming cards faster than we can check them.",
+)
+
+# ── Sapling MCP (services/mcp/, Trov #163/#164) ─────────────────────────────
+#: Every request a connection makes to /mcp, keyed by the CONNECTION (not the
+#: student): one runaway agent loop cannot spend another connection's budget.
+#: An agent working through a long task calls a tool every second or two.
+MCP_CALL = abuse_limit(
+    "mcp-call", limit=120, window_sec=_MINUTE,
+    detail="Claude is calling Sapling faster than we can answer.",
+)
+#: The consent page's Allow / Deny, per student.
+MCP_CONSENT = abuse_limit(
+    "mcp-consent", limit=30, window_sec=10 * _MINUTE,
+    detail="That's a lot of connection attempts in a short time.",
+)
+#: The public OAuth endpoints (no session yet). Claude's servers call them
+#: from Anthropic's published egress range, so one address is MANY students:
+#: these are flood ceilings, not per-person budgets.
+MCP_OAUTH_PUBLIC = abuse_limit(
+    "mcp-oauth", limit=600, window_sec=_MINUTE,
+    detail="Too many sign-in requests from this connection.",
+)
+MCP_OAUTH_PUBLIC_SHARED = abuse_limit(
+    "mcp-oauth-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of sign-in requests right now.",
 )

@@ -44,7 +44,7 @@ vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("../Avatar", () => ({ Avatar: () => null }));
 vi.mock("../CustomSelect", () => ({ CustomSelect: () => null }));
 vi.mock("../ProfileView", () => ({ ProfileView: () => null }));
-vi.mock("../Skeleton", () => ({ SettingsFormSkeleton: () => null }));
+vi.mock("./SettingsSkeleton", () => ({ SettingsSkeleton: () => null }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 
 vi.mock("@/lib/api", () => ({
@@ -63,6 +63,7 @@ vi.mock("@/lib/api", () => ({
 
 import { Settings } from "./Settings";
 import { fetchSettings, fetchPublicProfile, updateSettings, updateProfile, checkUsername } from "@/lib/api";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 
 function settings(overrides: Partial<UserSettings> = {}): UserSettings {
   return {
@@ -107,6 +108,9 @@ function profile(overrides: Partial<UserProfile> = {}): UserProfile {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetOwnSchoolNameCache();
+  // The open section lives in the address now; start every test on Profile.
+  window.history.replaceState(null, "", "/settings");
 });
 
 afterEach(() => {
@@ -191,6 +195,29 @@ function deferredPatch() {
   });
   return { promise, resolve, reject };
 }
+
+describe("Settings → Profile: School", () => {
+  it("has no editable school for a student who never typed one", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Boston University", school_name: null }));
+    render(<Settings />);
+    expect(await screen.findByDisplayValue("Rich Active")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-school-name")).toBeNull();
+  });
+
+  it("lets a student who typed their school change or clear it, and keeps the field after clearing", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Tufts", school_name: "Tufts" }));
+    vi.mocked(updateProfile).mockResolvedValue({ updated: true });
+    render(<Settings />);
+    const field = (await screen.findByTestId("settings-school-name")) as HTMLInputElement;
+    expect(field.value).toBe("Tufts");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledWith("u1", { school_name: null }));
+    expect(screen.getByTestId("settings-school-name")).toBeInTheDocument();
+  });
+});
 
 describe("Settings → Data: product analytics opt-out", () => {
   beforeEach(() => {

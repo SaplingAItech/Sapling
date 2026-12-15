@@ -34,10 +34,15 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from db.connection import table
+from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import encryption
-from services.encryption import decrypt_json_column, encrypt_json
+from services.encryption import (
+    decrypt_if_present,
+    decrypt_json_column,
+    encrypt_if_present,
+    encrypt_json,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +82,7 @@ ITEM_PUBLIC_COLS = (
 )
 SESSION_COLS = (
     "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
-    "stopwatch_on,elapsed_ms,budget_ms,xp_delta,generation_json,"
+    "stopwatch_on,elapsed_ms,budget_ms,generation_json,"
     "created_at,started_at,completed_at,abandoned_at,"
     "hub_delta_json,hub_seen_at,version"
 )
@@ -87,14 +92,14 @@ SESSION_COLS = (
 #: because a misspelt column should fail in a test, not as a 400 from the
 #: database on a student's answer.
 SESSION_PATCH_COLS = frozenset({
-    "status", "stopwatch_on", "elapsed_ms", "budget_ms", "xp_delta",
+    "status", "stopwatch_on", "elapsed_ms", "budget_ms",
     "generation_json", "started_at", "completed_at", "abandoned_at",
     "hub_delta_json", "hub_seen_at",
 })
 
 RESPONSE_COLS = (
     "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"
-    "time_ms,grader,grader_confidence,feedback_json,xp_delta,answered_at"
+    "time_ms,grader,grader_confidence,feedback_json,answered_at"
 )
 
 
@@ -143,6 +148,27 @@ class ItemRow:
 
 def _bind(table_name: str, column: str, row: dict):
     return encryption.bind(table_name, column, row)
+
+
+#: A session's title (`set_title`). Sealed, so it is selected only by the
+#: reads that open it (`_open_title`) and never by `SESSION_COLS` alone.
+TITLE_COL = "title"
+
+#: The longest title stored. The agent clips well under this; the cap is
+#: what holds when something else calls `set_title`.
+MAX_TITLE_CHARS = 120
+
+
+def _open_title(row: dict) -> dict:
+    """Replace a row's sealed `title` with its text, or None.
+
+    A title that will not open reads as None, like a session that never had
+    one: the screens then name the quiz by its concepts.
+    """
+    sealed = row.get(TITLE_COL)
+    row[TITLE_COL] = decrypt_if_present(
+        sealed, bind=_bind(SESSIONS, TITLE_COL, row)) if sealed else None
+    return row
 
 
 # ── sessions ────────────────────────────────────────────────────────────────
@@ -195,13 +221,13 @@ def get_session(session_id: str, *, user_id: str) -> dict | None:
     later.
     """
     rows = table(SESSIONS).select(
-        f"{SESSION_COLS},draft_json",
+        f"{SESSION_COLS},draft_json,title",
         filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
         limit=1,
     ) or []
     if not rows:
         return None
-    row = rows[0]
+    row = _open_title(rows[0])
     row["plan"] = decrypt_json_column(
         row.get("plan_json"), bind=_bind(SESSIONS, "plan_json", row)
     ) or {}
@@ -223,6 +249,20 @@ def save_draft(session_id: str, *, user_id: str, draft: dict | None) -> None:
         draft, bind=_bind(SESSIONS, "draft_json", row)) if draft else None
     table(SESSIONS).update(
         {"draft_json": sealed},
+        {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"})
+
+
+@runs_as_service
+def set_title(session_id: str, *, user_id: str, title: str | None) -> None:
+    """Keep a session's title, sealed to its row.
+
+    Its own writer, like `save_draft`: `update_session` patches plaintext
+    columns only. An empty title is stored as None, never as "".
+    """
+    text = " ".join(str(title or "").split())[:MAX_TITLE_CHARS] or None
+    row = {"id": session_id}
+    table(SESSIONS).update(
+        {TITLE_COL: encrypt_if_present(text, bind=_bind(SESSIONS, TITLE_COL, row))},
         {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"})
 
 
@@ -271,6 +311,21 @@ def update_session(session_id: str, *, user_id: str,
     table(SESSIONS).update(fields, filters)
 
 
+def reopen(session: dict, *, user_id: str, retry_round: bool = False) -> dict:
+    """A left (`abandoned`) quiz the student acts on again is theirs to go on
+    with (spec §9.2: resumable for seven days), so it goes back to
+    `in_progress`, or to `retry` when what they act on is a retry-round
+    question. Any other status is returned unchanged. The write is
+    conditional on the row still being `abandoned`, so a second tab
+    reopening it at the same moment changes nothing twice."""
+    if session.get("status") != ABANDONED:
+        return session
+    fields = {"status": RETRY if retry_round else IN_PROGRESS, "abandoned_at": None}
+    update_session(str(session["id"]), user_id=user_id,
+                   only_if_status=(ABANDONED,), **fields)
+    return {**session, **fields}
+
+
 @runs_as_service
 def resumable_sessions(user_id: str, *, course_id: str | None = None,
                        since_iso: str | None = None, limit: int = 5) -> list[dict]:
@@ -283,15 +338,16 @@ def resumable_sessions(user_id: str, *, course_id: str | None = None,
         filters["course_id"] = f"eq.{course_id}"
     if since_iso:
         filters["created_at"] = f"gte.{since_iso}"
-    return table(SESSIONS).select(
-        SESSION_COLS, filters=filters, order="created_at.desc", limit=limit
-    ) or []
+    return [_open_title(row) for row in table(SESSIONS).select(
+        f"{SESSION_COLS},title", filters=filters, order="created_at.desc", limit=limit
+    ) or []]
 
 
 #: What `GET /history` asks for. `plan_json` is NOT here: it is ciphertext
 #: the list has no use for, and a column that is never selected cannot be
-#: serialised by mistake. `hub_delta_json` is plaintext (numbers and ids).
-HISTORY_COLS = "id,course_id,completed_at,hub_delta_json"
+#: serialised by mistake. `hub_delta_json` is plaintext (numbers and ids);
+#: `title` is sealed and opened by `completed_sessions` before it returns.
+HISTORY_COLS = "id,course_id,completed_at,hub_delta_json,title"
 
 
 @runs_as_service
@@ -312,9 +368,9 @@ def completed_sessions(user_id: str, *, course_id: str | None = None,
         filters["course_id"] = f"eq.{course_id}"
     if since_iso:
         filters["completed_at"] = f"gte.{since_iso}"
-    return table(SESSIONS).select(
+    return [_open_title(row) for row in table(SESSIONS).select(
         HISTORY_COLS, filters=filters, order="completed_at.desc", limit=limit
-    ) or []
+    ) or []]
 
 
 # ── items ───────────────────────────────────────────────────────────────────
@@ -391,6 +447,69 @@ def session_items(session_id: str, *, spares: bool = False) -> list[dict]:
             row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
         row.pop("payload_json", None)
     return rows
+
+
+#: How many of one concept's newest questions the repeat guard remembers
+#: (§6.5 step 4). The writer is shown the same list, so it is a prompt
+#: budget as well: about fifteen stems is a few hundred tokens.
+RECENT_PER_CONCEPT = 15
+
+#: The one read's ceiling, however many concepts the session has.
+RECENT_SCAN_ROWS = 300
+
+#: Not remembered. A diagram of a concept is the same diagram the next
+#: time: a drawn one's prompt is a fixed sentence and its chips are the
+#: parts' names, so its identity repeats by construction, and refusing it
+#: as a repeat would mean a concept is labelled once, ever.
+RECENT_SKIPS_TYPES = ("label",)
+
+
+@runs_as_service
+def recent_questions(
+    user_id: str,
+    concept_node_ids: list[str],
+    *,
+    per_concept: int = RECENT_PER_CONCEPT,
+) -> dict[str, list[tuple[str, str]]]:
+    """The questions this student was last given on each concept: for each
+    concept id, up to `per_concept` (question_hash, prompt), newest first.
+
+    The student's own, through the session that owns each item (spares a
+    student was never shown are left out). Raises what the read raises: the
+    caller decides that a repeat is better than no quiz.
+
+    One bounded read for the session's concepts, newest rows first, so a
+    concept whose questions are all older than the newest RECENT_SCAN_ROWS
+    of its neighbours comes back with fewer than it has. That errs toward a
+    repeat, which is what every failure of this guard does.
+    """
+    wanted = [c for c in dict.fromkeys(concept_node_ids) if c]
+    if not user_id or not wanted:
+        return {}
+    found: dict[str, list[tuple[str, str]]] = {}
+    for part in _chunks(wanted):
+        rows = table(ITEMS).select(
+            "id,concept_node_id,question_hash,payload_json,created_at,"
+            "quiz_v2_sessions!inner(user_id)",
+            filters={
+                "quiz_v2_sessions.user_id": f"eq.{user_id}",
+                "concept_node_id": f"in.({','.join(pg_quote_value(c) for c in part)})",
+                "type": f"not.in.({','.join(RECENT_SKIPS_TYPES)})",
+                "is_spare": "is.false",
+                "question_hash": "not.is.null",
+            },
+            order="created_at.desc,id.desc",
+            limit=RECENT_SCAN_ROWS,
+        ) or []
+        for row in rows:
+            kept = found.setdefault(str(row["concept_node_id"]), [])
+            qhash = str(row["question_hash"])
+            if len(kept) >= per_concept or any(qhash == h for h, _ in kept):
+                continue
+            payload = decrypt_json_column(
+                row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
+            kept.append((qhash, str(payload.get("prompt") or "").strip()))
+    return found
 
 
 @runs_as_service
@@ -563,7 +682,6 @@ def save_response(
         "time_ms": int(time_ms),
         "grader": grader,
         "grader_confidence": grader_confidence,
-        "xp_delta": 0,
     }
     row["answer_json"] = encrypt_json(
         answer, bind=_bind(RESPONSES, "answer_json", row))
@@ -598,12 +716,6 @@ def responses_for(item_ids: list[str]) -> dict[str, list[dict]]:
     return out
 
 
-@runs_as_service
-def set_response_xp(response_id: str, delta: int) -> None:
-    """The XP a graded answer earned, written after the evidence commits."""
-    table(RESPONSES).update({"xp_delta": int(delta)}, {"id": f"eq.{response_id}"})
-
-
 # ── events (§3.4) ───────────────────────────────────────────────────────────
 
 
@@ -633,6 +745,33 @@ def log_item_event(
 
 
 @runs_as_service
+def max_hint_rung(item_id: str) -> int:
+    """The highest hint rung served on this item: 0 when none was.
+
+    Read from the hint events `items.hint` logs, never from the client, so
+    the help an answer is graded with (and the Skip lock) is what the
+    server actually handed out. A rung implies the ones below it (hint n
+    shows hints 1..n), so the highest is the count taken.
+    """
+    rows = table(EVENTS).select(
+        "meta", filters={"item_id": f"eq.{item_id}", "type": "eq.hint"}) or []
+    rungs = [int((r.get("meta") or {}).get("rung") or 0) for r in rows]
+    return max(rungs, default=0)
+
+
+@runs_as_service
+def settle_ungraded(response_id: str, *, outcome: str, credit: float) -> None:
+    """The student's own verdict on an answer no grader could mark, written
+    onto that answer's row. In place, not as a new attempt: the table allows
+    attempts 1 and 2, and an ungraded SECOND attempt has no third to take.
+    Conditional on the row still being ungraded, so it is settled once."""
+    table(RESPONSES).update(
+        {"outcome": outcome, "credit": float(credit), "grader": "self"},
+        {"id": f"eq.{response_id}", "outcome": "eq.ungraded"},
+    )
+
+
+@runs_as_service
 def count_item_events(item_id: str, event_type: str) -> int:
     """How many times one action has been recorded on an item.
 
@@ -656,14 +795,20 @@ __all__ = [
     "ITEMS",
     "ITEM_PUBLIC_COLS",
     "MAIN",
+    "MAX_TITLE_CHARS",
     "READY",
     "RESPONSES",
     "RESUMABLE",
+    "max_hint_rung",
+    "reopen",
+    "settle_ungraded",
     "RESUME_DAYS",
     "RETRY",
+    "RECENT_PER_CONCEPT",
     "RETRY_ROUND",
     "SESSIONS",
     "STATUSES",
+    "TITLE_COL",
     "ItemRow",
     "completed_sessions",
     "create_session",
@@ -681,11 +826,12 @@ __all__ = [
     "new_item_id",
     "new_response_id",
     "new_session_id",
+    "recent_questions",
     "resumable_sessions",
     "responses_for",
     "save_response",
     "session_items",
-    "set_response_xp",
+    "set_title",
     "update_session",
 ]
 

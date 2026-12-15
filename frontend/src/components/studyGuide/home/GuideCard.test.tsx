@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * One card of the Study Guides home: every row of the card, top to bottom,
+ * One card of the Study guides page: every row of the card, top to bottom,
  * and the states a guide can be in.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -41,9 +41,14 @@ describe("GuideCard", () => {
     const card = renderCard();
     expect(card.tagName).toBe("A");
     expect(card).toHaveAttribute("href", "/study/guide/g1");
-    const title = within(card).getByRole("heading", { level: 2, name: "Loops and recursion" });
+    const title = within(card).getByRole("heading", { level: 4, name: "Loops and recursion" });
     // The title is cut at two lines: the whole of it is the tooltip.
     expect(title).toHaveAttribute("title", "Loops and recursion");
+  });
+
+  it("titles at the level it is given (h3 where the page has no sidebar)", () => {
+    render(<ul><GuideCard guide={guide()} now={NOW} color={BLUE} heading="h3" /></ul>);
+    expect(screen.getByRole("heading", { level: 3, name: "Loops and recursion" })).toBeTruthy();
   });
 
   it("has its rows in the design's order: title, date, bar, numbers, labels", () => {
@@ -51,7 +56,7 @@ describe("GuideCard", () => {
     expect(rows(card)).toEqual([
       "Loops and recursion",
       "Nov 10 Not saved",
-      "Most room: RecursionStruggling",
+      "Most room: RecursionGetting started",
       "Sections3Blocks7Practice2Minutes14",
       "Midterm 2Exam prepCS101, Intro to CS",
     ]);
@@ -89,12 +94,12 @@ describe("GuideCard", () => {
   it("draws the mastery bar and names the section with the most room and its tier", () => {
     const card = renderCard();
     const bar = within(card).getByRole("img");
-    expect(bar.getAttribute("aria-label")).toContain("Recursion 50%, Struggling");
+    expect(bar.getAttribute("aria-label")).toContain("Recursion 50%, Getting started");
     expect(bar.children).toHaveLength(3);
     const room = screen.getByTestId("guides-card-room-g1");
     expect(room).toHaveTextContent("Most room: Recursion");
     expect(within(room).getByText("Recursion").tagName).toBe("STRONG");
-    expect(within(room).getByText("Struggling")).toBeTruthy();
+    expect(within(room).getByText("Getting started")).toBeTruthy();
   });
 
   it("shows the four numbers over their labels: sections, blocks, practice and minutes", () => {

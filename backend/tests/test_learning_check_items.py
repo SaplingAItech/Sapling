@@ -373,7 +373,7 @@ class TestQuestionHash:
     def test_not_the_quiz_identity(self):
         """A deliberate copy of quiz_identity's normalization, versioned apart."""
         from learning.checks import normalize, question_hash
-        from services import quiz_identity
+        from services.quiz import identity as quiz_identity
 
         assert normalize("  A\tB  ") == quiz_identity.normalize_text("  A\tB  ") == "a b"
         assert question_hash("What is x?") != quiz_identity.question_hash("What is x?", [])
@@ -2538,6 +2538,8 @@ def _doc(**over):
         "shareability": "course_material",
         "shareability_confidence": 0.9,
         "extracted_text": encrypt_if_present("plain body"),
+        # documents.source, named by SOURCE_DOCUMENT_COLUMNS (NOT NULL DEFAULT 'app').
+        "source": "app",
         **over,
     }
 
@@ -3134,6 +3136,7 @@ class TestItemSources:
             # fresh screen of the extracted text); a clean text passes
             dv.assert_called_once_with(
                 "u1", shareability="course_material", confidence=0.9, screen=ANY,
+                private_course=False, source="app",
             )
             assert not dv.call_args.kwargs["screen"].blocked
             assert svc.document_is_item_source(_doc(shareability="completed_work")) is False
@@ -5223,7 +5226,7 @@ class TestBackfill:
         monkeypatch.setattr(backfill, "table", factory)
         monkeypatch.setattr(backfill, "model_mode", lambda: "real")
         monkeypatch.setattr(backfill, "course_offering_ids", lambda c: ["off-1"])
-        monkeypatch.setattr(backfill, "source_chunks", lambda d: list(chunks))
+        monkeypatch.setattr(backfill, "source_chunks", lambda d, course=None: list(chunks))
         monkeypatch.setattr(backfill, "coverage", lambda c: (1, 1))
         return mocks
 

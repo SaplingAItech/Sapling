@@ -8,17 +8,19 @@ import type { QuizV2Item, QuizV2Session } from "@/lib/quizV2/types";
 
 import { FinishPane } from "./finishPanes";
 
+const summary = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock("./QuizV2Summary", () => ({
-  QuizV2Summary: ({ xpEnabled, typeNames }: { xpEnabled?: boolean; typeNames?: Record<string, string> }) => (
-    <div data-testid="quiz-v2-summary" data-xp={String(xpEnabled)} data-types={JSON.stringify(typeNames)} />
-  ),
+  QuizV2Summary: (props: Record<string, unknown>) => {
+    summary.props = props;
+    return <div data-testid="quiz-v2-summary" />;
+  },
 }));
 
 afterEach(cleanup);
 
 const SESSION = {
   id: "qs_1", entry: "hub", status: "completed", length: "standard", preset: "exam_style",
-  types: ["mc"], stopwatch_on: true, xp_delta: -12,
+  types: ["mc"], stopwatch_on: true,
 } as unknown as QuizV2Session;
 
 function item(id: string, concept: string, outcome?: "correct" | "partial" | "wrong"): QuizV2Item {
@@ -40,27 +42,36 @@ function state(over: Partial<QuizV2State>): QuizV2State {
   };
 }
 
-const PROPS = { handoffs: [], score: null, onHub: () => undefined, onRunAgain: () => undefined };
+const PROPS = { handoffs: [], onRunAgain: () => undefined };
 
-it("draws nothing until the completion call is back", () => {
+it("draws the summary's shape until the completion call is back", () => {
   // The answers of this sitting are on the server; a summary drawn before
-  // they arrive would count every question as unanswered.
+  // they arrive would count every question as unanswered. Not a blank
+  // screen either: a skeleton, named for a screen reader.
   render(<FinishPane state={state({ finished: false })} {...PROPS} />);
-  expect(screen.getByTestId("quiz-v2-finishing")).toBeInTheDocument();
+  const finishing = screen.getByTestId("quiz-v2-finishing");
+  expect(finishing).toHaveAttribute("aria-busy", "true");
+  expect(finishing).toHaveAccessibleName("Finishing your quiz");
+  expect(finishing.className).not.toContain("sr-only");
+  expect(finishing.querySelector(".skeleton, [class*=skeleton]")).not.toBeNull();
   expect(screen.queryByTestId("quiz-v2-summary")).toBeNull();
 });
 
-it("ends a quiz on the summary, with the type names and whether XP is on", () => {
-  render(
-    <FinishPane
-      state={state({ xp: { enabled: true, delta: 0, total: 40 } })}
-      types={[{ key: "mc", name: "Multiple choice" } as never]}
-      {...PROPS}
-    />,
-  );
-  const summary = screen.getByTestId("quiz-v2-summary");
-  expect(summary).toHaveAttribute("data-xp", "true");
-  expect(summary).toHaveAttribute("data-types", JSON.stringify({ mc: "Multiple choice" }));
+it("ends a quiz on the summary, passing exactly what the summary takes", () => {
+  const onRunAgain = vi.fn();
+  const now = state({});
+  render(<FinishPane state={now} handoffs={[]} onRunAgain={onRunAgain} />);
+  expect(screen.getByTestId("quiz-v2-summary")).toBeInTheDocument();
+  expect(Object.keys(summary.props!).sort()).toEqual(["handoffs", "items", "mastery", "onRunAgain"]);
+  expect(summary.props!.items).toBe(now.items);
+  expect(summary.props!.onRunAgain).toBe(onRunAgain);
+});
+
+it("leaves the way out to the frame's top bar", () => {
+  // One exit, in one place, on every state: the summary is given none of
+  // its own.
+  render(<FinishPane state={state({})} {...PROPS} />);
+  expect(summary.props).not.toHaveProperty("exit");
 });
 
 it("ends a quick review on the summary, like every other quiz", () => {

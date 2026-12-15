@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * One question, assembled (Phase 3; spec §9.2).
+ * One question, assembled (spec §9.2).
  *
- * The chrome (progress, XP, wager), the type's own renderer, the
- * action bar and the feedback card. This is the only place that knows they
- * go together, which is what keeps the twenty-six renderers ignorant of
- * hints, wagers, XP and everything else they should not have to think about.
+ * The session frame, the progress line, the question card with the type's
+ * own renderer in it, the hints, the verdict and the action row. This is
+ * the only place that knows they go together, which is what keeps the
+ * twenty-six renderers ignorant of hints, wagers and everything else they
+ * should not have to think about.
  *
  * **The keyboard is here, not in the types.** Enter checks, H takes a hint,
- * 1–3 set the wager, ? opens the how-to. A type that handled Enter itself
+ * 1–3 say how sure, ? opens the shortcuts. A type that handled Enter itself
  * would fight the one in the text box; a type that handled H would eat the
  * letter in a written answer. So the shortcuts live at this level and stand
  * down whenever the student is typing.
@@ -24,8 +25,11 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { useToast, type ToastVariant } from "@/components/ToastProvider";
+import { ProgressDots } from "@/components/ui/ProgressDots";
 import { Button } from "@/components/ui/Button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
+import { Chip } from "@/components/ui/Chip";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 
@@ -45,43 +49,33 @@ import {
 } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import { useSlideOut } from "@/lib/quizV2/useSlideOut";
-import type {
-  QuizV2AnswerResult,
-  QuizV2Item,
-  QuizV2ItemSource,
-  QuizV2SessionConcept,
-} from "@/lib/quizV2/types";
+import type { QuizV2AnswerResult, QuizV2Item, QuizV2ItemSource } from "@/lib/quizV2/types";
 
-
-import { CheckFailed, Feedback, FeedbackCta, FeedbackDetails, revealsKey } from "./Feedback";
-import { SessionLayout, type SessionMeta } from "./SessionLayout";
-import { CONCEPT_DOT, tierOf } from "./setup/ConceptCard";
+import { CheckFailed, Feedback, FeedbackCta, FeedbackDetails, NOTICE, revealsKey } from "./Feedback";
+import { SessionLayout, ShortcutsButton, type QuizExit } from "./SessionLayout";
+import { QuizProgress, sourceLabel } from "./SessionChrome";
+import { ShortcutsPanel, StudyGuideDrawer, WhyThisQuestion, type ToastTone } from "./panels";
 import {
-  QuizProgress,
-  QuizSourceChip,
-  sourceLabel,
-
-  QuizXpChip,
-  WAGERS,
-} from "./SessionChrome";
-import {
-  QuizToast,
-  ShortcutsPanel,
-  StudyGuideDrawer,
-  WhyThisQuestion,
-  type ToastTone,
-} from "./panels";
-import { CheckButton, HintButton, SessionFooter, SkipButton, WagerTrack } from "./SessionFooter";
-import { QuizArt, Raised, quizStyles as s } from "./kit";
+  CheckButton,
+  HowSure,
+  SessionFooter,
+  SkipButton,
+} from "./SessionFooter";
+import { Raised, quizStyles as s } from "./kit";
+import { CARD } from "./sessionPanes";
 import { isTyping, useQuizShortcuts } from "./useQuizShortcuts";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 import type { TypeProps } from "./types/contract";
+import { StemBox } from "./types/TypeAText";
 
 export interface QuizV2SessionProps {
   state: QuizV2State;
   dispatch: (event: QuizV2Event) => void;
+  /** The quiz's title and the way out, for the session frame's top bar. */
+  title: string;
+  exit: QuizExit | null;
   onCheck: () => void;
   onHint: () => void;
   onSkip: () => void;
@@ -89,22 +83,20 @@ export interface QuizV2SessionProps {
   onSelfAssess: (gotIt: boolean) => void;
   onReport: () => void;
   onNext: () => void;
-  onLeave?: () => void;
   /** §9.3: "Skip to results", offered through the retry round. */
   onSkipToResults?: () => void;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
   /** The answer is in flight. The screen owns it: it owns the request.
    *  Check keeps its width and swaps its label for a spinner, because the
-   *  footer must not reflow at the exact moment the student is waiting to
+   *  row must not reflow at the exact moment the student is waiting to
    *  find out whether they were right. */
   checking?: boolean;
-  /** What the server refused, in its own words (§7). Shown as a toast
-   *  where the student is looking, and — when it is the network — beside
-   *  Check as well, because there the answer is still in the box and
-   *  pressing Check again is the whole remedy. */
+  /** What the server refused, in its own words (§7). A refusal is said in
+   *  the app's toast; the one that is the network is said above Check
+   *  instead, because there the answer is still in the box and pressing
+   *  Check again is the whole remedy. */
   refusal?: Refusal | null;
-  onRefusal?: (next: Refusal | null) => void;
   /** §9.2's drawer: the material this question was written from. The screen
    *  owns the fetch, because it owns the user id and the cache. */
   source?: QuizV2ItemSource | null;
@@ -116,36 +108,169 @@ export interface QuizV2SessionProps {
 }
 
 /**
- * §5.3's ladder, stacked.
+ * §5.3's ladder, under the question's prompt, where the student is reading.
  *
  * Every hint the student has taken stays on screen. Collapsing the
  * earlier ones would make the third hint read as the only help there was,
  * and the ladder is the point: each rung says less than the one after it.
+ * A rule and a bulb mark it as help, not as part of the question; a new
+ * rung fades in, it does not bounce.
  */
 function HintStack({ hints }: { hints: { text: string }[] }) {
   if (hints.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-2.5" data-testid="quiz-v2-hints">
+    <ol
+      className="m-0 flex list-none flex-col gap-3 p-0"
+      aria-label="Hints"
+      data-testid="quiz-v2-hints"
+    >
       {hints.map((hint, i) => (
-        <li
-          key={i}
-          className={cn(
-            "flex items-start gap-3 rounded-md border border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
-            s.up,
-          )}
-        >
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-warn text-xs font-bold text-bg">
+        <li key={i} className={cn("flex items-start gap-2.5 text-base", s.fade)}>
+          <span
+            className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-warn-soft text-xs font-semibold text-warn-ink tabular-nums"
+            aria-hidden="true"
+          >
             {i + 1}
           </span>
-          <span className="min-w-0 flex-1 leading-relaxed text-text">{hint.text}</span>
+          <span className="min-w-0 flex-1 leading-normal text-text">
+            <span className="sr-only">Hint {i + 1}: </span>
+            {hint.text}
+          </span>
         </li>
       ))}
-    </ul>
+    </ol>
   );
 }
 
 /**
- * The verdict banner, with the decisions that depend on the state it is in.
+ * Hint, in the question's corner beside "?". The hints open in a card under
+ * it that floats over the question rather than pushing the answers down,
+ * and stays open while the student answers (a press outside does not close
+ * it; × or Escape does). The first press asks for the first hint; once one
+ * is taken the button opens the card, and the card asks for the next. After
+ * a first miss a hint also starts the second attempt (handoff §6.2); on a
+ * final verdict it is gone, and "Why?" takes over.
+ */
+function HintChip({
+  state,
+  dispatch,
+  canHint,
+  result,
+  onHint,
+  onTryAgain,
+}: {
+  state: QuizV2State;
+  dispatch: (event: QuizV2Event) => void;
+  canHint: boolean;
+  result: QuizV2AnswerResult | null | undefined;
+  onHint: () => void;
+  onTryAgain: () => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const again = Boolean(result?.can_try_again);
+  const taken = state.hints.length;
+  const usable = again ? taken < HINTS_PER_ITEM : canHint;
+  const final = Boolean(result && !again);
+  React.useEffect(() => {
+    if (final) setOpen(false);
+  }, [final]);
+  if (final) return null;
+
+  const ask = () => {
+    if (!usable) return;
+    if (again) onTryAgain();
+    // A student who needed a hint cannot still claim Certain, and the
+    // alternative would poison the calibration signal A127 is built on.
+    dispatch({ type: "answer/wager", wager: "unsure" });
+    onHint();
+  };
+  const left = HINTS_PER_ITEM - taken;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          size="sm"
+          aria-disabled={!usable && taken === 0}
+          aria-expanded={open}
+          className={cn(
+            "-mt-px h-7 shrink-0 gap-1.5 px-2.5 max-md:-mt-1 max-md:h-8",
+            !usable && taken === 0 && "text-text-muted",
+            open && "border-warn bg-warn-soft",
+          )}
+          onClick={(e) => {
+            if (taken === 0) {
+              // Nothing to show yet: this press is the ask.
+              if (!usable) {
+                e.preventDefault();
+                return;
+              }
+              ask();
+            }
+          }}
+          data-testid="quiz-v2-hint"
+        >
+          <Icon name="art-bulb" size={13} />
+          Hint
+          <ProgressDots
+            orientation="row"
+            total={HINTS_PER_ITEM}
+            current={-1}
+            answered={taken}
+            ariaLabel={`${taken} of ${HINTS_PER_ITEM} hints used`}
+          />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        label="Hints"
+        align="end"
+        width="w-88 max-w-[calc(100vw-2rem)]"
+        // It stays while the student answers: a press on the question is
+        // using the hint, not dismissing it.
+        onInteractOutside={(e) => e.preventDefault()}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        data-testid="quiz-v2-hint-card"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-sm font-semibold text-text">
+            <span className="text-warn-ink" aria-hidden="true">
+              <Icon name="art-bulb" size={14} />
+            </span>
+            Hints
+          </span>
+          <PopoverClose asChild>
+            <Button size="sm" aria-label="Close hints" className="size-7 justify-center p-0 text-text-muted">
+              <Icon name="x" size={14} />
+            </Button>
+          </PopoverClose>
+        </div>
+        {taken === 0 ? (
+          <p className="m-0 text-sm text-text-muted" role="status">
+            Getting a hint…
+          </p>
+        ) : (
+          <HintStack hints={state.hints} />
+        )}
+        {taken > 0 && left > 0 && (
+          <Button
+            size="sm"
+            aria-disabled={!usable}
+            className={cn("self-start", !usable && "text-text-muted")}
+            onClick={ask}
+            data-testid="quiz-v2-hint-next"
+          >
+            Another hint ({left} left)
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * What stands directly above the action row, inside the sticky bar: the
+ * verdict on a marked answer, the reason there is none when Check did not
+ * reach the server, or the one line that says a hint fixed the wager.
  *
  * Split out so the session's body stays a list of slots: which label the
  * attempt gets and whether a self-assessment is owed are questions about
@@ -157,96 +282,79 @@ function Verdict({
   selfAssessed,
   onSelfAssess,
   failed,
-  onRetry,
 }: {
   state: QuizV2State;
   selfAssessed: boolean;
   onSelfAssess: (gotIt: boolean) => void;
-  /** The check did not come back: the row says so instead of a verdict. */
+  /** The check did not come back: the bar says so instead of a verdict. */
   failed: boolean;
-  onRetry: () => void;
 }) {
-  if (failed && state.phase === "answering") return <CheckFailed className={s.column} onRetry={onRetry} />;
-  if (state.phase !== "feedback" || !state.result) return null;
-  return (
-    <Feedback
-      result={state.result}
-      className={s.column}
-      onSelfAssess={needsSelfAssess(state) ? onSelfAssess : undefined}
-      selfAssessed={selfAssessed}
-      attemptLabel={
-        state.result?.can_try_again ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}` : undefined
-      }
-      // §6.2's labels change on the second attempt and again in the
-      // retry round — "Got it", "Here's the right answer", "Fixed
-      // it". The banner cannot know which it is on its own: the
-      // attempt number and the round belong to the session.
-      attemptNumber={state.attempt}
-      isRetry={state.round === "retry"}
-    />
-  );
+  if (state.phase === "feedback" && state.result) {
+    return (
+      <Feedback
+        result={state.result}
+        onSelfAssess={needsSelfAssess(state) ? onSelfAssess : undefined}
+        selfAssessed={selfAssessed}
+        attemptLabel={
+          state.result.can_try_again ? `Attempt ${state.attempt} of ${MAX_ATTEMPTS}` : undefined
+        }
+        // §6.2's labels change on the second attempt and again in the
+        // retry round: "Got it", "Here's the right answer", "Fixed it".
+        // The verdict cannot know which it is on its own: the attempt
+        // number and the round belong to the session.
+        attemptNumber={state.attempt}
+        isRetry={state.round === "retry"}
+      />
+    );
+  }
+  if (state.phase !== "answering") return null;
+  if (failed) return <CheckFailed />;
+  // Nothing while answering: a line here would push the bar up as hints
+  // are taken. The wager control already shows Unsure, and its other two
+  // choices say why they are off.
+  return null;
 }
 
-/**
- * §9.4's XP star, from the last graded answer.
- *
- * `enabled: false` renders nothing at all — the `mastery_xp` flag is off,
- * and a chip reading "0 XP" would tell a student they earned nothing
- * rather than that the feature is not on for them.
- *
- * Before the first answer this is the SESSION's total (`state.xp`, from
- * the session read); after one it is the answer's, which also carries the
- * delta the float animates. The star is on screen from question one
- * either way, as §3.3 draws it.
- */
-function SessionXp({ xp }: { xp?: QuizV2AnswerResult["xp"] }) {
-  return <QuizXpChip total={xp?.total ?? 0} delta={xp?.delta} enabled={xp?.enabled === true} />;
-}
+const TOAST: Record<ToastTone, ToastVariant> = { info: "info", warn: "warn", ok: "success" };
 
 /**
- * The one line of explanation the session floats over the header.
+ * The one line of explanation, in the app's own toast.
  *
  * Two sources, one toast. The session itself says why a dark control
  * refused ("Answer the question first"), and the SERVER says why it
- * refused ("Try the hints first — skip opens once you've used all
- * three"). They are the same kind of thing to a student, so they are the
- * same thing on screen.
+ * refused ("Try the hints first: skip opens once you've used all three").
+ * They are the same kind of thing to a student, so they are the same thing
+ * on screen.
  *
- * Keyed, so pressing the same dark button twice replays the entrance
- * rather than leaving a message that looks stuck. Dismissing clears the
- * server's copy as well, or the effect below would put it straight back.
+ * One at a time: pressing the same dark button twice replaces the line
+ * rather than stacking a second copy of it, and a new question starts with
+ * nothing to explain.
  */
-function useQuizToast(
-  itemId: string | undefined,
-  refusal: Refusal | null | undefined,
-  onRefusal?: (next: Refusal | null) => void,
-) {
-  const [toast, setToast] = React.useState<{ tone: ToastTone; text: string } | null>(null);
-  const [toastKey, setToastKey] = React.useState(0);
+function useSay(itemId: string | undefined, refusal: Refusal | null | undefined) {
+  const toast = useToast();
+  const shown = React.useRef<number | null>(null);
+  const say = React.useCallback(
+    (tone: ToastTone, text: string) => {
+      if (shown.current !== null) toast.dismiss(shown.current);
+      shown.current = toast.show(text, { variant: TOAST[tone] });
+    },
+    [toast],
+  );
 
-  // A new question starts with nothing to explain. Here rather than in
-  // the session's own reset: when a toast clears is the toast's rule.
+  React.useEffect(
+    () => () => {
+      if (shown.current !== null) toast.dismiss(shown.current);
+      shown.current = null;
+    },
+    [itemId, toast],
+  );
+
   React.useEffect(() => {
-    setToast(null);
-  }, [itemId]);
+    // The network's refusal is said above Check (`CheckFailed`), once.
+    if (refusal && !refusal.network) say(refusal.tone, refusal.text);
+  }, [refusal, say]);
 
-  React.useEffect(() => {
-    if (!refusal) return;
-    setToast({ tone: refusal.tone, text: refusal.text });
-    setToastKey((n) => n + 1);
-  }, [refusal]);
-
-  // Plain functions: the React Compiler owns memoization here, and a
-  // hand-written `useCallback` it cannot preserve is a lint error.
-  const say = (tone: ToastTone, text: string) => {
-    setToast({ tone, text });
-    setToastKey((n) => n + 1);
-  };
-  const clear = () => {
-    setToast(null);
-    onRefusal?.(null);
-  };
-  return { toast, toastKey, say, clear };
+  return say;
 }
 
 export { isTyping };
@@ -257,6 +365,8 @@ type Panel = "guide" | "why" | "keys" | null;
 export function QuizV2Session({
   state,
   dispatch,
+  title,
+  exit,
   onCheck,
   onHint,
   onSkip,
@@ -264,12 +374,10 @@ export function QuizV2Session({
   onSelfAssess,
   onReport,
   onNext,
-  onLeave,
   onSkipToResults,
   typeName,
   checking = false,
   refusal = null,
-  onRefusal,
   source,
   sourceLoading = false,
   onOpenSource,
@@ -288,15 +396,14 @@ export function QuizV2Session({
   const toggle = (which: Exclude<Panel, null>) =>
     setPanel((open) => (open === which ? null : which));
   const [selfAssessed, setSelfAssessed] = React.useState(false);
-  const { toast, toastKey, say, clear } = useQuizToast(item?.id, refusal, onRefusal);
-  const questionRef = React.useRef<HTMLDivElement>(null);
+  const say = useSay(item?.id, refusal);
+  const questionRef = React.useRef<HTMLElement>(null);
+  const whyRef = React.useRef<HTMLElement>(null);
 
   const answered = item ? isAnswered(item.type, state.draft, item.payload) : false;
   const canCheck = canCheckNow(state, answered);
   const canHint = canHintNow(state);
-  const canSkip = canSkipNow(state);
   const showing = state.phase === "feedback" && state.result;
-  const wagerNeeded = needsWager(state);
   const { position, done, total } = progressOf(state);
 
   // A new question takes focus, so a keyboard user is put at the question
@@ -309,10 +416,16 @@ export function QuizV2Session({
   }, [item?.id]);
 
   // A second attempt takes it back: Try again removes itself from the
-  // footer, and a keyboard user must not be left on a key that is gone.
+  // row, and a keyboard user must not be left on a key that is gone.
   React.useEffect(() => {
     if (state.attempt > 1) questionRef.current?.focus();
   }, [state.attempt]);
+
+  // "Why?" opens under the question, which on a tall one is below the
+  // fold: bring it into view, since its button is in the bar.
+  React.useEffect(() => {
+    if (showWhy) whyRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [showWhy]);
 
   // Asked for only when the student opens the drawer, and only once per
   // item: most students never press G, and the passages are several
@@ -329,13 +442,12 @@ export function QuizV2Session({
   useQuizShortcuts({
     canCheck,
     canHint,
-    // 1 / 2 / 3 set the wager and change it, until Check or a hint (:1001).
+    // 1 / 2 / 3 say how sure and change it, until Check or a hint.
     canWager: canWagerNow(state),
     onCheck,
     onHint,
-    // The simulation's keys, as its own handler has them (:995-1000): `?`
-    // is the key card, G the guide, each open or shut, and Escape closes
-    // the guide, the key card and the how-to from wherever focus is.
+    // `?` is the key card, G the guide, each open or shut, and Escape
+    // closes the guide, the key card and the how-to from wherever focus is.
     onKeys: () => toggle("keys"),
     onGuide: () => toggle("guide"),
     onEscape: () => {
@@ -351,42 +463,17 @@ export function QuizV2Session({
 
   return (
     <SessionLayout
-      onLeave={onLeave}
-      onSkipToResults={onSkipToResults}
+      title={title}
+      exit={exit}
       slideKey={item.id}
       leaving={slide.leaving}
       progress={
-        <QuizProgress position={position} done={done} total={total} retry={state.round === "retry"} />
-      }
-      xp={<SessionXp xp={state.result?.xp ?? state.xp ?? undefined} />}
-      shortcutsOpen={showKeys}
-      onToggleShortcuts={() => toggle("keys")}
-      shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}
-      meta={metaOf(state, item, concept)}
-      footer={
-        <Controls
-          state={state}
-          dispatch={dispatch}
-          answered={answered}
-          canCheck={canCheck}
-          canHint={canHint}
-          canSkip={canSkip}
-          wagerNeeded={wagerNeeded}
-          onCheck={onCheck}
-          onHint={onHint}
-          onSkip={onSkip}
-          onOpenGuide={() => setPanel("guide")}
-          say={say}
-          checking={checking}
-          showWhy={showWhy}
-          onToggleWhy={() => toggle("why")}
-          result={result}
-          onTryAgain={onTryAgain}
-          onNext={slide.next}
-          // Not the last when a retry round follows it (§9.3): "Finish"
-          // on a question with more behind it would be untrue.
-          last={position + 1 >= total && !retryFollows(state)}
-          sourceText={sourceTextOf(item)}
+        <QuizProgress
+          position={position}
+          done={done}
+          total={total}
+          retry={state.round === "retry"}
+          kind={typeName}
         />
       }
       banner={
@@ -398,20 +485,44 @@ export function QuizV2Session({
             onSelfAssess(gotIt);
           }}
           failed={Boolean(refusal?.network)}
-          onRetry={onCheck}
+        />
+      }
+      footer={
+        <Controls
+          keys={
+            // The keyboard's card, at the bottom bar's left end. The
+            // material is still one key away (G).
+            <ShortcutsButton open={showKeys} onToggle={() => toggle("keys")}>
+              <ShortcutsPanel onClose={() => setPanel(null)} />
+            </ShortcutsButton>
+          }
+          state={state}
+          dispatch={dispatch}
+          canCheck={canCheck}
+          onCheck={onCheck}
+          onSkip={onSkip}
+          onSkipToResults={onSkipToResults}
+          say={say}
+          checking={checking}
+          showWhy={showWhy}
+          onToggleWhy={() => toggle("why")}
+          result={result}
+          onTryAgain={onTryAgain}
+          onNext={slide.next}
+          // Not the last when a retry round follows it (§9.3): "Finish"
+          // on a question with more behind it would be untrue.
+          last={position + 1 >= total && !retryFollows(state)}
         />
       }
       overlays={
-        <Overlays
-          showGuide={showGuide}
-          onCloseGuide={() => setPanel(null)}
-          concept={source?.concept || concept?.name || "this question"}
-          source={source ?? null}
-          sourceLoading={sourceLoading}
-          toast={toast}
-          toastKey={toastKey}
-          onCloseToast={clear}
-        />
+        showGuide && (
+          <StudyGuideDrawer
+            concept={source?.concept || concept?.name || "this question"}
+            loading={sourceLoading}
+            section={sectionOf(source)}
+            onClose={() => setPanel(null)}
+          />
+        )
       }
     >
       <QuestionBlock
@@ -426,18 +537,34 @@ export function QuizV2Session({
         onHowChange={setShowHow}
         showing={Boolean(showing)}
         onAsk={onAsk}
+        hint={
+          <HintChip
+            state={state}
+            dispatch={dispatch}
+            canHint={canHint}
+            result={result}
+            onHint={onHint}
+            onTryAgain={onTryAgain}
+          />
+        }
       />
 
-      <HintStack hints={state.hints} />
-
-      <WhyBox
-        open={showWhy}
-        result={result}
-        onReport={onReport}
-        concept={concept?.name}
-        item={item}
-        excerpt={source?.paragraphs[0] ?? null}
-      />
+      {/* Never while a second attempt is on offer: the marks are the key. */}
+      {showWhy && result && revealsKey(result) && (
+        <FeedbackDetails
+          panelRef={whyRef}
+          result={result}
+          onReport={onReport}
+          why={
+            <WhyThisQuestion
+              concept={concept?.name}
+              reasons={whyOf(item)}
+              excerpt={source?.paragraphs[0] ?? null}
+              source={sourceTextOf(item)}
+            />
+          }
+        />
+      )}
     </SessionLayout>
   );
 }
@@ -452,120 +579,36 @@ function advanceOf(
   return result.can_try_again ? tryAgain : next;
 }
 
-/** Where the question came from, for the footer's source key. */
+/** Where the question came from, named once, in what "Why?" opens. */
 function sourceTextOf(item: QuizV2Item): string | null {
   const source = item.source_json;
-  return source ? sourceLabel(source.kind, source.doc_title, source.locator) : null;
+  return source ? sourceLabel(source.kind, source.doc_title, source.locator, source.source_kind) : null;
+}
+
+/** The drawer's section, or none when the material has no passage. */
+function sectionOf(source: QuizV2ItemSource | null | undefined) {
+  if (!source || source.paragraphs.length === 0) return null;
+  return { title: source.title, paragraphs: source.paragraphs, source: source.source || null };
 }
 
 /**
- * What "Why?" opens, under the question (handoff §6.1).
- *
- * Never while a second attempt is on offer: the marks it holds are the key.
- */
-function WhyBox({
-  open,
-  result,
-  onReport,
-  concept,
-  item,
-  excerpt,
-}: {
-  open: boolean;
-  result: QuizV2AnswerResult | null | undefined;
-  onReport: () => void;
-  concept?: string | null;
-  item: QuizV2Item;
-  excerpt: string | null;
-}) {
-  if (!open || !result || !revealsKey(result)) return null;
-  return (
-    <FeedbackDetails
-      result={result}
-      onReport={onReport}
-      why={<WhyThisQuestion concept={concept} reasons={whyOf(item)} excerpt={excerpt} />}
-    />
-  );
-}
-
-/**
- * The drawer and the toast, which float over the question rather than in
- * it (`Quiz Simulation.dc.html`).
- *
- * Together because they share the rule: neither may move the question. A
- * student mid-answer who looks something up, or is told why a button was
- * dark, has to find their work exactly where they left it.
- */
-function Overlays({
-  showGuide,
-  onCloseGuide,
-  concept,
-  source,
-  sourceLoading,
-  toast,
-  toastKey,
-  onCloseToast,
-}: {
-  showGuide: boolean;
-  onCloseGuide: () => void;
-  concept: string;
-  source: QuizV2ItemSource | null;
-  sourceLoading: boolean;
-  toast: { tone: ToastTone; text: string } | null;
-  toastKey: number;
-  onCloseToast: () => void;
-}) {
-  return (
-    <>
-      {showGuide && (
-        <StudyGuideDrawer
-          concept={concept}
-          loading={sourceLoading}
-          section={
-            source && source.paragraphs.length > 0
-              ? {
-                  title: source.title,
-                  paragraphs: source.paragraphs,
-                  source: source.source || null,
-                }
-              : null
-          }
-          onClose={onCloseGuide}
-        />
-      )}
-      {toast && (
-        <QuizToast
-          key={toastKey}
-          tone={toast.tone}
-          text={toast.text}
-          onClose={onCloseToast}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * The footer's three groups, assembled (`Quiz Simulation.dc.html`).
+ * The action row, assembled: "How sure?" leading, then the help, the ghost
+ * opt-out, and the one primary action last (`SessionFooter`).
  *
  * Split out of the session because the session's job is wiring and this is
- * the one branchy piece of it — and because its rule is easy to lose in a
+ * the one branchy piece of it, and because its rule is easy to lose in a
  * longer function: **a dark control says why, out loud, when it is
  * pressed.** A disabled button swallows the click, and the click is the
  * only moment the student is asking what is wrong.
  */
 function Controls({
+  keys,
   state,
   dispatch,
-  answered,
   canCheck,
-  canHint,
-  canSkip,
-  wagerNeeded,
   onCheck,
-  onHint,
   onSkip,
-  onOpenGuide,
+  onSkipToResults,
   say,
   checking,
   showWhy,
@@ -574,167 +617,102 @@ function Controls({
   onTryAgain,
   onNext,
   last,
-  sourceText,
 }: {
+  /** The bar's left end: the keyboard shortcuts button. */
+  keys: React.ReactNode;
   state: QuizV2State;
   dispatch: (event: QuizV2Event) => void;
-  answered: boolean;
   canCheck: boolean;
-  canHint: boolean;
-  canSkip: boolean;
-  wagerNeeded: boolean;
   onCheck: () => void;
-  onHint: () => void;
   onSkip: () => void;
-  onOpenGuide: () => void;
+  onSkipToResults?: () => void;
   say: (tone: ToastTone, text: string) => void;
-  /** The answer is in flight (`4-5-checking`). */
+  /** The answer is in flight. */
   checking: boolean;
-  /** The last Check did not reach the server (`4-5-error`). */
   showWhy: boolean;
   onToggleWhy: () => void;
   /** The marked answer, once there is one. */
   result: QuizV2AnswerResult | null | undefined;
   onTryAgain: () => void;
   onNext: () => void;
-  /** The last question: the CTA says what it does rather than "Continue". */
+  /** The last question: the primary says what it does rather than "Continue". */
   last: boolean;
-  /** Where the question came from, for the source key. */
-  sourceText: string | null;
 }) {
-  // The simulation's three footers (Quiz Simulation.dc.html:630-666,
-  // :1515): answering; a first miss with Try again on offer, which keeps
-  // the Hint key; and the final verdict, where help turns into review.
+  // Three rows: answering; a first miss with Try again on offer, which
+  // keeps the Hint key; and the final verdict, where help turns into "Why?".
   const again = Boolean(result?.can_try_again);
   const final = Boolean(result) && !again;
-  const takeHint = () => {
-    // Handoff ("Hints used: wager set to Unsure."): a student who needed a
-    // hint cannot still claim Certain, and the alternative would poison
-    // the calibration signal A127 is built on.
-    dispatch({ type: "answer/wager", wager: "unsure" });
-    onHint();
-  };
+  const canSkip = canSkipNow(state);
+  // §9.3: the retry round is extra, and its way past is always there: the
+  // row's ghost opt-out, where Skip is in the main round. Not on the last
+  // one's verdict, where the primary already says Finish.
+  const skipToResults = state.round === "retry" && onSkipToResults && !(final && last) && (
+    <Button variant="ghost" onClick={onSkipToResults} data-testid="quiz-v2-retry-skip">
+      Skip to results
+    </Button>
+  );
+
+  if (result) {
+    return (
+      <SessionFooter start={keys}>
+        {final && (
+          <Raised onClick={onToggleWhy} aria-expanded={showWhy} data-testid="quiz-v2-why-open">
+            {showWhy ? "Hide why" : "Why?"}
+          </Raised>
+        )}
+        {skipToResults}
+        <FeedbackCta
+          result={result}
+          onTryAgain={onTryAgain}
+          onNext={onNext}
+          // The last question says what the key does, because "Continue"
+          // at the end of a quiz reads as "there is more" and there is not.
+          nextLabel={last ? "Finish" : "Continue"}
+        />
+      </SessionFooter>
+    );
+  }
+
   return (
     <SessionFooter
-          left={
-            // §3.3's order, left to right: Hint, then Study guide. Help
-            // that belongs to THIS question comes before help that leaves
-            // it — a student reaching for the footer is reaching for a
-            // hint far more often than for the whole guide.
-            <>
-              {!final && (
-                <HintButton
-                  taken={state.hints.length}
-                  disabled={again ? state.hints.length >= HINTS_PER_ITEM : !canHint}
-                  dim={again || !canHint}
-                  data-testid="quiz-v2-hint"
-                  onUse={() => {
-                    if (again) {
-                      // Handoff §6.2: "Using a hint while the Try-again
-                      // banner is showing starts attempt 2 immediately."
-                      if (state.hints.length >= HINTS_PER_ITEM) return;
-                      onTryAgain();
-                      takeHint();
-                      return;
-                    }
-                    if (!canHint) {
-                      say("info", `You have used all ${state.hints.length} hints on this question.`);
-                      return;
-                    }
-                    takeHint();
-                  }}
-                />
-              )}
-              {final && sourceText && (
-                // The citation, as a key: the same drawer, opened from the
-                // name of the thing it opens (:638).
-                <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-source-key">
-                  <span className="text-text-dim">
-                    <Icon name="art-doc" size={16} />
-                  </span>
-                  <span className="max-w-70 truncate">{sourceText}</span>
-                </Raised>
-              )}
-              <Raised size="lg" onClick={onOpenGuide} data-testid="quiz-v2-guide-open">
-                {/* `assets/icons/warn/file.svg` -- the handoff's own
-                    artwork at its own tone. */}
-                <QuizArt name="file" size={16} className="text-warn" />
-                {final ? "Review in study guide" : "Study guide"}
-              </Raised>
-            </>
-          }
-          wager={
-            wagerNeeded || state.wager ? (
-              <WagerTrack
-                value={state.wager}
-                hinted={state.hints.length > 0}
-                disabled={state.phase !== "answering"}
-                // Gone once the answer is marked (`wagerOp`, :1501): it was
-                // a judgement to make before the verdict, and a track left
-                // on screen beside the verdict reads as still adjustable.
-                hidden={Boolean(result)}
-                onChange={(w) => dispatch({ type: "answer/wager", wager: w })}
-              />
-            ) : null
-          }
-          right={
-            result ? (
-              <>
-                {final && (
-                  <Raised
-                    size="lg"
-                    onClick={onToggleWhy}
-                    aria-expanded={showWhy}
-                    data-testid="quiz-v2-why-open"
-                  >
-                    {showWhy ? "Hide why" : "Why?"}
-                  </Raised>
-                )}
-                <FeedbackCta
-                  result={result}
-                  onTryAgain={onTryAgain}
-                  onNext={onNext}
-                  // The handoff's CTA is "Continue"; the last question says
-                  // what it actually does, because "Continue" at the end of
-                  // a quiz reads as "there is more" and there is not.
-                  nextLabel={last ? "Finish" : "Continue"}
-                />
-              </>
-            ) : (
-              <>
-                {/* §6.5: no Skip in the retry round, on a question that has
-                    already come back, or on the last one. */}
-                {offersSkip(state) && (
-                  <SkipButton
-                    open={canSkip}
-                    onSkip={() => {
-                      if (!canSkip) return say("warn", "Use all 3 hints to unlock Skip.");
-                      onSkip();
-                      return say("info", "Skipped. It comes back at the end.");
-                    }}
-                  />
-                )}
-                <CheckButton
-                  ready={canCheck}
-                  checking={checking}
-                  onCheck={() => {
-                    if (canCheck) {
-                      onCheck();
-                      return;
-                    }
-                    // In the order the student will do them: answer, then
-                    // say how sure. Naming the wager while the question is
-                    // still blank sends them to the wrong control.
-                    say(
-                      "info",
-                      !answered ? "Answer the question first." : "Set how sure you are first.",
-                    );
-                  }}
-                />
-              </>
-            )
-          }
+      start={keys}
+      leading={
+        (needsWager(state) || state.wager) && (
+          <HowSure
+            value={state.wager}
+            hinted={state.hints.length > 0}
+            disabled={state.phase !== "answering"}
+            onChange={(wager) => dispatch({ type: "answer/wager", wager })}
+          />
+        )
+      }
+    >
+      {skipToResults}
+      {/* §6.5: no Skip in the retry round, on a question that has already
+          come back, or on the last one. */}
+      {offersSkip(state) && (
+        <SkipButton
+          open={canSkip}
+          onSkip={() => {
+            // Locked: its tooltip says what unlocks it, and a press does
+            // nothing rather than raise a message over the question.
+            if (!canSkip) return;
+            onSkip();
+            return say("info", "Skipped. It comes back at the end.");
+          }}
         />
+      )}
+      <CheckButton
+        ready={canCheck}
+        checking={checking}
+        onCheck={() => {
+          if (canCheck) return onCheck();
+          // The answer is the one thing Check waits for: how sure is
+          // optional.
+          return say("info", "Answer the question first.");
+        }}
+      />
+    </SessionFooter>
   );
 }
 
@@ -743,8 +721,8 @@ function Controls({
  *
  * Read defensively rather than typed into `QuizV2Item`: `generation_meta`
  * is a plaintext bag of enums and numbers (§3.2) whose shape the server
- * owns, and a popover is not worth a type error on a field a future
- * version might word differently.
+ * owns, and a panel is not worth a type error on a field a future version
+ * might word differently.
  */
 function whyOf(item: QuizV2Item): string[] {
   const why = (item.generation_meta as { why?: unknown } | undefined)?.why;
@@ -752,43 +730,123 @@ function whyOf(item: QuizV2Item): string[] {
 }
 
 /**
- * The meta row's six answers (`Quiz Simulation.dc.html`).
+ * The prompt's row: the prompt (`children`), the "How to answer" button on
+ * its first line, and that button's popover.
  *
- * A function rather than an inline object because it is six independent
- * reads of several different sources, and reading it beside the layout is
- * how you check that the concept chip comes from the same question the
- * body is showing.
+ * A house `Popover` over the question rather than a block pushed in under
+ * it: a student who asks what the controls do is looking AT the controls,
+ * and moving them down the page as they ask is the opposite of an answer.
+ *
+ * It hangs from the whole ROW, not from the button, so it opens under the
+ * prompt's last line and never over the prompt. On a phone it is the row's
+ * width, which is the card's: hung from the button it was a 320px card over
+ * a 316px column, covering the prompt it was opened to explain.
  */
-function metaOf(
-  state: QuizV2State,
-  item: QuizV2Item,
-  concept: QuizV2SessionConcept | undefined,
-): SessionMeta {
-  return {
-    concept: concept?.name,
-    conceptColor: concept ? CONCEPT_DOT[tierOf(concept.mastery)] : null,
-    source: item.source_json ? (
-      <QuizSourceChip
-        kind={item.source_json.kind}
-        docTitle={item.source_json.doc_title}
-        locator={item.source_json.locator}
-      />
-    ) : null,
-    returning: item.is_returning === true,
-    retry: state.round === "retry",
-    wager: state.wager ? (WAGERS.find((w) => w.value === state.wager)?.label ?? null) : null,
-  };
+function PromptRow({
+  item,
+  typeName,
+  open,
+  onOpenChange,
+  aside,
+  children,
+}: {
+  item: QuizV2Item;
+  typeName?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Beside "?", before it: the Hint button. */
+  aside?: React.ReactNode;
+  /** The prompt. */
+  children: React.ReactNode;
+}) {
+  const howRef = React.useRef<HTMLButtonElement>(null);
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>
+        <div className="flex items-start gap-3">
+          {children}
+          {aside}
+          <Tooltip content="How to answer">
+            <PopoverTrigger asChild>
+              <Button
+                ref={howRef}
+                aria-label="How to answer this question"
+                className={cn(
+                  // A 28px round on the prompt's 25px first line: a pixel up
+                  // centres it on that line. 32px under a finger, on a phone.
+                  "-mt-px size-7 shrink-0 justify-center rounded-full p-0 text-text-muted max-md:-mt-1 max-md:size-8",
+                  open && "border-accent bg-sap-50 text-brand-forest",
+                )}
+                data-testid="quiz-v2-how-to"
+              >
+                {/* The app's icon set has no question mark. */}
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
+                </svg>
+              </Button>
+            </PopoverTrigger>
+          </Tooltip>
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        label="How to answer"
+        side="bottom"
+        align="end"
+        // Over the question, under the leave dialog and the drawer: a
+        // house popover's own layer is above both. The row's width on a
+        // phone (Radix names its anchor's width), the card's own above.
+        className="z-150 gap-2 p-3 max-md:w-(--radix-popover-trigger-width)"
+        data-testid="quiz-v2-how-to-popover"
+        // It stays while the student tries the controls it describes: a
+        // press on the question does not dismiss it.
+        onInteractOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          // Focus goes back to the "?" only when closing left it nowhere.
+          // A new question has already taken it (A135), and a student who
+          // clicked into the answer keeps their place.
+          event.preventDefault();
+          if (document.activeElement === document.body) howRef.current?.focus();
+        }}
+      >
+        <div className="flex items-center gap-2">
+          {/* The type's name, once: the popover's own header. */}
+          <span className="flex-1 text-base font-semibold text-text">{typeName ?? "How to answer"}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close"
+            className="size-7 justify-center p-0 text-text-muted max-md:size-8"
+            data-testid="quiz-v2-how-to-close"
+          >
+            <Icon name="x" size={12} />
+          </Button>
+        </div>
+        <HowToAnswer type={item.type} variant={item.variant} />
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /**
- * The prerequisite banner, the question, the how-to popover and the type's
- * own renderer — the part of the screen the student is actually reading.
+ * The question card: the prompt, the how-to beside its first line, and the
+ * type's own renderer under it, one gap apart.
  *
  * Split out of the session because the session's job is wiring, and this
  * is the one piece of it that is layout. It takes the question's focus ref
  * so a new question still lands a keyboard user on the question (A135).
  */
-const QuestionBlock = React.forwardRef<HTMLDivElement, {
+const QuestionBlock = React.forwardRef<HTMLElement, {
   item: QuizV2Item;
   state: QuizV2State;
   dispatch: (event: QuizV2Event) => void;
@@ -800,140 +858,78 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
   onHowChange: (open: boolean) => void;
   showing: boolean;
   onAsk?: TypeProps["onAsk"];
+  /** The Hint button, beside "?" (`HintChip`). */
+  hint?: React.ReactNode;
 }>(function QuestionBlock(
-  { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk },
+  { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk, hint },
   ref,
 ) {
-  const { Component } = rendererFor(item.type);
-  const howRef = React.useRef<HTMLButtonElement>(null);
+  const { Component, ownStem } = rendererFor(item.type);
+  const marked = showing ? state.result : null;
+  // The setup text. A few types place it themselves; for every other one
+  // it is drawn here, once, so a stem is never served and not shown.
+  const stem = ownStem ? "" : stemOf(item.payload);
   return (
-      <div
-        ref={ref}
-        tabIndex={-1}
-        // The heading a screen reader lands on after Next. Without it the
-        // student is told only that something changed.
-        aria-label={`Question ${done + 1} of ${total}`}
-        // The simulator has no box here: the warm-up, the prompt and the
-        // answer are children of the 18px column (:229). This one exists
-        // for the screen reader's landing, so it keeps the column's gap.
-        className="flex flex-col gap-stack outline-none"
-        data-testid="quiz-v2-question"
-      >
-        {item.is_prereq_warmup && (
-          // §6.6: this concept rests on one the student has not got yet,
-          // so the quiz asks the earlier thing first — and says so, or a
-          // question about last month's material looks like a mistake.
-          <div
-            role="status"
-            className={cn(
-              "flex items-center gap-3 rounded-md bg-info-soft px-4.5 py-3 text-base",
-              s.up,
-            )}
-            data-testid="quiz-v2-warmup"
-          >
-            <Icon name="art-bulb" size={18} />
-            <span className="font-semibold">
-              A warm-up first — this one builds on something earlier.
-            </span>
-          </div>
-        )}
-        <div className="flex items-start gap-3">
-          <h2
-            // The simulation's prompt (Quiz Simulation.dc.html:237): the UI
-            // sans at 700, line-height 1.3, -0.01em, wrapped `pretty`. Its
-            // 28px is 22 here (brief §4). The handoff's prose (§4.2) gives
-            // prompts and screen titles one face, Aleo 600; the simulation
-            // only sets its screen TITLES in Aleo and asks every question
-            // in the sans, and the simulation is what is being ported.
-            className="m-0 min-w-0 flex-1 text-2xl leading-[1.3] font-bold tracking-[-0.01em] text-pretty"
-            data-testid="quiz-v2-prompt"
-          >
-            {String(item.payload.prompt ?? "")}
-          </h2>
-          {/* A house `Popover` over the question rather than a block pushed
-              in under it: a student who asks what the controls do is
-              looking AT the controls, and moving them down the page as
-              they ask is the opposite of an answer. */}
-          <Popover open={showHow} onOpenChange={onHowChange}>
-            <Tooltip content="How to answer">
-              <PopoverTrigger asChild>
-                <Button
-                  ref={howRef}
-                  aria-label="How to answer this question"
-                  className={cn(
-                    // The house button as a 32px round: on the 22px prompt
-                    // it sits 2px up to centre on the first line.
-                    "-mt-0.5 size-8 shrink-0 justify-center rounded-full p-0 text-text-muted",
-                    showHow && "border-brand-forest-bright bg-sap-50 text-brand-forest",
-                  )}
-                  data-testid="quiz-v2-how-to"
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
-                  </svg>
-                </Button>
-              </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent
-              label="How to answer"
-              side="bottom"
-              align="end"
-              // The session's own layer (`--z-overlay`): over the question,
-              // under the leave dialog and the drawer.
-              className="z-150 gap-2 p-3"
-              data-testid="quiz-v2-how-to-popover"
-              // It stays while the student tries the controls it describes:
-              // a press on the question does not dismiss it.
-              onInteractOutside={(event) => event.preventDefault()}
-              onCloseAutoFocus={(event) => {
-                // Focus goes back to the "?" only when closing left it
-                // nowhere. A new question has already taken it (A135), and
-                // a student who clicked into the answer keeps their place.
-                event.preventDefault();
-                if (document.activeElement === document.body) howRef.current?.focus();
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <span className="flex-1 text-base font-bold">{typeName ?? "How to answer"}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onHowChange(false)}
-                  aria-label="Close"
-                  className="size-7 justify-center p-0 text-text-muted"
-                  data-testid="quiz-v2-how-to-close"
-                >
-                  <Icon name="x" size={12} />
-                </Button>
-              </div>
-              <HowToAnswer type={item.type} typeName={typeName} variant={item.variant} />
-            </PopoverContent>
-          </Popover>
-        </div>
-
-        {/* §5.2's verdict motion. Wrong SHAKES, correct POPS, partly
-            does neither — the component itself moves, not a banner over
-            it, so the thing that reacts is the thing the student just
-            touched. Keyed on the attempt so a second wrong answer shakes
-            again instead of sitting at the end of its keyframes; `partial`
-            and the ungraded outcomes deliberately get no class at all. */}
-        <div
-          key={`ans:${state.result?.outcome ?? "open"}:${state.attempt}`}
-          className={cn(
-            showing && state.result?.outcome === "wrong" && s.shake,
-            showing && state.result?.outcome === "correct" && s.pop,
-          )}
+    <section
+      ref={ref}
+      tabIndex={-1}
+      // The region a screen reader lands on after Continue. Without it the
+      // student is told only that something changed.
+      aria-label={`Question ${done + 1} of ${total}`}
+      className={cn(CARD, "gap-5 p-6 outline-none max-md:p-4")}
+      data-testid="quiz-v2-question"
+    >
+      {item.is_returning === true && (
+        // §9.2: the student skipped this one and it has come back.
+        <Chip
+          variant="info"
+          className="self-start"
+          icon={<Icon name="clock" size={12} />}
+          data-testid="quiz-v2-returning"
         >
+          Skipped earlier
+        </Chip>
+      )}
+      {item.is_prereq_warmup && (
+        // §6.6: this concept rests on one the student has not got yet, so
+        // the quiz asks the earlier thing first, and says so, or a question
+        // about last month's material looks like a mistake.
+        <div
+          role="status"
+          className={cn("flex items-center gap-2.5 border-info/30 bg-info-soft text-base text-text", NOTICE)}
+          data-testid="quiz-v2-warmup"
+        >
+          <span className="shrink-0 text-info">
+            <Icon name="art-bulb" size={16} />
+          </span>
+          A warm-up first: this one builds on something earlier.
+        </div>
+      )}
+      <PromptRow item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange} aside={hint}>
+        <h2
+          // The Tutor's question (`learn/question/QuestionCard`): the serif
+          // at 18px/600, line-height 1.4.
+          className="m-0 min-w-0 flex-1 font-serif text-xl leading-[1.4] font-semibold text-pretty text-text [overflow-wrap:anywhere]"
+          data-testid="quiz-v2-prompt"
+        >
+          {String(item.payload.prompt ?? "")}
+        </h2>
+      </PromptRow>
+
+      <StemBox text={stem} />
+
+      {/* §5.2's verdict motion. Wrong SHAKES, correct POPS, partly does
+          neither: the answer itself moves, not a banner over it, so the
+          thing that reacts is the thing the student just touched. Keyed on
+          the attempt so a second wrong answer shakes again instead of
+          sitting at the end of its keyframes. */}
+      <div
+        key={`ans:${state.result?.outcome ?? "open"}:${state.attempt}`}
+        className={cn(
+          marked?.outcome === "wrong" && s.shake,
+          marked?.outcome === "correct" && s.pop,
+        )}
+      >
         <Component
           payload={item.payload}
           draft={state.draft}
@@ -941,20 +937,20 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           onAsk={onAsk}
           locked={state.phase !== "answering"}
           result={
-            showing && revealsKey(state.result!)
-              ? {
-                  outcome: state.result!.outcome,
-                  parts: partMap(state.result!),
-                  key: state.result!.key,
-                }
+            marked && revealsKey(marked)
+              ? { outcome: marked.outcome, parts: partMap(marked), key: marked.key }
               : null
           }
         />
-        </div>
       </div>
-
+    </section>
   );
 });
+
+/** A payload's setup text, or "" when it has none worth a box. */
+function stemOf(payload: Record<string, unknown>): string {
+  return typeof payload.stem === "string" ? payload.stem.trim() : "";
+}
 
 /** The grader's part marks, in the shape a renderer marks its own parts with. */
 function partMap(result: { feedback: { parts: { label: string; correct: boolean | null }[] } }) {

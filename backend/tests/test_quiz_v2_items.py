@@ -1,10 +1,9 @@
 """Answering one question (step 18; spec §5, §7, §8, §9.2).
 
 The order inside `answer` is what these tests are mostly about. Grade, save,
-write evidence, then XP, then the misconception feed, then reveal — and
-every step after a failure must not happen, because a student whose answer
-was not counted has not demonstrated anything and must not be charged or
-credited for it.
+write evidence, then the misconception feed, then reveal — and every step
+after a failure must not happen, because a student whose answer was not
+counted has not demonstrated anything.
 
 The key reveal being LAST is the one to keep: a request that dies between
 grading and saving has shown the student nothing (invariant 6).
@@ -27,7 +26,6 @@ class FakeStore:
         self.status = status
         self.responses: list[dict] = []
         self.events: list[dict] = []
-        self.xp: list[tuple[str, int]] = []
         self.returning: list[tuple[str, int]] = []
         self.key_reads = 0
         self.item = {
@@ -39,15 +37,37 @@ class FakeStore:
             "secondary_concept_ids": [],
             "question_hash": "h1",
             "is_returning": False,
-            "generation_meta": {"gate": "verified"},
+            # Trov #175: written from course material, so it may count.
+            "generation_meta": {"gate": "verified", "key_source": "course_material"},
             "session": {"id": "qs_1", "status": status},
         }
 
     # the bits items.py uses
     MAIN = store.MAIN
+    RETRY_ROUND = store.RETRY_ROUND
+    IN_PROGRESS = store.IN_PROGRESS
+    RETRY = store.RETRY
     ABANDONED = store.ABANDONED
     COMPLETED = store.COMPLETED
     FAILED = store.FAILED
+
+    def reopen(self, session, *, user_id, retry_round=False):
+        if session.get("status") != store.ABANDONED:
+            return session
+        session = {**session, "status": store.RETRY if retry_round else store.IN_PROGRESS,
+                   "abandoned_at": None}
+        self.item["session"] = session
+        return session
+
+    def max_hint_rung(self, item_id):
+        """From the hint events this fake logged, as the real ledger reads."""
+        return max((int(e["meta"].get("rung") or 0) for e in self.events
+                    if e["type"] == "hint" and e["item_id"] == item_id), default=0)
+
+    def settle_ungraded(self, response_id, *, outcome, credit):
+        for row in self.responses:
+            if row["id"] == response_id and row["outcome"] == "ungraded":
+                row.update(outcome=outcome, credit=credit, grader="self")
 
     def get_item(self, item_id, *, user_id):
         return self.item if item_id == "qi_1" else None
@@ -83,9 +103,6 @@ class FakeStore:
         self.responses.append(row)
         return row
 
-    def set_response_xp(self, response_id, delta):
-        self.xp.append((response_id, delta))
-
     def log_item_event(self, *, session_id, event_type, item_id=None, meta=None):
         self.events.append({"type": event_type, "item_id": item_id,
                             "meta": meta or {}})
@@ -110,10 +127,6 @@ def refuse(_mapped):
     raise AssertionError("evidence must not be written here")
 
 
-def sync_xp(_user_id, _response_id):
-    return 118, 23410
-
-
 def body(correct=True, **kw):
     answer = {"selected": [0]} if correct else {"selected": [1]}
     base = {"round": store.MAIN, "attempt": 1, "answer": answer,
@@ -123,8 +136,7 @@ def body(correct=True, **kw):
 
 
 def answer(fake, **kw):
-    options = {"user_id": "u1", "body": body(), "commit_evidence": commit,
-               "sync_xp": sync_xp}
+    options = {"user_id": "u1", "body": body(), "commit_evidence": commit}
     options.update(kw)
     return items.answer("qi_1", **options)
 
@@ -145,10 +157,20 @@ def test_the_mastery_change_comes_back_with_the_answer(fake):
     assert out["mastery"]["concepts"][0]["after"] == 0.64
 
 
-def test_xp_follows_the_evidence(fake):
-    out = answer(fake)
-    assert out["xp"] == {"delta": 118, "total": 23410, "enabled": True}
-    assert fake.xp == [("qr_0", 118)]
+@pytest.mark.parametrize("meta", [
+    {"gate": "verified", "key_source": "not_course_material"},
+    {"gate": "verified", "key_source": "ungrounded"},
+    # stored before the key source was recorded: unknown never counts
+    {"gate": "verified"},
+])
+def test_a_key_not_from_course_material_is_practice(fake, meta):
+    """Trov #175: only a key written from course material counts. The answer
+    is graded and stored; nothing reaches the writer, and the reason says
+    practice."""
+    fake.item["generation_meta"] = meta
+    out = answer(fake, commit_evidence=refuse)
+    assert out["mastery"] == {"moved": False, "unmoved_reason": "practice_only", "concepts": []}
+    assert len(fake.responses) == 1
 
 
 def test_the_feedback_never_carries_the_client_request_id_back(fake):
@@ -168,42 +190,6 @@ def test_an_excluded_answer_moves_nothing_and_says_why(fake):
     out = answer(fake, commit_evidence=refuse)
     assert out["mastery"]["moved"] is False
     assert out["mastery"]["unmoved_reason"]
-
-
-def test_an_answer_that_moved_nothing_earns_no_xp(fake):
-    """A student whose answer was not counted has not demonstrated
-    anything."""
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse)
-    assert out["xp"]["delta"] == 0
-    assert fake.xp == []
-
-
-def test_an_answer_that_moved_nothing_keeps_the_xp_the_header_shows(fake):
-    """With XP on, "nothing moved" is +0 on the same total. It used to be
-    `enabled: False`, the flag-off answer, and the header's star vanished
-    after any practice question."""
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse,
-                 xp_now=lambda _user: {"total": 23410, "delta": 0, "enabled": True})
-    assert out["xp"] == {"delta": 0, "total": 23410, "enabled": True}
-    assert fake.xp == []
-
-
-def test_an_answer_that_moved_nothing_shows_no_xp_while_xp_is_off(fake):
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse,
-                 xp_now=lambda _user: {"total": 0, "delta": 0, "enabled": False})
-    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
-
-
-def test_a_counted_answer_shows_no_xp_while_xp_is_off(fake):
-    """The sync answers None when the flag is off. A (0, 0) passed through
-    as numbers read "0 XP" in the header of a student with no mastery XP."""
-    out = answer(fake, sync_xp=lambda _user, _response: None)
-    assert out["mastery"]["moved"] is True
-    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
-    assert fake.xp == []
 
 
 def test_an_answer_that_moved_nothing_closes_no_misconception(fake):
@@ -240,6 +226,47 @@ def test_the_same_submission_twice_returns_the_stored_result(fake):
     assert len(fake.responses) == 1
 
 
+def test_a_replayed_answer_has_the_shape_of_a_first_answer(fake):
+    """The client reads `mastery` and `can_try_again` off every answer. A
+    replay used to come back without either, and the feedback card broke on
+    the retried request it was meant to rescue."""
+    first = answer(fake, body=body(client_request_id="abc"))
+    second = answer(fake, body=body(client_request_id="abc"))
+    assert set(second) == set(first)
+    assert second["key"] == first["key"]
+    assert second["feedback"] == first["feedback"]
+    assert second["can_try_again"] is False
+    # The first request wrote the evidence. This one wrote none and says so.
+    assert second["mastery"] == {
+        "moved": False, "unmoved_reason": items.REPLAYED, "concepts": []}
+
+
+def test_a_replayed_held_back_answer_has_the_same_shape_too(fake):
+    first = answer(fake, body=body(correct=False, client_request_id="abc"))
+    second = answer(fake, body=body(correct=False, client_request_id="abc"))
+    assert set(second) == set(first)
+    assert second["can_try_again"] is True
+    assert second["mastery"]["concepts"] == []
+
+
+def test_the_loser_of_a_double_tap_gets_the_same_shape(fake):
+    """Two taps of Check race: the second insert is a no-op and that request
+    is answered from the winner's row."""
+    first = answer(fake, body=body())
+    seen = fake.responses_for
+    calls = {"n": 0}
+
+    def nothing_stored_yet_then_the_winner(item_ids):
+        calls["n"] += 1
+        return {"qi_1": []} if calls["n"] == 1 else seen(item_ids)
+
+    fake.responses_for = nothing_stored_yet_then_the_winner
+    second = answer(fake, body=body(), commit_evidence=refuse)
+    assert set(second) == set(first)
+    assert second["mastery"]["moved"] is False
+    assert len(fake.responses) == 1
+
+
 def test_a_different_submission_to_an_answered_item_is_refused(fake):
     answer(fake, body=body(client_request_id="abc"))
     with pytest.raises(QuizV2Error) as caught:
@@ -249,9 +276,9 @@ def test_a_different_submission_to_an_answered_item_is_refused(fake):
 
 def test_a_second_grading_is_never_run_for_one_attempt(fake):
     answer(fake, body=body(client_request_id="abc"))
-    answer(fake, body=body(client_request_id="abc"))
+    # Evidence is written once: a replay that reached the writer would raise.
+    answer(fake, body=body(client_request_id="abc"), commit_evidence=refuse)
     assert len(fake.responses) == 1
-    assert len(fake.xp) == 1
 
 
 # ── Try again (§9.2) ────────────────────────────────────────────────────────
@@ -350,6 +377,7 @@ def test_a_replayed_first_attempt_shows_everything_once_the_second_exists(fake):
 
 
 def test_the_retry_round_shows_its_one_answer_in_full(fake):
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(correct=False, round="retry", wager=None))
     assert out["key"] == ITEMS["mc"]["key"]
 
@@ -372,10 +400,12 @@ def test_a_third_attempt_is_refused(fake):
     answer(fake, body=body(correct=False, attempt=2))
     with pytest.raises(QuizV2Error) as caught:
         answer(fake, body=body(attempt=3))
-    assert caught.value.code is QuizV2ErrorCode.ATTEMPT_NOT_ALLOWED
+    # Refused before anything is graded: the table holds attempts 1 and 2.
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
 
 
 def test_try_again_is_not_offered_in_the_retry_round(fake):
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(correct=False, round="retry", wager=None))
     assert out["can_try_again"] is False
 
@@ -383,15 +413,17 @@ def test_try_again_is_not_offered_in_the_retry_round(fake):
 # ── the wager (§9.2) ────────────────────────────────────────────────────────
 
 
-def test_the_main_round_requires_a_stated_confidence(fake):
-    with pytest.raises(QuizV2Error) as caught:
-        answer(fake, body=body(wager=None))
-    assert caught.value.code is QuizV2ErrorCode.WAGER_REQUIRED
+def test_the_main_round_takes_an_answer_with_no_stated_confidence(fake):
+    """Owner decision 2026-12-09: the wager is optional. With none, the
+    answer is graded like any other."""
+    out = answer(fake, body=body(wager=None))
+    assert out["outcome"] == "correct"
 
 
 def test_the_retry_round_does_not(fake):
     """The wager is a calibration signal about a first encounter; asking for
     one on a question they have already seen measures their memory."""
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(round="retry", wager=None))
     assert out["outcome"] == "correct"
 
@@ -399,13 +431,59 @@ def test_the_retry_round_does_not(fake):
 # ── a closed session ────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("status", [store.ABANDONED, store.COMPLETED, store.FAILED])
+@pytest.mark.parametrize("status", [store.COMPLETED, store.FAILED])
 def test_a_closed_session_takes_no_more_answers(monkeypatch, status):
     fake = FakeStore(status=status)
     monkeypatch.setattr(items, "store", fake)
     with pytest.raises(QuizV2Error) as caught:
         answer(fake)
     assert caught.value.code is QuizV2ErrorCode.SESSION_CLOSED
+
+
+def test_a_left_quiz_reopens_when_the_student_answers(monkeypatch):
+    """§9.2: Leave keeps a quiz resumable, so answering one reopens it."""
+    fake = FakeStore(status=store.ABANDONED)
+    monkeypatch.setattr(items, "store", fake)
+    out = answer(fake)
+    assert out["outcome"] == "correct"
+    assert fake.item["session"]["status"] == store.IN_PROGRESS
+
+
+def test_a_left_retry_round_reopens_as_the_retry_round(monkeypatch):
+    fake = FakeStore(status=store.ABANDONED)
+    fake.item["is_spare"] = True
+    monkeypatch.setattr(items, "store", fake)
+    answer(fake, body=body(round="retry", wager=None))
+    assert fake.item["session"]["status"] == store.RETRY
+
+
+# ── what the server decides, not the body (review of #985) ──────────────────
+
+
+def test_a_main_question_cannot_be_answered_as_the_retry_round(fake):
+    """A revealed main item re-posted as `retry` would be graded again."""
+    answer(fake, body=body(correct=False))
+    with pytest.raises(QuizV2Error) as caught:
+        answer(fake, body=body(round="retry", wager=None))
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
+
+
+def test_the_help_an_answer_had_is_the_hints_served(fake):
+    """`hints_used: 0` in the body after three hints counts as three."""
+    for rung in (1, 2, 3):
+        items.hint("qi_1", user_id="u1", rung=rung)
+    answer(fake, body=body(hints_used=0))
+    assert fake.responses[-1]["hints_used"] == 3
+
+
+@pytest.mark.parametrize("field,value", [
+    ("wager", "maybe"), ("time_ms", -5), ("time_ms", "soon"), ("attempt", 0),
+])
+def test_a_malformed_answer_body_is_a_400_not_a_500(fake, field, value):
+    with pytest.raises(QuizV2Error) as caught:
+        answer(fake, body={**body(), field: value})
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
+    assert fake.responses == []
 
 
 def test_an_item_that_is_not_yours_is_not_found(fake):
@@ -504,7 +582,20 @@ def test_skip_anytime_still_lets_a_question_come_back_only_once(fake):
     assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
 
 
+def _three_hints(fake):
+    for rung in (1, 2, 3):
+        items.hint("qi_1", user_id="u1", rung=rung)
+
+
+def test_skip_reads_the_hints_served_not_the_body(fake):
+    """Posting `hints_taken: 3` without opening a hint stays locked."""
+    with pytest.raises(QuizV2Error) as caught:
+        items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
+    assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
+
+
 def test_a_skipped_item_moves_to_the_end(fake):
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     assert out["position"] == 6
     assert fake.returning == [("qi_1", 6)]
@@ -515,6 +606,7 @@ def test_a_skipped_item_lands_past_the_questions_still_being_written(fake):
     filled at its own position. "One past what I can see" would be a slot
     that is about to be taken."""
     fake.item["session"]["plan"] = {"slots": [{"position": n} for n in range(12)]}
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=2)
     assert out["position"] == 12
 
@@ -522,11 +614,13 @@ def test_a_skipped_item_lands_past_the_questions_still_being_written(fake):
 def test_a_skipped_item_lands_past_every_stored_row(fake):
     """Spares share the numbering, and sit after the plan."""
     fake.stored_last = 14
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     assert out["position"] == 15
 
 
 def test_an_item_can_only_come_back_once(fake):
+    _three_hints(fake)
     items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     with pytest.raises(QuizV2Error):
         items.skip("qi_1", user_id="u1", hints_taken=3, last_position=6)
@@ -543,7 +637,7 @@ def test_a_self_assessment_is_never_evidence(fake):
     out = items.self_assess("qi_1", user_id="u1", got_it=True)
     assert out["mastery"]["moved"] is False
     assert out["mastery"]["unmoved_reason"] == "self_assessed"
-    assert out["xp"]["delta"] == 0
+    assert "xp" not in out
 
 
 def test_a_self_assessment_is_stored_under_its_own_grader(fake):

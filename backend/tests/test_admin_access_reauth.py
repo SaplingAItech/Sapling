@@ -1,9 +1,9 @@
 """P1-15: admin routes that change who can use the platform need the step-up.
 
 Removing a user's access, approving or revoking allowlist addresses, setting
-or dropping an LLM budget (a `0` budget means no LLM work at all) and deleting
-a role (it revokes the role from every holder and drops its flag rules) used to
-need only `require_admin`, the 12-hour window. They now use
+a student's AI plan or a tier's AI limit (a `0` limit means no AI work at
+all) and deleting a role (it revokes the role from every holder and drops its flag rules) used to
+need only `require_admin`, the 3-day window. They now use
 `require_admin_recent`, the same 30-minute window as `/roles/assign` and
 `/roles/revoke`: an older admin session gets 401 `reauth_required`, which the
 admin UI's `fetchJSON` turns into the "sign in again" banner.
@@ -34,9 +34,9 @@ ROUTES = [
     ("post", "/api/admin/allowlist/approve-bulk", {"emails": ["a@bu.edu"]}, "approve_allowlist_bulk"),
     ("post", "/api/admin/allowlist/revoke", {"email": "a@bu.edu"}, "revoke_allowlist"),
     ("delete", "/api/admin/roles/role_tutor", None, "delete_role"),
-    ("put", "/api/admin/llm/budgets",
-     {"scope": "user", "subject": "user_target", "daily_token_limit": 0}, "set_budget"),
-    ("delete", "/api/admin/llm/budgets/user/user_target", None, "delete_budget"),
+    ("put", "/api/admin/llm/users/user_target/plan",
+     {"tier": "free", "limit_mode": "custom", "daily_usd_limit": 0}, "set_plan"),
+    ("put", "/api/admin/llm/tiers/free", {"name": "Free", "daily_usd_limit": 0}, "set_tier"),
 ]
 
 
@@ -68,9 +68,9 @@ def handlers_stubbed():
          patch.object(admin_routes, "_role_slug", return_value="tutor"), \
          patch.object(admin_routes, "log_admin_action"), \
          patch.object(admin_routes, "record_flag_change"), \
-         patch.object(admin_llm, "table", db), \
-         patch.object(admin_llm, "_subject_exists", return_value=True), \
-         patch.object(admin_llm, "log_admin_action"), \
+         patch.object(admin_llm.ai_plans, "set_plan", return_value={"tier": "free"}), \
+         patch.object(admin_llm.ai_plans, "update_tier", return_value=[]), \
+         patch.object(admin_llm.ai_plans, "list_tiers", return_value=[]), \
          patch.object(admin_llm.feature_flags, "flag_variant", return_value="off"):
         yield
 
@@ -82,7 +82,7 @@ def _call(client, method, path, body, age_s):
 
 @pytest.mark.parametrize(("method", "path", "body", "handler"), ROUTES)
 def test_a_session_past_the_step_up_window_must_reauthenticate(client, method, path, body, handler):
-    """35 minutes old: fine for `require_admin` (12 h), too old for these."""
+    """35 minutes old: fine for `require_admin` (3 days), too old for these."""
     resp = _call(client, method, path, body, WINDOW + 5 * 60)
     assert resp.status_code == 401, (handler, resp.text)
     assert resp.json()["detail"]["code"] == "reauth_required"

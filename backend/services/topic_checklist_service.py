@@ -17,12 +17,15 @@ from pydantic_ai.usage import RunUsage
 
 from agents._resilience import SINGLE_ATTEMPT_SETTING
 from agents._run import run_agent_sync
+from services.custom_courses import screened_description, screened_label
 from agents.topic_checklist import (
     CHECKLIST_LIMITS, PROMPT_VERSION, TopicOutline, checklist_model_names, normalized_name,
     topic_checklist_agent,
 )
 from db.connection import page_all, table
-from learning.bkt import in_mastered_tier, is_weak, stored_score
+from learning.bkt import is_weak, stored_score
+from learning.learner_state import read_states
+from learning.params import BAND_DEVELOP_MAX
 from services import assessment_links
 from services.academics import (
     current_term,
@@ -33,6 +36,7 @@ from services.academics import (
 )
 from services.encryption import bind, decrypt_if_present, decrypt_json, encrypt_json
 from services.exam_proximity import is_assessment
+from services.prompt_safety import neutralize_delimiters, wrap_untrusted
 from services.request_limits import check_rate_limit
 from services import ai_budget, checklist_budget, events_service
 from services.checklist_budget_run import ChecklistDispatches
@@ -102,7 +106,7 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
         raise HTTPException(404, "Semester not found.")
     # No deleted_at filter: nothing ever soft-deleted a catalog course, and
     # the column is dropped (#771, 20261106055333_state_machines_audit).
-    courses = table("courses").select("id,course_code,course_name,description", filters={
+    courses = table("courses").select("id,course_code,course_name,description,owner_user_id", filters={
         "id": f"eq.{course_id}",
     }, limit=1)
     if not courses:
@@ -122,6 +126,8 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
     return {
         "course": courses[0], "enrollment_id": enrollment_id,
         "offering_id": chosen, "semester": terms[chosen].get("label", ""),
+        # whose skills `present` reads (spec §13 A160)
+        "user_id": user_id,
     }
 
 
@@ -246,9 +252,19 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     acc = _SourceBudget(evidence=evidence)
     add_source = acc.add
 
-    add_source("course-description", "BU course description", course.get("description"))
+    # A course the student typed (services/custom_courses.py) is no BU
+    # course: it has no catalog description or catalog chunks, and its code
+    # may name a BU course it is not.
+    owned = bool(course.get("owner_user_id"))
+    if not owned:
+        add_source("course-description", "BU course description", course.get("description"))
+    else:
+        # What the student wrote about their own course: a source like their
+        # uploads (untrusted data, per the prompt), never labelled catalog.
+        add_source("course-description", "The student's own description of this course",
+                   screened_description(course.get("description")))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
-    catalogs = table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
+    catalogs = [] if owned else table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
         "course_id": f"eq.{course['course_code']}", "category": "eq.catalog",
     }, order="created_at.desc,id", limit=5)
     for row in catalogs:
@@ -271,7 +287,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         add_source(f"document:{row['id']}", row["file_name"], text)
 
     assessments, assessments_left_out = _assessments(
-        scope, "id,title,due_date,assignment_type,notes" if evidence else "id,title,due_date,assignment_type",
+        scope, "id,title,due_date,assignment_type,notes,origin" if evidence
+        else "id,title,due_date,assignment_type",
     )
     for row in assessments:
         if len(row["title"]) > 256:
@@ -279,7 +296,14 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
             row["title"] = row["title"][:256]
         notes = (decrypt_if_present(row.pop("notes", None), bind=bind("assignments", "notes", row))
                  or "") if evidence else ""
-        add_source(f"assessment:{row['id']}", row["title"], f"{row['title']}\n{notes}")
+        text = f"{row['title']}\n{notes}"
+        if row.pop("origin", None) == "mcp":
+            # A deadline Claude added through the Sapling MCP: its title and
+            # notes are agent text, so they reach the model in the untrusted
+            # envelope (an app row's are the student's own, as before).
+            row["title"] = neutralize_delimiters(row["title"])
+            text = wrap_untrusted(text, source="a deadline Claude saved for the student")
+        add_source(f"assessment:{row['id']}", row["title"], text)
 
     # Tracked graph concepts are evidence for material already processed; scores
     # are excluded from the prompt/hash because they change independently.
@@ -289,7 +313,11 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     for edge_id, text in relationships:
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
-        "course": {"code": course["course_code"], "name": course["course_name"]},
+        "course": {"code": screened_label(course["course_code"], "") if owned else course["course_code"],
+                   "name": screened_label(course["course_name"]) if owned else course["course_name"],
+                   # Only a typed course carries the key (the agent's neutral
+                   # wording), so a catalog course's payload and hash are unchanged.
+                   **({"owned": True} if owned else {})},
         "sources": acc.sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
         # What a topic's concept_ids may name. In the hash, so a graph that
@@ -333,7 +361,7 @@ def _parse_timestamp(value: str | None) -> datetime | None:
 
 def _enrollment_items(enrollment_id: str) -> list[dict]:
     """The enrollment's exams and assignments, every date, soonest first."""
-    return table("assignments").select("id,title", filters={
+    return table("assignments").select("id,title,due_date,assignment_type", filters={
         "enrollment_id": f"eq.{enrollment_id}",
     }, order="due_date.asc,id", limit=MAX_ITEMS) or []
 
@@ -353,10 +381,42 @@ def assessment_concepts(user_id: str, course_id: str, enrollment_id: str) -> dic
         outline, _tracked_nodes(user_id, course_id), _enrollment_items(enrollment_id))
 
 
+def _shown_skills(user_id: str | None, nodes: list[dict]) -> dict[str, float | None] | None:
+    """Spec §13 A160: each tracked node's skill as every other screen shows it
+    (`graph_service._attach_skill`'s rule): the decayed belief once the
+    concept has a graded answer of its own, else None (Not started). None for
+    the whole map when it cannot be read; the checklist then falls back to the
+    stored scores, as it read them before."""
+    if not user_id:
+        return None
+    try:
+        states = read_states(user_id, [n["id"] for n in nodes])
+    except Exception as exc:  # noqa: BLE001 — an unread skill never fails the page
+        logger.warning("topic_checklist: skills unreadable (%s)", type(exc).__name__)
+        return None
+    return {
+        n["id"]: round(st.p_known, 4) if (st := states.get(n["id"])) is not None and st.opps > 0 else None
+        for n in nodes
+    }
+
+
+def _shown_score(node: dict, skills: dict[str, float | None] | None) -> float | None:
+    """A tracked node's score as shown: its skill (None = Not started), or the
+    stored score when the skills could not be read."""
+    return skills.get(node["id"]) if skills is not None else stored_score(node["mastery_score"])
+
+
 def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> dict:
     """The checklist as served. Freshness (``needs_refresh``/``warnings``) is
     reported only for a full evidence snapshot; a live snapshot (a checkmark)
-    leaves those to the client's last GET/refresh."""
+    leaves those to the client's last GET/refresh.
+
+    A topic's ``mastery_score`` is its concept's skill as every screen shows
+    it (spec §13 A160; None = Not started), and ``status`` is the one ladder's:
+    ``proficient`` from BAND_DEVELOP_MAX, ``needs_review`` when weak (below
+    BAND_NOVICE_MAX) or stale. "Mastered" is the earned badge (A158), which no
+    checklist status claims."""
+    skills = _shown_skills(scope.get("user_id"), snapshot["nodes"])
     outline = TopicOutline.model_validate(_outline_json(cache)) if cache and snapshot["payload"]["sources"] else None
     progress = list(page_all(table("topic_checklist_progress"), "topic_key,reviewed_at", filters={
         "enrollment_id": f"eq.{scope['enrollment_id']}",
@@ -375,16 +435,17 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
     for topic in outline.topics if outline else []:
         key = topic_key(topic.name)
         node = nodes.get(normalized_name(topic.name))
-        score = stored_score(node["mastery_score"]) if node else None
+        score = _shown_score(node, skills) if node else None
         studied = key in reviewed or bool(node and node["times_studied"] > 0)
         timestamps = [_parse_timestamp(reviewed.get(key)), _parse_timestamp(node.get("last_studied_at")) if node else None]
         last = max((t for t in timestamps if t), default=None)
         weak = studied and score is not None and is_weak(score)
         stale = studied and (last is None or now - last >= timedelta(days=REVIEW_AFTER_DAYS))
-        # Match the graph's presentation tier, not strict learning mastery
-        # (which also requires strong unassisted evidence). Checkmarks only
+        # The one ladder's level (lib/levels.ts): Proficient from 80%; the
+        # Mastered badge (A158) is never a checklist status. Checkmarks only
         # record study/review dates and never supply mastery evidence.
-        status = "not_started" if not studied else "needs_review" if weak or stale else "mastered" if score is not None and in_mastered_tier(score) else "in_progress"
+        proficient = score is not None and score >= BAND_DEVELOP_MAX
+        status = "not_started" if not studied else "needs_review" if weak or stale else "proficient" if proficient else "in_progress"
         linked = [assessments[a] for a in topic.assessment_ids if a in assessments]
         linked.sort(key=lambda a: (a["due_date"], a["id"]))
         urgent = bool(linked and date.fromisoformat(linked[0]["due_date"]) <= now.date() + timedelta(days=7))
@@ -393,7 +454,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
         # unknown, not a gap.
         prereq_gaps = [p for p in topic.prerequisites if (
             topic_key(p) not in reviewed and normalized_name(p) in nodes
-            and is_weak(stored_score(nodes[normalized_name(p)]["mastery_score"]))
+            and is_weak(_shown_score(nodes[normalized_name(p)], skills) or 0.0)
         )]
         topics.append({
             **topic.model_dump(exclude={"source_ids", "assessment_ids", "concept_ids", "parent", "prerequisites"}),
@@ -402,7 +463,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             "prerequisite_gaps": prereq_gaps, "status": status, "checked": key in reviewed,
             "mastery_score": score, "last_studied_at": last.isoformat() if last else None,
             "review_reasons": (["Weak mastery"] if weak else []) + (["Review overdue"] if stale else []),
-            "priority": "high" if urgent and status != "mastered" or weak or prereq_gaps else "normal",
+            "priority": "high" if urgent and status != "proficient" or weak or prereq_gaps else "normal",
             "assessments": linked,
             "sources": [{"id": s, "label": source_labels[s]} for s in topic.source_ids if s in source_labels],
             "node_id": node["id"] if node else None,

@@ -12,19 +12,19 @@ from functools import partial
 from starlette.concurrency import run_in_threadpool
 
 from db.async_connection import apage_all
-from db.connection import page_all, rpc, table
+from db.connection import is_unique_violation, page_all, pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from learning import bkt, evidence_replay
-from learning.shown_mastery import is_mastered as is_mastered_state
-from learning.shown_mastery import shown_mastery
 from learning.evidence import (
     EVIDENCE_EVENT_TYPE,
     PREREQ_RELATIONSHIP_TYPE,
     Evidence,
     evidence_weight,
+    in_same_sitting,
     planning_observation,
 )
 from learning.learner_state import LearnerState, read_states, state_row, unmeasured_state
+from learning.mastery import held_up_nodes
 from learning.params import (
     EDGE_PREREQ_SOURCE_IS_PREREQ,
     FSRS_RETENTION_DEFAULT,
@@ -37,12 +37,7 @@ from services.streak_service import effective_streak, touch_streak_safe
 # course_context_service is the one exception, imported in
 # _refresh_touched_course_contexts: see there.
 from services import academics, achievement_service
-from services.graph_update_model import (  # noqa: F401  (_coerce_unit: re-export, #118)
-    GraphUpdate,
-    NewEdge,
-    NewNode,
-    _coerce_unit,
-)
+from services.graph_update_model import GraphUpdate, NewEdge, NewNode, clean_concept_name
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +77,8 @@ def _reshape_enrollment(r: dict) -> dict:
             "course_name": course.get("course_name", ""),
             "department": course.get("department", ""),
             "description": course.get("description"),
+            "credits": course.get("credits"),
+            "owner_user_id": course.get("owner_user_id"),
             # Free-text school retired in the academics split; school_id is unpopulated.
             "school": "",
         },
@@ -91,7 +88,8 @@ def _reshape_enrollment(r: dict) -> dict:
 _ENROLLED_COURSES_SELECT = (
     "id,offering_id,color,nickname,enrolled_at,"
     "course_offerings!inner(course_id,"
-    "courses!inner(course_code,course_name,department,description),terms!inner(label))"
+    "courses!inner(course_code,course_name,department,description,credits,owner_user_id),"
+    "terms!inner(label))"
 )
 
 
@@ -139,24 +137,38 @@ def ensure_user_exists(user_id: str) -> None:
     — the public profile (incl. `name`) moved to `user_profiles`. A stub user has
     no display name yet; onboarding/oauth populate `user_profiles` separately, so
     we deliberately do NOT create a profile row here.
+
+    The race (two first requests for the same new id) is absorbed by ON CONFLICT
+    DO NOTHING, not by a bare `except` (#678 item 1). The old `except Exception:
+    pass` was indistinguishable from a swallowed timeout, a 5xx or a schema
+    error: the insert "succeeded", the caller carried on, and the FK violation
+    this function exists to prevent surfaced somewhere else entirely. Now only
+    a genuine duplicate is silent, and anything else propagates to the caller
+    that is about to depend on the row.
+
+    DO NOTHING rather than a merge, like `services/profile/users.py`'s
+    get-or-create (#674/#676): a DO UPDATE would fire `users`' update triggers
+    on the race loser and move a live account's bookkeeping for what is meant
+    to be a no-op.
     """
     existing = table("users").select("id", filters={"id": f"eq.{user_id}"})
     if not existing:
-        try:
-            table("users").insert({"id": user_id, "streak_count": 0})
-        except Exception:
-            pass  # already exists (race condition) — safe to ignore
+        # The SELECT stays as the fast path: this runs on every get_graph, and
+        # an unconditional upsert would make a write out of each one.
+        table("users").upsert(
+            {"id": user_id, "streak_count": 0}, on_conflict="id", ignore_duplicates=True,
+        )
 
 
 @runs_as_service  # #115: inserts a users row (service-only)
 async def aensure_user_exists(user_id: str) -> None:
-    """Async twin of :func:`ensure_user_exists` (#117)."""
+    """Async twin of :func:`ensure_user_exists` (#117) — same DO NOTHING
+    upsert, and the same reason it is not a bare `except` (#678 item 1)."""
     existing = await table("users").aselect("id", filters={"id": f"eq.{user_id}"})
     if not existing:
-        try:
-            await table("users").ainsert({"id": user_id, "streak_count": 0})
-        except Exception:
-            pass  # already exists (race condition) — safe to ignore
+        await table("users").aupsert(
+            {"id": user_id, "streak_count": 0}, on_conflict="id", ignore_duplicates=True,
+        )
 
 
 def _event_ts(e: dict) -> str | None:
@@ -235,7 +247,12 @@ def _scope_nodes(nodes_raw: list | None, allowed_course_ids: set[str] | None) ->
 #: `id` names a row for the spec §13 A123 void rule (a void row is no part of
 #: the velocity or the week); it is not part of the API shape (`_assemble_graph`
 #: drops it).
-_NODE_EVENTS_SELECT = "id,node_id,delta,reason,created_at"
+_NODE_EVENTS_SELECT = (
+    "id,node_id,delta,reason,created_at,event_type,channel,correct,assisted,max_rung,p_before,p_after"
+)
+#: The keys a node's `mastery_events` carry on the wire (the read's other
+#: columns serve the Mastered badge's held-up rule, spec §13 A158).
+_WIRE_EVENT_KEYS = ("node_id", "delta", "reason", "created_at")
 #: Offset paging needs a total order: `id` breaks created_at ties.
 _NODE_EVENTS_ORDER = "created_at.asc,id.asc"
 
@@ -305,18 +322,29 @@ def _week_cutoff() -> datetime:
 
 
 def _sum_week_deltas(event_rows: list, cutoff: datetime) -> dict[str, float]:
-    """node id -> the summed ``delta`` of its events at or after ``cutoff``.
-    A node with none is absent. Rows without a readable timestamp or delta
-    are skipped, as ``_compute_velocity`` skips them."""
+    """node id -> how much its graded answers at or after ``cutoff`` moved the
+    skill the screens show (spec §13 A160): each evidence row's ``p_after``
+    less the skill shown before it — its ``p_before`` (the decayed read), or 0
+    when it is the node's first graded answer (the concept read Not started).
+    Only evidence rows count: since PKG-14b nothing else moves mastery, and a
+    legacy or seeded row is no answer. ``event_rows`` is the node's complete
+    history, oldest first, so the first answer is known. A node with no
+    answer in the window is absent; an unreadable row is skipped."""
     out: dict[str, float] = {}
+    answered: set = set()
     for ev in event_rows:
+        if ev.get("event_type") != EVIDENCE_EVENT_TYPE:
+            continue
+        node = ev.get("node_id")
+        first = node not in answered
+        answered.add(node)
         try:
             if _parse_event_ts(_event_ts(ev)) < cutoff:
                 continue
-            delta = float(ev.get("delta") or 0.0)
+            delta = float(ev["p_after"]) - (0.0 if first else float(ev["p_before"]))
         except Exception:
             continue
-        out[ev.get("node_id")] = out.get(ev.get("node_id"), 0.0) + delta
+        out[node] = out.get(node, 0.0) + delta
     return out
 
 
@@ -342,7 +370,9 @@ _STREAK_SELECT = "streak_count,last_active_date"
 SKILL_WIRE_DIGITS = 4
 
 
-def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
+def _attach_skill(
+    nodes: list[dict], states: dict[str, LearnerState], event_rows: list | None = None
+) -> None:
     """The learner model's skill on each concept (Tutor redesign phase 2: one
     measure, `frontend/src/lib/levels.ts`), beside the map's stored score.
 
@@ -351,15 +381,13 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
     loop's `_measured`); a concept with no row, or one moved only by a
     neighbour's propagation, is `None`: Not started, never the prior.
     `skill_mastered` is `bkt.is_mastered` on that decayed belief (≥ 98% and
-    three strong unassisted answers): the Mastered badge, never a level.
-    Subject roots carry neither.
-
-    Both come from `learning/shown_mastery.py` (quiz v2 §9.4), which the
-    mastery-XP total also reads: a graph showing 100% beside an XP total
-    computed from 0.9847 would make both numbers untrustworthy, and a student
-    cannot tell which one lied. `skill` stays None for an unmeasured concept
-    (the wire's "Not started"), where the XP reads the same state as 0.
-    """
+    three strong unassisted answers) AND, spec §13 A158, the concept held up:
+    a correct strong unassisted answer at least POSTTEST_WINDOWS_DAYS[0] after
+    its first graded answer (`learning.mastery.held_up`, over `event_rows`, the
+    student's non-void journal). An unread journal (None) shows no badge: it
+    is never granted on a rule half checked. The Mastered badge, never a level.
+    Subject roots carry neither."""
+    held = held_up_nodes(event_rows) if event_rows is not None else set()
     for node in nodes:
         if node.get("is_subject_root"):
             continue
@@ -369,18 +397,82 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
             node["skill"] = None
             node["skill_mastered"] = False
             continue
-        node["skill"] = round(shown_mastery(state, measured=True), SKILL_WIRE_DIGITS)
-        node["skill_mastered"] = is_mastered_state(state)
+        node["skill"] = round(state.p_known, SKILL_WIRE_DIGITS)
+        node["skill_mastered"] = (
+            bkt.is_mastered(state.p_known, state.n_strong_unassisted) and node_id in held
+        )
 
 
 def _skill_node_ids(graph: dict) -> list[str]:
     return [n["id"] for n in graph["nodes"] if not n.get("is_subject_root") and n.get("id")]
 
 
-def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False) -> dict:
+#: Course ids per `in.(…)` read in :func:`_catalog_course_ids`.
+_OWNER_READ_BATCH = 50
+
+
+def _catalog_course_ids(course_ids: set[str]) -> set[str] | None:
+    """Of ``course_ids``, the catalog ones (no `owner_user_id`); None when the
+    read failed. Read as the service role: under a student's token RLS hides
+    other students' typed courses, which must read as owned, not as absent."""
+    from db.scope import service_scope
+
+    ids = sorted(c for c in course_ids if c)
+    catalog: set[str] = set()
+    try:
+        with service_scope():
+            for i in range(0, len(ids), _OWNER_READ_BATCH):
+                batch = ids[i:i + _OWNER_READ_BATCH]
+                rows = table("courses").select(
+                    "id,owner_user_id",
+                    filters={"id": f"in.({','.join(pg_quote_value(c) for c in batch)})"},
+                ) or []
+                catalog |= {r["id"] for r in rows if r.get("id") and not r.get("owner_user_id")}
+    except Exception:  # noqa: BLE001 — fail closed: only confirmed catalog courses show
+        logger.warning("graph: course owner read failed; showing confirmed catalog courses only",
+                       exc_info=True)
+        return None
+    return catalog
+
+
+def _without_owned_courses(enrolled_courses: list[dict], nodes: list) -> tuple[list[dict], list]:
+    """The enrolled courses and nodes with every course the student typed
+    (`courses.owner_user_id`, services/custom_courses.py) left out: what a
+    graph shows anyone but its owner. Edges follow the nodes.
+
+    Ownership is read for the courses the NODES (and enrollments) name, not
+    taken from the enrollments alone: a dropped typed course keeps its nodes
+    (`delete_course`), and a failed enrollment read is []. A failed owner read
+    shows only courses confirmed catalog (by the enrollment embed); a node
+    with no course is no course's and stays."""
+    nodes = nodes or []
+    named: set[str] = {
+        cid for cid in [*(n.get("course_id") for n in nodes),
+                        *(c.get("course_id") for c in enrolled_courses)]
+        if isinstance(cid, str) and cid
+    }
+    catalog = _catalog_course_ids(named) if named else set()
+    if catalog is None:
+        catalog = {
+            c.get("course_id") for c in enrolled_courses
+            if isinstance(c.get("courses"), dict) and "owner_user_id" in c["courses"]
+            and not c["courses"].get("owner_user_id")
+        }
+    return (
+        [c for c in enrolled_courses if c.get("course_id") in catalog],
+        [n for n in nodes if n.get("course_id") is None or n.get("course_id") in catalog],
+    )
+
+
+def get_graph(
+    user_id: str, semester: str | None = None, *, skill: bool = False,
+    others_view: bool = False,
+) -> dict:
     """The student's graph. `skill` (the graph route always asks for it) adds
     each concept's learner-model skill; internal readers leave it off and skip
-    the learner-state read."""
+    the learner-state read. `others_view`: the graph as shown or sent for
+    someone other than its owner (rooms, matching), so the courses the student
+    typed themselves, private to them, and their concepts are left out."""
     ensure_user_exists(user_id)
     enrolled_courses = _user_enrolled_courses(user_id)
     allowed_course_ids = _semester_course_ids(user_id, semester)
@@ -388,6 +480,8 @@ def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False)
         table("graph_nodes").select("*", filters={"user_id": f"eq.{user_id}"}),
         allowed_course_ids,
     )
+    if others_view:
+        enrolled_courses, nodes = _without_owned_courses(enrolled_courses, nodes)
     edges_raw = table("graph_edges").select("*", filters={"user_id": f"eq.{user_id}"})
     event_rows = _node_events(nodes, user_id)
     week_deltas = _week_deltas(event_rows, _week_cutoff())
@@ -398,7 +492,7 @@ def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False)
         week_deltas=week_deltas,
     )
     if skill:
-        _attach_skill(graph["nodes"], read_states(user_id, _skill_node_ids(graph)))
+        _attach_skill(graph["nodes"], read_states(user_id, _skill_node_ids(graph)), event_rows)
     return graph
 
 
@@ -432,7 +526,7 @@ async def aget_graph(user_id: str, semester: str | None = None, *, skill: bool =
     if skill:
         # read_states is sync (service-only learner_state): off the event loop.
         states = await run_in_threadpool(read_states, user_id, _skill_node_ids(graph))
-        _attach_skill(graph["nodes"], states)
+        _attach_skill(graph["nodes"], states, event_rows)
     return graph
 
 
@@ -482,7 +576,7 @@ def _assemble_graph(
         n["learning_velocity"] = _compute_velocity(events)
         # keep last 5 for UI (the read's row id is not part of the API shape);
         # full history lives in DB
-        n["mastery_events"] = [{k: v for k, v in e.items() if k != "id"} for e in events[-5:]]
+        n["mastery_events"] = [{k: e.get(k) for k in _WIRE_EVENT_KEYS} for e in events[-5:]]
         if week_deltas is not None:
             # Summed over the whole week, not the five kept above.
             n["week_delta"] = round(week_deltas.get(n["id"], 0.0), _SCORE_DECIMALS) + 0.0  # never -0.0
@@ -693,6 +787,11 @@ def _course_entry(group: tuple[str, dict, list[str], list[str]], node_count: int
         "department": course.get("department", ""),
         # the catalog's one-line blurb (courses.description; plaintext catalog data)
         "description": (course.get("description") or "").strip() or None,
+        # A course the student typed themselves (services/custom_courses.py):
+        # private to them; its code may be "".
+        "custom": bool(course.get("owner_user_id")),
+        # the GPA weight (courses.credits; catalog and typed courses alike)
+        "credits": course.get("credits"),
         "color": r.get("color"),
         "nickname": r.get("nickname"),
         "term": r.get("term", ""),
@@ -752,9 +851,14 @@ def add_course(
     already-existed path: ``resolve_offering``'s conflict retry (migration
     0036) makes a lost create race land on the winner's offering.
     """
-    # Verify the abstract course exists in the catalog
-    course_check = table("courses").select("id", filters={"id": f"eq.{course_id}"})
-    if not course_check:
+    # Verify the abstract course exists in the catalog. Another student's
+    # owned course (services/custom_courses.py) answers exactly like an
+    # unknown id: it is theirs alone, and its existence is not ours to tell.
+    course_check = table("courses").select(
+        "id,owner_user_id", filters={"id": f"eq.{course_id}"},
+    )
+    owner = (course_check or [{}])[0].get("owner_user_id")
+    if not course_check or (owner and owner != user_id):
         return {"course_id": course_id, "error": "Course not found in catalog"}
 
     from services.academics import (
@@ -799,13 +903,31 @@ def add_course(
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}
 
-    table("enrollments").insert({
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "offering_id": offering_id,
-        "color": color,
-        "nickname": nickname,
-    })
+    try:
+        table("enrollments").insert({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "offering_id": offering_id,
+            "color": color,
+            "nickname": nickname,
+        })
+    except Exception as exc:
+        # UNIQUE (user_id, offering_id): a concurrent add of the same course
+        # (two tabs, a double click) enrolled first. That is this request's
+        # outcome too, answered as the no-retake path answers it.
+        if not is_unique_violation(exc):
+            raise
+        existing = table("enrollments").select(
+            "id", filters={"user_id": f"eq.{user_id}", "offering_id": f"eq.{offering_id}"},
+            limit=1,
+        )
+        if not existing:
+            raise
+        return {
+            "course_id": course_id,
+            "already_existed": True,
+            "term": (term_for_offering(offering_id) or {}).get("label", ""),
+        }
     _refresh_course_context(offering_id, user_id)
     return {"course_id": course_id, "already_existed": False}
 
@@ -858,6 +980,29 @@ def _erase_node_loop_rows(user_id: str, node_id: str) -> None:
     for name in _NODE_KEYED_LOOP_TABLES:
         table(name).delete(filters={"user_id": f"eq.{user_id}", "node_id": f"eq.{node_id}"})
     rpc(_NODE_ERASE, {"p_user_id": user_id, "p_node_id": node_id})
+
+
+def repoint_node_edges(user_id: str, dup: str, keep: str) -> None:
+    """Move ``dup``'s edges onto ``keep`` (owner-scoped), for the one-off
+    duplicate-concept merge (scripts/merge_duplicate_concepts.py) before
+    ``delete_node(dup)``. Topology only: no node, belief or evidence. An edge
+    that would become a self-loop, or that ``keep`` already has, is dropped."""
+    edges = table("graph_edges").select("*", filters={"user_id": f"eq.{user_id}"}) or []
+    ends = ("source_node_id", "target_node_id")
+    have = {(e["source_node_id"], e["target_node_id"], e.get("relationship_type")) for e in edges
+            if dup not in (e[k] for k in ends)}
+    for e in edges:
+        if dup not in (e[k] for k in ends):
+            continue
+        src = keep if e["source_node_id"] == dup else e["source_node_id"]
+        tgt = keep if e["target_node_id"] == dup else e["target_node_id"]
+        key = (src, tgt, e.get("relationship_type"))
+        if src == tgt or key in have:
+            table("graph_edges").delete(filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
+            continue
+        have.add(key)
+        table("graph_edges").update({"source_node_id": src, "target_node_id": tgt},
+                                    filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
 
 
 def delete_node(user_id: str, node_id: str) -> dict:
@@ -998,7 +1143,13 @@ def add_node(
     UI offers — dedups correctly. Tracked separately for a citext/functional
     index rather than widened here.
     """
-    name = " ".join((concept_name or "").split())
+    # #708: the same clean + CONCEPT_NAME_MAX cap the upload path now gets
+    # through GraphUpdate, applied here too so the manual route agrees with
+    # it. The route's body cap (`models.ShortText`, 200) is what it parses;
+    # this is what it STORES, and apply_graph_update below would clean the
+    # name anyway — doing it here keeps the pre-read, the dedup key and the
+    # read-back below keyed on the name that actually lands in the row.
+    name = clean_concept_name(concept_name)
     if not name:
         raise ValueError("concept_name must be non-empty")
     if not course_id:
@@ -1217,9 +1368,10 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
             )
             continue
         ev = _marked_repeat(ev, prepared, seen_checks, exposed_hashes)
+        st = states[ev.node_id]
+        ev = _marked_sitting(ev, st, now)
         w = evidence_weight(ev)
 
-        st = states[ev.node_id]
         # weight 0.0 (correct after H4..H6) returns p_before unchanged; a
         # correct re-check of a question already asked this session is not a
         # first attempt (spec §3.3): an opportunity only, it neither extends
@@ -1287,6 +1439,17 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
     return changes
 
 
+def _marked_sitting(ev: Evidence, st, now: datetime) -> Evidence:
+    """Spec §13 A157: the evidence marked a same-sitting answer when its concept
+    already had a graded answer of its own within the sitting window (an
+    earlier one in this operation included: it moved fsrs_last_review_at to
+    `now`). The weight it then derives is journaled, so the A123 replay
+    reproduces it without re-deciding the sitting."""
+    if ev.same_sitting or not in_same_sitting(st.fsrs_last_review_at, now):
+        return ev
+    return Evidence.model_validate({**ev.model_dump(), "same_sitting": True})
+
+
 def _marked_repeat(ev: Evidence, prepared, seen_checks: set, exposed_hashes: set[str]) -> Evidence:
     """The evidence marked a same-session recheck when its check was already
     seen this session, and its planning provenance `previously_seen` when the
@@ -1330,7 +1493,7 @@ def _add_optional_journal_fields(event_row: dict, ev: Evidence, row_seeds: dict)
         # plan, and its operation's fingerprint, are unchanged.
         event_row["multi_concept"] = True
     if ev.surface_type is not None:
-        # Spec §13 A158: which of the 26 quiz v2 question types this answer
+        # Spec §13 A162: which of the 26 quiz v2 question types this answer
         # came from. The loop's own rows leave it out, so their plan — and
         # their operation's fingerprint — are unchanged.
         event_row["surface_type"] = ev.surface_type

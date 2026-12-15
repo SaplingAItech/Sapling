@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from agents.quiz import Quiz, QuizQuestion
 from main import app
-from routes.quiz import CourseMaterial
+from services.quiz.grounding import CourseMaterial
 from services.encryption import bind, decrypt_json_column, encrypt_json
 from services.quiz.identity import question_hash
 from services.quiz.reserve import missed_question_hashes, recover_questions
@@ -170,7 +170,7 @@ def _stored_questions(row):
     return decrypt_json_column(row["questions_json"], bind=bind("quiz_attempts", "questions_json", row))
 
 
-# ── services/quiz_reserve.py ────────────────────────────────────────────────
+# ── services/quiz/reserve.py ────────────────────────────────────────────────
 
 
 def _lookup(rows, questions):
@@ -318,11 +318,13 @@ def test_reserved_questions_keep_their_identity_and_take_new_positions():
     assert all(q["provenance"]["reserved_from"] == SOURCE_ID for q in stored)
 
 
-def test_reserved_questions_are_stripped_on_the_opt_in_keyed_shape_too():
-    """The keyed shape (`include_answer_key: true`, deprecated since #546 but
-    still accepted) projects through a different branch of `_client_questions`
-    — a denylist rather than the keyless allowlist — so a re-served question's
-    internals have to be excluded there separately."""
+def test_a_reserved_question_is_keyless_even_when_the_dead_flag_is_sent():
+    """The keyed shape had its own branch of `_client_questions` — a denylist
+    rather than the keyless allowlist — so a re-served question's internals
+    had to be excluded there separately. #546 deleted the flag and that
+    branch, so there is one projection for a re-served question as for a
+    generated one, and a request that still sends `include_answer_key: true`
+    (an old script) cannot reach back into the old shape."""
     source_questions = [_stored("Q1", 1)]
     r, _, _ = _generate(
         attempts=[_attempt(source_questions)],
@@ -334,8 +336,8 @@ def test_reserved_questions_are_stripped_on_the_opt_in_keyed_shape_too():
     (question,) = r.json()["questions"]
     assert "question_hash" not in question
     assert "provenance" not in question
-    # The opt-in shape still ships the answer key it was asked for.
-    assert question["options"][0]["correct"] is True
+    # A re-served question's stored verdicts stay stored.
+    assert all("correct" not in o for o in question["options"])
 
 
 def test_the_default_projection_strips_the_reserved_internals(assert_keyless_projection):

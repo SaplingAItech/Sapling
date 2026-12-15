@@ -9,11 +9,11 @@ import {
   filesOf,
   homeHref,
   kindOf,
-  namesLine,
+  conceptsTitle,
+  minutesFor,
   newSessionHref,
   offeredPresets,
   pastSessionHref,
-  resumeLine,
   searched,
   shelves,
   subjectConcepts,
@@ -42,10 +42,13 @@ it("searches names and units, ignoring case", () => {
   expect(searched(TILES, "")).toEqual(TILES);
 });
 
-it("names two concepts and counts the rest", () => {
-  expect(namesLine(["A"])).toBe("A");
-  expect(namesLine(["A", "B"])).toBe("A, B");
-  expect(namesLine(["A", "B", "C", "D"])).toBe("A, B and 2 more");
+it("names two concepts and counts the rest, the way History titles a quiz", () => {
+  const named = (...names: string[]) => names.map((name) => ({ name }));
+  expect(conceptsTitle(named("A"))).toBe("A");
+  expect(conceptsTitle(named("A", "B"))).toBe("A · B");
+  expect(conceptsTitle(named("A", "B", "C", "D"))).toBe("A · B +2 more");
+  // A link's concepts are named in the same words.
+  expect(subjectOptions(TILES, ["n2", "n1", "n3"], true)[0].label).toBe("Loops · Recursion +1 more");
 });
 
 it("offers a link's concepts first, and leaves out ones the student does not have", () => {
@@ -102,11 +105,6 @@ it("dates a quiz as Today or by its day", () => {
   expect(whenLabel("not a date", now)).toBe("");
 });
 
-it("has no resume line without an unfinished quiz", () => {
-  expect(resumeLine(null)).toBeNull();
-  expect(resumeLine({ session: null })).toBeNull();
-});
-
 it("builds the home's address and the session's from it", () => {
   const from = new URLSearchParams("concept=n1&start=1&from=hub&return=%2Fstudy&course=c9");
   expect(homeHref(from, "c1")).toBe("/quiz?course=c1&from=hub&return=%2Fstudy");
@@ -122,4 +120,10 @@ it("builds the home's address and the session's from it", () => {
   expect(pastSessionHref("qs_1", "/quiz?course=c1")).toBe(
     "/quiz/session/qs_1?from=builder&return=%2Fquiz%3Fcourse%3Dc1",
   );
+});
+
+it("estimates a quiz's minutes from its mix's recommended times", () => {
+  // Best for next exam: 45 s and 90 s, so 67.5 s a question; 12 of them.
+  expect(minutesFor(CONFIG, "ai_next_exam", "standard")).toBe(14);
+  expect(minutesFor(CONFIG, "exam_style", "quick")).toBe(4);
 });

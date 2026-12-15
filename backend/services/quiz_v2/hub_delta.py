@@ -92,6 +92,10 @@ def history_row(session: dict, names: dict[str, str]) -> dict:
     return {
         "id": str(session["id"]),
         "course_id": session.get("course_id"),
+        # The model-written title (`wire._build`), already opened by the
+        # store; None when the session has none, and History names the quiz
+        # by its concepts instead.
+        "title": session.get("title") or None,
         "completed_at": session.get("completed_at"),
         "questions": _count(kept.get("questions")),
         "answered": _count(kept.get("answered")),
@@ -194,16 +198,24 @@ def title_of(names: list[str]) -> str:
     return f"{named[0]} · {named[1]} +{len(named) - TITLE_NAMES} more"
 
 
+#: The most one quiz counts toward the day, as the Daily Goal panel counts it
+#: (`services/study/daily.py::QUIZ_CAP_MIN`; a test keeps the two equal). The
+#: hub animates that panel's ring, so its minutes must be the panel's minutes:
+#: a quiz left open over lunch is not two hours of study.
+QUIZ_CAP_MIN = 30.0
+
+
 def minutes_of(session: dict) -> int:
     """Whole minutes the session took, at least 1 for one that took any.
 
     The stopwatch's own total when it ran (it leaves out the time the tab
-    was hidden); otherwise start to finish.
+    was hidden); otherwise start to finish. Capped at `QUIZ_CAP_MIN`.
     """
     elapsed = float(session.get("elapsed_ms") or 0) / 60_000
     if elapsed <= 0:
         start, end = parse_ts(session.get("started_at")), parse_ts(session.get("completed_at"))
         elapsed = (end - start).total_seconds() / 60 if start and end and end > start else 0
+    elapsed = min(elapsed, QUIZ_CAP_MIN)
     return max(1, int(elapsed + 0.5)) if elapsed > 0 else 0
 
 

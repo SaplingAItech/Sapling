@@ -77,6 +77,11 @@ tutor session list rows, `/status`, and the resume entry.
 - New plan, "Prepare for <exam>", "Learn <concept>", the course page's concept
   tiles, the map's Learn, the Dashboard's Learn next: **New plan**, with that
   exam/concept picked ("My own pick" target for a concept).
+- The Study hub's Ask Clov (`components/study/setup/clov.ts`; no Clov modal,
+  owner 2026-12-11): Start plan opens **New plan** with the hub's exam picked
+  (`?milestone=`), or with nothing picked when no exam is selected
+  (`?course=…&view=new-plan`, `deepLink.ts::useNewPlanLink`); Start chat opens
+  the course page (`?view=course`), whose Ask box starts the chat.
 - A plan's Start / Continue session N: the plan session (`start_plan_session`).
 - `sessionToLeave` only ever returns a `session`-kind session; never a plan
   session or a chat.
@@ -93,6 +98,28 @@ carries on in `teach`. No probe, no plan, no session progress, no "1 of 2"; a
 chat check offers a Hint and Skip. Anything the loop writes that assumes a plan
 (cursor, planned concept list, session close summaries) must be untouched for a
 chat.
+
+"Check me on <concept>" shows only when that concept has a check to pose the
+student (owner, 2026-12-06: no dead button; questions are still drafted ahead
+of time, never in the session). Those concepts are their own read, `GET
+/api/learn/loop/checkable?user_id=&session_id=` → `{checkable_node_ids: [...]}`
+(`services/loop/quick_check.py::checkable_concepts` over
+`services/loop/planning.py::_servable_nodes`: the activation's own pool and
+test, for the whole course in a few reads). It is not on GET /status (owner,
+2026-12-07): it was most of a chat's status time and grows with the course's
+bank, and the composer waits on status. The session is read as status reads
+it (require_self; a plan session, another student's or an unknown id lists
+none, never a 404), and a failed read is the loop's 503. The client asks for
+it after a chat's status lands (a resume, a reconcile) and once a new chat
+opens; "Check me" stays hidden until it answers and stays hidden if it fails
+(no error, no retry), and the chat itself never waits on it. A posed check
+says `checks_left: false` when it was the concept's last, so the client stops
+offering it. `no_check` remains only for a race (the last item withdrawn
+between the `/checkable` read and the press): the chat says so once and the
+button goes. The same filter keeps a plan
+without a goal from proposing a concept with no check to pose; while no
+concept in the course has any item yet, that plan is unfiltered and "Check me"
+says the questions are being prepared.
 
 ## Owner's calls, 2026-12-05 late: one place for each thing
 

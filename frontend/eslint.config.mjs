@@ -84,6 +84,8 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      // A sharded E2E run's per-slot copies of the build (scripts/e2e-shards.sh).
+      ".next-e2e-*/**",
       ".open-next/**",
       "out/**",
       "dist/**",
@@ -222,6 +224,10 @@ const eslintConfig = [
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
       "src/components/safety/CrisisSupportCard.tsx",
+      // Connecting Claude (Trov #168, #169): Settings, consent, Notes review. New files, no backlog.
+      "src/components/mcp/*.tsx",
+      // The shared card for every account on /settings/connections. New files, no backlog.
+      "src/components/connections/*.tsx",
       // The quiz the Tutor embeds (#537). Its screens carry every
       // answer/submit/exit control the Playwright journeys drive; the three
       // `ui/` primitives are listed because those controls render INSIDE
@@ -363,6 +369,12 @@ const eslintConfig = [
       // New files, no baselined backlog.
       "src/components/screens/admin/AllowlistTab.tsx",
       "src/components/screens/admin/EmailBroadcasts.tsx",
+      // The admin console's home (a card per admin surface) and the link back to it.
+      "src/components/screens/admin/AdminHome.tsx",
+      // Admin "Journal" tab (the /news articles). New files, no baselined backlog.
+      "src/components/screens/admin/JournalTab.tsx",
+      "src/components/screens/admin/JournalEditorDialog.tsx",
+      "src/components/screens/admin/JournalBlocksEditor.tsx",
       // Study hub + Flashcards (#870): the two files whose one <button> a
       // journey clicks by testid (a roadmap tile's "..." menu, the tool
       // headers' way back). No baselined backlog. The surfaces' other files
@@ -372,6 +384,15 @@ const eslintConfig = [
       // Admin "Account tools" dialog (seed / wipe / copy an account). New file,
       // no baselined backlog.
       "src/components/screens/admin/AccountToolsDialog.tsx",
+      // AI plans (2026-12-07): Admin → Plans, the per-student AI usage dialog,
+      // the Remove access confirm moved out of Admin.tsx, and Settings → AI
+      // plan. New files, no backlog.
+      "src/components/screens/admin/AiPlansTab.tsx",
+      "src/components/screens/admin/AiUsageDialog.tsx",
+      "src/components/screens/admin/RemoveAccessDialog.tsx",
+      "src/components/settings/AiPlanSection.tsx",
+      // Their failed-read box; its "Try again" testid is passed in.
+      "src/components/RetryAlert.tsx",
       // Study guides (the reader, the home, the New study guide dialog): every
       // file under components/studyGuide/ that renders an intrinsic control.
       // New files, no baselined backlog.

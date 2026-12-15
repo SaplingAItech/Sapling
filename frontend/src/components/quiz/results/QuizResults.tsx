@@ -123,7 +123,7 @@ export function headerFor(
 ): { line: string | null; grew: boolean } {
   if (result.learning) {
     const own = ownChange(result.learning, conceptId);
-    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > own.before };
+    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > (own.before ?? 0) };
   }
   const { mastery_before: before, mastery_after: after } = result;
   return { line: masteryLine(before, after, tiers, false), grew: masteryMove(before, after) === "up" };
@@ -148,6 +148,8 @@ export function growthLabel(name: string, before: number, after: number): string
 const UNMOVED_WHY: Record<Exclude<MasteryUnmovedReason, "write_failed">, string> = {
   already_counted: "a question counts toward it once a day",
   not_verified: "a question that didn't pass its checks doesn't count",
+  // Trov #175: written from the student's own notes or work, so practice.
+  practice_only: "a question written from your own notes is practice",
   helped: "a right answer you had help with earns no credit",
   exam_twin: "Exam Twin records your score only",
 };
@@ -299,7 +301,7 @@ export function QuizResults({
 
       {isPerfect ? (
         <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
-          Nothing to review — every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
+          Nothing to review: every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
         </p>
       ) : (
         <MissedList

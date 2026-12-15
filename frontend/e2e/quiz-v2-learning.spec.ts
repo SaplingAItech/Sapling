@@ -3,8 +3,10 @@
  *
  *   pick → answer                  the quiz home's Advanced panel lists a
  *                                  course by unit, the built quiz opens on
- *                                  question 1, and a correct answer moves
- *                                  real mastery.
+ *                                  question 1, and a correct answer is
+ *                                  stored and graded. (Mastery is the
+ *                                  learning-system branch's: this one
+ *                                  stubs that seam, see the test.)
  *   leave → resume                 §9.6: progress is kept and the hub offers
  *                                  it back; walking in lands on the first
  *                                  UNANSWERED question, not the start.
@@ -20,7 +22,7 @@ import type { Page } from "@playwright/test";
 import { expectAccessible } from "./support/a11y";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { pickTypes } from "./support/quizV2";
+import { openSetup, pickTypes } from "./support/quizV2";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
 /** `agents/function_handlers_e2e.py::E2E_QUIZ_V2_MARKER`. */
@@ -59,14 +61,19 @@ async function answerCorrectly(page: Page): Promise<void> {
 }
 
 test.describe("quiz v2", () => {
-  test("a student picks a concept, builds, answers, and the answer is evidence", async ({ page }) => {
+  test("a student picks a concept, builds, answers, and the answer is stored and graded", async ({ page }) => {
     await signedIn(page);
 
-    // ── the quiz home: one page, in the app shell ───────────────────────
+    // ── the Quizzes page: a Study list page, in the app shell ──────────
     await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-due-card")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-scores")).toBeVisible();
     await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
     await expectAccessible(page, "quiz v2 home");
+
+    // ── Adjust: the setup, with what is due for review ──────────────────
+    await openSetup(page);
+    await expect(page.getByTestId("quiz-v2-due-card")).toBeVisible();
+    await expectAccessible(page, "quiz v2 setup");
 
     // ── Advanced: the course's concepts, and how the quiz will run ──────
     await page.getByTestId("quiz-v2-advanced-open").click();
@@ -101,8 +108,7 @@ test.describe("quiz v2", () => {
     await expect(page.getByTestId("quiz-v2-verdict")).toContainText(/nice work/i);
     await expectAccessible(page, "quiz v2 feedback");
 
-    // The answer is REAL evidence: one graded response, and the learning
-    // system's single writer moved the concept.
+    // The answer is stored: one graded response.
     const graded = await queryRaw(
       "select r.outcome, r.grader from quiz_v2_item_responses r "
       + "join quiz_v2_items i on i.id = r.item_id "
@@ -116,38 +122,66 @@ test.describe("quiz v2", () => {
       "select count(*)::int as n from node_mastery_events where node_id = $1",
       ["rich-node-cs-recursion"],
     );
+    // The learning system is connected (`services/quiz_v2/wire.py`
+    // `LEARNING_SYSTEM = True`, #1015): the answer reached
+    // `apply_graph_update`, so the journal has a row for the concept, the
+    // row names the question type it came from (A162), and "Why?" shows
+    // the concept's mastery line instead of the "did not count" note.
     expect(events[0].n).toBeGreaterThan(0);
+    const surfaces = await queryRaw(
+      "select distinct surface_type from node_mastery_events "
+      + "where node_id = $1 and surface_type is not null",
+      ["rich-node-cs-recursion"],
+    );
+    expect(surfaces.map((row) => row.surface_type)).toEqual(["mc"]);
+    await page.getByTestId("quiz-v2-why-open").click();
+    await expect(page.getByTestId("quiz-v2-why-panel")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-mastery")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-unmoved")).toHaveCount(0);
   });
 
-  test("leaving keeps the session, and the hub offers it back (§9.6)", async ({ page }) => {
+  test("leaving keeps the session, and the Quizzes page offers it back (§9.6)", async ({ page }) => {
     // The link every "Quiz me on this" button sends: the home opens on it.
     await page.goto(
       `${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=rich-node-cs-recursion&from=hub`,
     );
-    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion");
+    await expect(page.getByTestId("quiz-v2-start-card")).toContainText("Recursion");
+    await openSetup(page);
+    await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion");
     await page.getByTestId("quiz-v2-length-quick").click();
     await pickMultipleChoiceOnly(page);
-    await page.getByTestId("quiz-v2-start").click();
+    await page.getByTestId("quiz-v2-setup-start").click();
     await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
       timeout: GENERATE_TIMEOUT,
     });
     await answerCorrectly(page);
     await page.getByTestId("quiz-v2-next").click();
 
-    // Leave: the dialog leads with the fact that stops a student worrying.
-    await page.getByTestId("quiz-v2-leave").click();
+    // Leave (the back link, last in the top bar): the dialog says the fact
+    // that stops a student worrying.
+    await page.getByTestId("quiz-v2-leave").getByRole("button").click();
     const dialog = page.getByTestId("quiz-v2-leave-dialog");
     await expect(dialog).toContainText("Your progress is saved");
     await page.getByTestId("quiz-v2-leave-confirm").click();
+    // Back where the quiz was opened from.
+    await page.waitForURL(/\/study(\?|$)/);
 
-    const abandoned = await queryRaw(
-      "select status from quiz_v2_sessions where user_id = $1 order by created_at desc limit 1",
-      [USER_ACTIVE],
-    );
-    expect(abandoned[0].status).toBe("abandoned");
+    // Polled: Leave navigates without waiting for its POST (§9.6, by
+    // design), so the row can still say `in_progress` for a moment after
+    // the hub has opened.
+    await expect
+      .poll(async () => {
+        const rows = await queryRaw(
+          "select status from quiz_v2_sessions where user_id = $1 order by created_at desc limit 1",
+          [USER_ACTIVE],
+        );
+        return rows[0]?.status;
+      })
+      .toBe("abandoned");
 
-    // The hub's rail offers it back, and says how far in they got.
-    await page.goto(`${FRONTEND_URL}/study`);
+    // The Quizzes page offers it back, and says how far in they got (the
+    // Study hub itself no longer does, owner 2026-12-10).
+    await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
     const card = page.getByTestId("quiz-v2-resume-card");
     await expect(card).toBeVisible();
     await expect(page.getByTestId("quiz-v2-resume-progress")).toContainText("Question 2 of");

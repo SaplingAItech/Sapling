@@ -28,18 +28,20 @@ from models import (
     SetFeaturedAchievementsBody,
     DeleteAccountBody,
 )
-from services import abuse_limits
+from services import abuse_limits, ai_plans
 from services.analytics_consent import clear_analytics_consent_cache
 from services.auth_guard import require_self, get_session_user_id
 from services.http_cache import cached_json, conditional, make_etag
 from services.request_limits import enforce_abuse_limit
 from services.storage_service import upload_avatar
 from services.profile import (
+    NO_LISTED_SCHOOL,
     DeletionNotConfirmed,
     UserNotFound,
     achievements_view,
     cosmetics_catalog,
     export_account_data,
+    listed_school,
     owned_cosmetics_by_type,
     public_profile,
     replace_featured_achievements,
@@ -47,15 +49,8 @@ from services.profile import (
 from services.profile import delete_account as _delete_account
 from services.profile import users as _users
 from services.profile.full_export import stream_export
-from services.profile.achievements import _get_featured_achievements  # noqa: F401  (re-export, #118)
 from services.profile.cosmetics import _get_equipped_cosmetics
-from services.profile.users import (  # noqa: F401  (re-export, #118)
-    _PROFILE_COLS,
-    _SETTINGS_COLS,
-    _SETTINGS_ETAG_VERSION,
-    _get_user_roles,
-    _get_user_stats,
-)
+from services.profile.users import _SETTINGS_ETAG_VERSION, _get_user_roles
 
 router = APIRouter()
 
@@ -169,8 +164,9 @@ def check_username(
 # ── Public Profile ───────────────────────────────────────────────────────────
 
 # #115: a cross-user projection (anonymous viewers too). It reads the
-# target's rows, creates their missing settings/profile rows, and applies
-# profile_visibility in code below -> service role.
+# target's rows and applies profile_visibility in code below -> service role.
+# READ-ONLY since #678 item 2: it no longer creates the target's missing
+# settings/profile rows (a write any viewer, signed in or not, could drive).
 @router.get("/{user_id}", dependencies=[Depends(service_route)])
 def get_public_profile(user_id: str, request: Request):
     # Resolve the viewer first — profiles are viewable anonymously; identity
@@ -225,6 +221,10 @@ def update_profile(user_id: str, body: UpdateProfileBody, request: Request):
             body.location, bind=bind("user_profiles", "location", user_id))
     if body.website is not None:
         updates_profile["website"] = body.website
+    if "school_name" in body.model_fields_set:
+        # The school the student typed (🔒); null or "" clears it.
+        updates_profile["school_name"] = encrypt_if_present(
+            body.school_name, bind=bind("user_profiles", "school_name", user_id))
 
     if updates_profile:
         _get_or_create_profile(user_id)  # ensure a row exists to update
@@ -361,6 +361,9 @@ def update_settings(
     for field, allowed in _SETTINGS_CHECKS.items():
         if field in updates and updates[field] not in allowed:
             raise HTTPException(status_code=400, detail=f"Invalid {field}")
+    if updates.get("profile_visibility") == "school" and listed_school(user_id) is None:
+        raise HTTPException(status_code=422, detail={"code": NO_LISTED_SCHOOL, "message": (
+            "Your school isn't on Sapling yet, so nobody would see a school-only profile.")})
 
     if updates:
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -528,6 +531,19 @@ def get_roles(user_id: str, request: Request):
     get_session_user_id(request)
     _live_user_or_404(user_id)
     return {"roles": _get_user_roles(user_id)}
+
+
+# ── AI plan ──────────────────────────────────────────────────────────────────
+
+@router.get("/{user_id}/ai-plan")
+def get_ai_plan(user_id: str, request: Request):
+    """The student's tier and today's AI use as a fraction of their limit
+    (services/ai_plans/student.py); never in dollars."""
+    require_self(user_id, request)
+    try:
+        return ai_plans.student_view(user_id)
+    except ai_plans.SpendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from exc
 
 
 # ── Delete Account ───────────────────────────────────────────────────────────

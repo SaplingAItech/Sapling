@@ -568,7 +568,17 @@ def seed_rooms(writer=h) -> None:
             # from-empty replay fails on the INSERT.
             {"id": room_id, "name": name, "invite_code": invite_code,
              "created_by": created_by, "owner_id": created_by},
-            on_conflict="invite_code",
+            # The PK, NOT `invite_code` (#610). `invite_code` is merely UNIQUE,
+            # and it is a column other local tooling rewrites —
+            # `db/seed_showcase.py::overlay_rooms` renames both the room and
+            # its code for the /gallery captures. Keyed on the code, a re-seed
+            # of a database the overlay had touched matched nothing, fell
+            # through to an INSERT, and collided on `rooms_pkey` instead: a
+            # PostgREST 409 that aborted the rich seed (and with it `e2e-up`).
+            # The fixed `rich-room-*` ids are what identify these rows, so
+            # upserting on them restores the seed's own name/code whatever the
+            # overlay left behind, and a second run is a plain no-op update.
+            on_conflict="id",
         )
 
     for room_id, user_id in _ROOM_MEMBERS:
@@ -623,6 +633,32 @@ _DOCUMENTS = [
 ]
 
 
+#: A document that names more concepts than its one above. The CS101 Fall 2025
+#: syllabus names the three CS concepts in rich-user-active's tree. A new study
+#: guide is written as the outline planned from its materials' concepts
+#: (services/study_guides/plan.py), and the scripted outline the E2E handler
+#: titles it with (E2E_STUDY_GUIDE_OUTLINE, frontend/e2e/study-guide.spec.ts)
+#: teaches these three in this order.
+_DOCUMENT_CONCEPTS: dict[str, list[tuple[str, str]]] = {
+    "rich-doc-cs-syllabus": [
+        ("Recursion", "A function that solves a problem by calling itself on a smaller one."),
+        ("Control Flow", "The order statements run in: conditions and loops."),
+        ("Variables and Types", "Named storage locations for values, each of a type."),
+    ],
+}
+
+
+#: The share decision the classifier stores at upload, for the seeded documents
+#: it would call course material (Trov #176: a study guide's check questions
+#: count only when every source document is course material; the CS101 guide
+#: journey in frontend/e2e/study-guide.spec.ts answers one). A syllabus is the
+#: course's own; the others are left unlabelled, an unknown answer = not
+#: course material, as an upload whose classifier omitted the field.
+_DOCUMENT_SHAREABILITY: dict[str, tuple[str, float]] = {
+    "rich-doc-cs-syllabus": ("course_material", 0.9),
+}
+
+
 def seed_notes_documents(writer=h) -> None:
     for note_id, user_id, off_id, title, body, tags in _NOTES:
         writer.insert_if_absent(
@@ -649,12 +685,22 @@ def seed_notes_documents(writer=h) -> None:
                 "category": category,
                 # 🔒 summary / concept_notes / extracted_text
                 "summary": encrypt_if_present(summary, bind=bind("documents", "summary", doc_id)),
-                "concept_notes": encrypt_json([{"name": c_name, "description": c_desc}],
-                                              bind=bind("documents", "concept_notes", doc_id)),
+                "concept_notes": encrypt_json(
+                    [{"name": name, "description": desc}
+                     for name, desc in _DOCUMENT_CONCEPTS.get(doc_id, [(c_name, c_desc)])],
+                    bind=bind("documents", "concept_notes", doc_id)),
                 "extracted_text": encrypt_if_present(
                     extracted, bind=bind("documents", "extracted_text", doc_id)),
+                **_document_share_decision(doc_id),
             },
         )
+
+
+def _document_share_decision(doc_id: str) -> dict:
+    label = _DOCUMENT_SHAREABILITY.get(doc_id)
+    if label is None:
+        return {}
+    return {"shareability": label[0], "shareability_confidence": label[1]}
 
 
 # Topic checklists (🔒 content). The Study hub reads these for its roadmap

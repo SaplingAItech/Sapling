@@ -56,7 +56,19 @@ export interface QuizV2Source {
   /** Page, slide or section — the human-readable half of the chip. */
   locator?: string;
   chunk_ids?: string[];
+  /** Whose material it is (Trov #172, F7): the course's own, the student's
+   *  own notes or work, or a classmate's upload. Absent on items written
+   *  before it was recorded. */
+  source_kind?: QuizV2MaterialKind;
 }
+
+/** `services/grounding/provenance.py::SOURCE_KINDS`. */
+export type QuizV2MaterialKind =
+  | "course_material"
+  | "catalog"
+  | "your_notes"
+  | "your_work"
+  | "class_upload";
 
 /** §4.0: two or three consecutive items that share one scenario. The stem is
  *  shown above EVERY member, so a student never has to remember it. */
@@ -117,7 +129,6 @@ export interface QuizV2Response {
   time_ms: number;
   grader: "deterministic" | "ai" | "self";
   feedback?: QuizV2Feedback;
-  xp_delta?: number;
   answered_at?: string;
 }
 
@@ -160,14 +171,6 @@ export interface QuizV2Mastery {
   concepts: QuizV2MasteryChange[];
 }
 
-/** §9.4. `enabled: false` means the `mastery_xp` flag is off, and the chip is
- *  hidden entirely — not shown as zero. */
-export interface QuizV2Xp {
-  delta: number;
-  total: number;
-  enabled: boolean;
-}
-
 /** `POST /items/{id}/answer` (§7). */
 export interface QuizV2AnswerResult {
   outcome: QuizV2Outcome;
@@ -176,7 +179,6 @@ export interface QuizV2AnswerResult {
   /** The reveal. The ONLY place a key reaches the browser during a session. */
   key: Record<string, unknown>;
   mastery: QuizV2Mastery;
-  xp: QuizV2Xp;
   /** §9.2: Try again is offered once, after a wrong main-round answer. */
   can_try_again: boolean;
   /** The session's `version` after this answer. */
@@ -186,6 +188,11 @@ export interface QuizV2AnswerResult {
 /** §3.1. */
 export interface QuizV2Session {
   id: string;
+  /** A few words on what the quiz is for ("Midterm 2: recursion and
+   *  Big-O"), written by a model alongside the questions. `null` until it
+   *  is written, and for good when it could not be: the screen then names
+   *  the quiz by its concepts. */
+  title?: string | null;
   course_id?: string | null;
   entry: string;
   status: QuizV2SessionStatus;
@@ -196,7 +203,6 @@ export interface QuizV2Session {
   elapsed_ms: number;
   /** Σ of the served items' recommended times (§3.1). */
   budget_ms: number;
-  xp_delta?: number;
   /** How many answers and skips the session has taken. Sent back with each
    *  write so the server can refuse a tab it has left behind (§3.6). */
   version?: number;
@@ -249,12 +255,6 @@ export interface QuizV2SessionView {
    *  still has to call a concept something a student recognises. Absent on
    *  an older server, so every reader treats it as optional. */
   concepts?: QuizV2SessionConcept[];
-  /** §3.3's header star, before any answer has been graded. The design
-   *  shows a running XP total from question one; without this the chip
-   *  had nothing to read until the first result came back, so the star
-   *  was simply missing for the whole first question. Absent on an older
-   *  server, so every reader treats it as optional. */
-  xp?: QuizV2Xp;
 }
 
 /** One concept a session asks about, named. */
@@ -447,6 +447,9 @@ export interface QuizV2GenerateRequest {
   concepts?: string[];
   stopwatch_on?: boolean;
   prereq_warmups?: boolean;
+  /** What the student said they are studying for, in words ("Midterm 2",
+   *  "Whole course"). Only the title reads it. */
+  purpose?: string;
   /** §6.8: build twins of this set's blueprint questions. Present means
    *  the student's own paper chose the concepts and the types, so
    *  `concepts`, `preset` and `types` are not consulted. */
@@ -515,6 +518,8 @@ export interface QuizV2HistoryConcept {
  */
 export interface QuizV2HistoryRow {
   id: string;
+  /** The session's own title (`QuizV2Session.title`), when it has one. */
+  title?: string | null;
   course_id: string | null;
   completed_at: string | null;
   /** Questions in the session; answered and correct in its main round. */

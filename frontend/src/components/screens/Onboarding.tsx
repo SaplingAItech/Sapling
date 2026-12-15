@@ -13,6 +13,11 @@
  * here. Kept from before: the per-account draft (#757, now expiring), the
  * local-seed hold redirect (#715), the real catalog search and profile save.
  *
+ * With flag `guided_onboarding` on, the two-page tour is left out (the app
+ * shows the student around instead, from the dashboard's Getting started
+ * card): six chapters over eight screens, chosen once per visit
+ * (components/onboarding/useGuidedFlow.ts). Off, the flow is as it was.
+ *
  * This file is the account's side of it: the draft, the age rules, the save
  * and its failures. What is drawn is components/onboarding/Frame.tsx (shared
  * with the dev preview); the screens, the draft, the save (profile.ts) and the
@@ -22,13 +27,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
+import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
 import { onboardingRedirect } from "@/lib/localSeed";
 import { ageOn, isMinor, isUnder13, rememberUnder13, under13Remembered } from "@/components/onboarding/age";
-import { LAST, SCREENS, screenIndex } from "@/components/onboarding/flow";
+import { LAST, SCREENS, screenIndex, stepFrom } from "@/components/onboarding/flow";
 import { EMPTY_DRAFT, advance, canAdvance, finished } from "@/components/onboarding/draft";
 import { useOnboardingDraft } from "@/components/onboarding/useOnboardingDraft";
 import { useStage } from "@/components/onboarding/useStage";
 import { useHiddenConnections, visibleChoices } from "@/components/onboarding/useHiddenConnections";
+import { useGuidedFlow } from "@/components/onboarding/useGuidedFlow";
 import { classifySaveError, handoffFor, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
 import type { Dob } from "@/components/onboarding/screens";
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
@@ -52,6 +59,9 @@ export function Onboarding() {
   const router = useRouter();
   const { userId, userName, userReady, isAuthenticated, signOut, refreshProfile, markOnboarded } = useUser();
   const toast = useToast();
+  // docs/safety/crisis-support.md: a typed course the save's screen flagged.
+  const crisis = useCrisisSupport();
+  const { intercept } = crisis;
   const { phase, zoom, introText, outroText, whiteout, enter, outro, abort } = useStage();
   const [ageGate, setAgeGate] = useState(false);
   // A birthday under 13, picked and not yet confirmed: kept here, never in the draft.
@@ -64,7 +74,8 @@ export function Onboarding() {
   const [notice, setNotice] = useState<NoticeKind | null>(null);
   const [settingUp, setSettingUp] = useState(false);
   // Accounts whose feature is switched off for this student aren't offered.
-  const { hidden, current: hiddenNow } = useHiddenConnections(userId);
+  const { flags, hidden, current: hiddenNow } = useHiddenConnections(userId);
+  const guided = useGuidedFlow(flags, userId, draft.screen);
   const leaving = useRef(false);
 
   useLocalSeedRedirect(router.replace);
@@ -109,13 +120,18 @@ export function Onboarding() {
     if (failure.kind === "courses") {
       patch({ screen: screenIndex("courses"), courses: [], coursesLater: false });
       setNotice("courses");
+    } else if (failure.kind === "crisis") {
+      // Nothing was saved: back to the courses, the draft (and the course
+      // typed) kept so it can be changed, and the card over it.
+      patch({ screen: screenIndex("courses") });
+      intercept(failure.response);
     } else if (failure.kind === "legal") {
       patch({ screen: screenIndex("terms"), termsEnd: false, termsOk: false, privEnd: false, privOk: false });
       setNotice("legal");
     } else {
       toast.error(failure.message);
     }
-  }, [abort, discard, go, markOnboarded, patch, refreshProfile, toast]);
+  }, [abort, discard, go, intercept, markOnboarded, patch, refreshProfile, toast]);
 
   // Under 13: the birthday screen says so, and nothing the student entered
   // is kept, the birthday included.
@@ -171,14 +187,14 @@ export function Onboarding() {
       return;
     }
     setNotice(null);
-    setDraft(advance);
-  }, [canNext, draft.screen, finish, setDraft]);
+    setDraft(d => advance(d, guided));
+  }, [canNext, draft.screen, finish, setDraft, guided]);
 
   const back = useCallback(() => {
     if (!active || draft.screen === 0) return;
     setNotice(null);
-    patch({ screen: draft.screen - 1 });
-  }, [active, draft.screen, patch]);
+    patch({ screen: stepFrom(draft.screen, -1, guided) });
+  }, [active, draft.screen, patch, guided]);
 
   const leave = useCallback(() => {
     leaving.current = true;
@@ -211,6 +227,7 @@ export function Onboarding() {
   const skip = useCallback(() => finish(true), [finish]);
 
   return (
+    <>
     <OnboardingFrame
       stage={{ phase, zoom, introText, outroText, whiteout }}
       draft={draft}
@@ -230,6 +247,9 @@ export function Onboarding() {
       onDob={onDob}
       onConfirmUnder13={confirmUnder13}
       onChangeBirthday={changeBirthday}
+      guided={guided}
     />
+    {crisis.dialog}
+    </>
   );
 }

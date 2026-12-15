@@ -19,7 +19,10 @@ import React from "react";
 
 import { SERIES_COLORS } from "@/lib/chartSeries";
 
+import { cn } from "@/lib/cn";
+
 import { asArray, asRecord } from "./contract";
+import { QUIET_BOX } from "./shared";
 
 export interface Series {
   name: string;
@@ -104,11 +107,13 @@ function BarChart({ chart }: { chart: ChartSpec }) {
        * uses to compare two of them.
        */}
       <div
-        className="flex h-44 justify-around gap-4 border-b border-text-dim px-4"
+        // One equal column per category, so the labels under the baseline
+        // line up with their groups at any width.
+        className="grid h-44 auto-cols-fr grid-flow-col gap-2 border-b border-text-dim px-2"
         data-testid="quiz-v2-chart-bar"
       >
         {chart.categories.map((_, i) => (
-          <div key={i} className="flex gap-1.5" data-testid="quiz-v2-chart-group">
+          <div key={i} className="flex min-w-0 justify-center gap-1.5" data-testid="quiz-v2-chart-group">
             {chart.series.map((series, si) => (
               <Bar
                 key={si}
@@ -125,9 +130,9 @@ function BarChart({ chart }: { chart: ChartSpec }) {
        * plot. Inside, they ate the height the bars were measured against
        * and sat under bars they did not line up with.
        */}
-      <div aria-hidden="true" className="flex justify-around gap-4 px-4">
+      <div aria-hidden="true" className="grid auto-cols-fr grid-flow-col gap-2 px-2">
         {chart.categories.map((category, i) => (
-          <span key={i} className="text-center text-sm font-medium text-text-dim">
+          <span key={i} className="min-w-0 text-center text-sm font-medium break-words text-text-dim">
             {category}
           </span>
         ))}
@@ -144,11 +149,10 @@ function BarChart({ chart }: { chart: ChartSpec }) {
  * second, accidental question on top of the one being asked.
  */
 function Bar({ value, max, colour }: { value: number; max: number; colour: string }) {
+  const height = `${(value / max) * 100}%`;
   return (
-    <span className="flex w-8 flex-col items-center justify-end gap-1">
-      <span className="text-sm font-bold text-text-dim" data-testid="quiz-v2-chart-value">
-        {value}
-      </span>
+    // `pt-6`: room over the track for the tallest bar's number.
+    <span className="flex max-w-8 min-w-0 flex-1 flex-col items-center pt-6">
       {/*
        * The track the bar is measured against, and the reason it is here:
        * a percentage height resolves against the PARENT'S height, and the
@@ -160,10 +164,21 @@ function Bar({ value, max, colour }: { value: number; max: number; colour: strin
        */}
       <span className="relative w-full flex-1">
         <span
+          // ON the bar, not at the top of the plot: the number used to head
+          // the column, so a short bar's value floated a hundred pixels
+          // over it, level with every other bar's.
+          className="absolute inset-x-0 flex justify-center pb-1 text-sm font-bold whitespace-nowrap text-text-dim"
+          // Runtime: where the bar ends is the datum.
+          style={{ bottom: height }}
+          data-testid="quiz-v2-chart-value"
+        >
+          {value}
+        </span>
+        <span
           className="absolute inset-x-0 bottom-0 rounded-t-xs"
           // Runtime: the bar's height is the datum, and its colour is its
           // series' — both are data, neither can be a class.
-          style={{ height: `${(value / max) * 100}%`, background: colour }}
+          style={{ height, background: colour }}
           data-testid="quiz-v2-chart-fill"
         />
       </span>
@@ -262,10 +277,10 @@ export function Chart({ chart }: { chart: ChartSpec }) {
   const description = describeChart(chart);
   return (
     <figure
-      // A framed panel, as the simulation draws it: the chart is the
-      // question's SUBJECT, and a drawing loose on the page reads as
-      // decoration beside the stem rather than the thing being asked about.
-      className="card flex flex-col gap-2 p-4"
+      // The quiet box every piece of reading material sits in: the chart is
+      // the question's SUBJECT, and a drawing loose in the card reads as
+      // decoration rather than the thing being asked about.
+      className={cn(QUIET_BOX, "m-0 flex flex-col gap-2")}
       data-testid="quiz-v2-chart"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -459,7 +459,7 @@ const CONNECTIONS: RecipeBook = {
       await mockJson(page, GS, { has_credentials: true, auth_mode: "password", last_synced_at: "2026-03-10T14:20:00Z" });
       await page.goto("/settings/connections");
       await text(page, /Session saved · password/i);
-      await text(page, /Last sync ·/);
+      await text(page, /Synced /);
     },
   },
   "connections/connected-sso": {
@@ -509,10 +509,10 @@ async function mockUsers(page: Page, users: unknown[] = USERS): Promise<void> {
   await mockJson(page, "/api/admin/users", { users, total: users.length, page: 1, page_size: 50 }, { method: "GET" });
 }
 
+/** Open one console section (the console's home is cards; a section is `?section=`). */
 async function adminTab(page: Page, tab: string): Promise<void> {
-  await page.goto("/admin");
-  await visible(page, `admin-tab-${tab}`);
-  if (tab !== "users") await page.getByTestId(`admin-tab-${tab}`).click();
+  await page.goto(`/admin?section=${tab}`);
+  await visible(page, `admin-section-${tab}`);
 }
 
 const day = (i: number) => new Date(Date.UTC(2026, 0, 10) + i * 86_400_000).toISOString();
@@ -617,11 +617,11 @@ async function flagsTab(page: Page, flags: unknown[] | "hold" = FLAGS): Promise<
 }
 
 const ACHIEVEMENTS = [
-  { id: "fx-ach-first-steps", name: "First Steps", slug: "first-steps", description: "Finish your first tutor session.", icon: "🌱", category: "milestone", rarity: "common", is_secret: false, xp_reward: 25, icon_url: null, sort_order: 1, status: "live" },
-  { id: "fx-ach-streak-7", name: "Week of Growth", slug: "streak-7", description: "Study seven days in a row.", icon: "🔥", category: "activity", rarity: "uncommon", is_secret: false, xp_reward: 75, icon_url: null, sort_order: 2, status: "live" },
-  { id: "fx-ach-study-buddy", name: "Study Buddy", slug: "study-buddy", description: "Join a study room with a classmate.", icon: "🤝", category: "social", rarity: "rare", is_secret: false, xp_reward: 100, icon_url: null, sort_order: 3, status: "live" },
-  { id: "fx-ach-night-owl", name: "Night Owl", slug: "night-owl", description: "Finish a quiz after midnight.", icon: "🦉", category: "special", rarity: "epic", is_secret: true, xp_reward: 150, icon_url: null, sort_order: 4, status: "live" },
-  { id: "fx-ach-canopy", name: "Full Canopy", slug: "full-canopy", description: "Master every concept in a course.", icon: "🌳", category: "milestone", rarity: "legendary", is_secret: false, xp_reward: 500, icon_url: null, sort_order: 5, status: "draft" },
+  { id: "fx-ach-first-steps", name: "First Steps", slug: "first-steps", description: "Finish your first tutor session.", icon: "🌱", category: "mastery", rarity: "common", is_secret: false, xp_reward: 25, icon_url: null, sort_order: 1, status: "live" },
+  { id: "fx-ach-streak-7", name: "Week of Growth", slug: "streak-7", description: "Study seven days in a row.", icon: "🔥", category: "habits", rarity: "uncommon", is_secret: false, xp_reward: 75, icon_url: null, sort_order: 2, status: "live" },
+  { id: "fx-ach-study-buddy", name: "Study Buddy", slug: "study-buddy", description: "Join a study room with a classmate.", icon: "🤝", category: "community", rarity: "rare", is_secret: false, xp_reward: 100, icon_url: null, sort_order: 3, status: "live" },
+  { id: "fx-ach-night-owl", name: "Night Owl", slug: "night-owl", description: "Finish a quiz after midnight.", icon: "🦉", category: "rare", rarity: "epic", is_secret: true, xp_reward: 150, icon_url: null, sort_order: 4, status: "live" },
+  { id: "fx-ach-canopy", name: "Full Canopy", slug: "full-canopy", description: "Master every concept in a course.", icon: "🌳", category: "mastery", rarity: "legendary", is_secret: false, xp_reward: 500, icon_url: null, sort_order: 5, status: "draft" },
 ];
 
 async function achievementsTab(page: Page, items: unknown[] = ACHIEVEMENTS): Promise<void> {
@@ -1366,7 +1366,7 @@ const ANALYTICS_BOOK: RecipeBook = {
     run: async (page) => {
       await mockAnalytics(page, { hold: ["summary", "users", "cost", "errors"] });
       await openAnalytics(page);
-      await text(page, "Loading…");
+      await expect(page.getByTestId("admin-analytics-users").locator('[aria-busy="true"]')).toBeVisible();
     },
   },
   "admin-analytics/populated": {

@@ -88,6 +88,13 @@ const HANDLER_VARIABLES = [
   "GEMINI_VISION_OCR_MAX_PAGES",
   "GOT_OCR_ENABLED",
   "GOT_OCR_MODEL_PATH",
+  // #704: the kill switch for the Docling boot/health probe. The probe loads
+  // Docling's PDF pipeline, which on a cold start can mean a model download,
+  // and boot waits for it. The worker is the service that HAS the OCR stack,
+  // so an operator who turns the probe off on the API must have it off there
+  // too — otherwise the switch silently applies to the one process that was
+  // never going to pay for it.
+  "OCR_BOOT_PROBE",
   "GOT_OCR_MODEL_REVISION",
   // services/cache.py: the content-addressed OCR cache, shared with the API
   "REDIS_URL",
@@ -143,10 +150,6 @@ const FLAG_KILL_SWITCHES = [
   "llm_fallback",
   "jobs_queue",
   "db_user_scope",
-  // Kept only while realtime_rls stays registered for old frontend bundles
-  // (backend/services/feature_flags.py); never set it to off. Deleted with
-  // the flag in the follow-up.
-  "realtime_rls",
   "llm_budget",
   "llm_outage_drill",
   "async_db_client",
@@ -162,6 +165,15 @@ const FLAG_KILL_SWITCHES = [
   // services/account_purge_sweeper.py: the daily leftover-credential sweep.
   // No job reads it; shared so the switch reads the same on every service.
   "credential_sweep",
+  // services/admin_passkeys/: the admin console's passkey step-up. No job
+  // reads it; shared so the switch reads the same on every service.
+  "admin_passkeys",
+  // services/account_purge_sweeper.py: the daily PostHog erasure
+  // reconciliation (#685). No job reads it; shared so the switch reads the
+  // same on every service.
+  "posthog_erasure_sweep",
+  // the guided onboarding (frontend only; shared so the switch reads the same everywhere)
+  "guided_onboarding",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",
@@ -169,13 +181,15 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // docs/design/quiz-v2.md §9.4: the mastery-XP scale. The mastery-XP
-  // backfill reads it, so the switch has to read the same on the worker as
-  // on the API.
-  "mastery_xp",
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
+  // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
+  // reads it; shared so the switch reads the same everywhere.
+  "mcp_connect",
+  // services/check_item_service.py: the stricter check-item key rule (Trov
+  // #174). The worker's check_items.document job drafts items, so it reads it.
+  "check_item_corroborated_keys",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

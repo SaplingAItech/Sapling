@@ -22,7 +22,7 @@ from models.study_guide import (
     ProseItem,
     Section,
 )
-from services.study_guides import detail
+from services.study_guides import cards, detail
 from services.study_guides.errors import GuideInvalid, GuideNotFound
 from services.study_guides.scopes import WHOLE_COURSE, Scope
 from services.study_guides.store import GuideRow
@@ -79,7 +79,8 @@ def _card(guide: GuideRow) -> GuideCard:
         id=guide.id, title=guide.content.title, course_id="course-cs",
         course_name="Intro to CS", course_code="CS 101", semester="Fall 2026",
         scope_kind=guide.scope_kind,
-        scope_label=guide.content.scope_label, goal=guide.goal, depth=guide.depth,
+        scope_label=guide.content.scope_label, scope_id=cards.scope_id(guide),
+        goal=guide.goal, depth=guide.depth,
         status=guide.status, generated_at=guide.generated_at, created_at=guide.created_at,
         saved_at=guide.saved_at, new_materials=2, bars=[],
         counts=GuideCounts(sections=3, blocks=3, practice=2, minutes=4),
@@ -150,13 +151,14 @@ def reads(monkeypatch):
             raise state["scope"]
         return state["scope"]
 
-    async def amastery(user_id, course_id):
+    async def askills(user_id, course_id):
+        """Spec §13 A160: the reader shows each concept's skill (None = Not started)."""
         seen["mastery"].append((user_id, course_id))
         return state["scores"]
 
     monkeypatch.setattr(detail.cards, "acards", acards)
     monkeypatch.setattr(detail.scopes, "ascope_of", ascope_of)
-    monkeypatch.setattr(detail.signals, "amastery", amastery)
+    monkeypatch.setattr(detail.signals, "askills", askills)
     return seen, state
 
 
@@ -205,8 +207,16 @@ def test_mastery_is_the_live_tier_of_each_concept_the_tree_has(reads):
     out = asyncio.run(detail.abuild_detail(_guide()))
     # Keyed by the guide's spelling; "Algorithms" and "Base Cases" are not in
     # the tree and "Unrelated" is not in the guide.
+    # the one ladder's cut (A160): 0.98 is Proficient, whose tier word is "mastered"
     assert out.mastery == {"Loops": "struggling", "Recursion": "mastered"}
     assert seen["mastery"] == [(ME, "course-cs")]
+
+
+def test_a_concept_never_graded_reads_not_started(reads):
+    _, state = reads
+    state["scores"] = {"Loops": None, "recursion": 0.85}
+    out = asyncio.run(detail.abuild_detail(_guide()))
+    assert out.mastery == {"Loops": "unexplored", "Recursion": "mastered"}
 
 
 def test_a_guide_that_mentions_no_concept_does_not_read_mastery(reads):

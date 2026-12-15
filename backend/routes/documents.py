@@ -43,12 +43,12 @@ from services.agent_events import SSE_CACHE_CONTROL
 from services.request_context import current_request_id
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
-from services.upload_validation import DOCX, PDF, PPTX, extension_of, matching_type, too_large_detail
+from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
 from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
-from services.documents.errors import ConceptScanFailed
+from services.documents.errors import ConceptScanFailed, MoveUnavailable
 # The upload's persistence, post-roll side effects, concept scan and SSE event
 # stream live in services/documents/ (#118); every moved name stays importable
 # (and patchable, via tests/split_patches.py) here.
@@ -89,12 +89,8 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     hold_task,
 )
 from services.documents.scan import (  # noqa: F401  (re-export, #118)
-    _course_label,
-    scan_for_document,
-    _extend_concepts,
-    _extend_via_agent,
-    _scan_concepts_for_course,
-    _scan_user_message,
+    _course_label, scan_for_document, _extend_concepts, _extend_via_agent,
+    _scan_concepts_for_course, _scan_user_message,
 )
 from services.documents.library import (  # noqa: F401  (re-export, #118)
     _courses_for_offerings, hard_delete_document, list_trashed_documents,
@@ -114,10 +110,10 @@ router = APIRouter()
 
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx"}
-ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx"}
+ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX, XLSX}
 MISMATCHED_FILE_DETAIL = (
-    "This file doesn't look like the PDF, DOCX or PPTX its name says it is. "
+    "This file doesn't look like the PDF, DOCX, PPTX or XLSX its name says it is. "
     "Please upload a different file."
 )
 
@@ -203,17 +199,20 @@ async def update_document(document_id: str, request: Request, body: UpdateDocume
     """Update the mutable fields on a document: its category, its name, the
     course it belongs to, and the folder it is filed in.
 
-    A body that asks for nothing is a bad request whoever sent it, so it is
-    refused before the ownership read. The model bounds every field, so an
-    overlong one is a 422 before this runs at all; `model_fields_set` keeps the
-    difference between "sent as null" (clear it) and "absent" (leave it).
+    A body that asks for nothing is a bad request whoever sent it, refused
+    before the ownership read; the model bounds every field (422).
+    `model_fields_set` tells "sent as null" (clear it) from "absent" (leave it).
+    A course move that cannot withdraw its old chunks is a 503, nothing written.
     """
     sent = {k: getattr(body, k) for k in body.model_fields_set}
     updates = library_api.validate_fields(sent)
     user_id = await _session_or_self(body.user_id, request)
     await _require_owned_document(document_id, user_id)
     updates.update(await library_api.resolve_filing(user_id, sent))
-    return await update_document_row(document_id, user_id, updates)
+    try:
+        return await update_document_row(document_id, user_id, updates)
+    except MoveUnavailable as e:  # nothing was written: the old chunks go first
+        raise HTTPException(status_code=503, detail=e.detail) from None
 
 
 def _upload_request_id(request: Request) -> str:
@@ -240,7 +239,7 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, and PPTX are accepted.",
+            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, PPTX, and XLSX are accepted.",
         )
     file_bytes = await read_within_limit(
         file, MAX_FILE_SIZE, status_code=400, detail=too_large_detail(MAX_FILE_SIZE),

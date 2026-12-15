@@ -29,6 +29,7 @@ export {
 
 export * from './api/academics';
 export * from './api/admin';
+export * from './api/aiPlans';
 export * from './api/adminAnalytics';
 export * from './api/auth';
 export * from './api/calendar';
@@ -40,9 +41,12 @@ export * from './api/flashcards';
 export * from './api/gamification';
 export * from './api/gradebook';
 export * from './api/gradescope';
+export * from './api/journal';
 export * from './api/loop';
 export * from './api/notes';
+export * from './api/passkeys';
 export * from './api/onboarding';
 export * from './api/profile';
+export * from './api/promoCard';
 export * from './api/social';
 export * from './api/tutor';

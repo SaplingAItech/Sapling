@@ -6,6 +6,7 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import { checkFrontendDeployEnv, resolveFrontendEnv } from "./src/lib/deployGuard";
 import { TRAILING_SLASH_REDIRECT } from "./src/lib/trailingSlashRedirect";
 import { securityHeaders } from "./src/lib/securityHeaders";
+import { nonPublicHostNoindexRule } from "./src/lib/searchIndexing";
 
 // Cross-check BEFORE deriving: checkFrontendDeployEnv's "explicit lock"
 // branch exists to fail the build when DEPLOY_ENV disagrees with explicit
@@ -79,7 +80,17 @@ if (process.env.NODE_ENV === "production") {
   // the DEPLOY_ENV derivation mutates process.env — see the comment there.
 }
 
+// A sharded E2E run (`make e2e SHARDS=N`, scripts/e2e-shards.sh) serves one
+// copy of the test-profile build per slot, each with that slot's backend and
+// Supabase ports written in, and `next start` finds its copy through this
+// variable. Local E2E only: no deployment build sets it, so every other build
+// and server keeps `.next`.
+const E2E_DIST_DIR = (process.env.E2E_NEXT_DIST_DIR ?? "").trim();
+
 const nextConfig: NextConfig = {
+  ...(E2E_DIST_DIR ? { distDir: E2E_DIST_DIR } : {}),
+  // No Next.js dev tools badge in the corner of the page in development.
+  devIndicators: false,
   // `next dev` blocks cross-origin requests for its /_next dev resources (HMR,
   // chunks, fonts) from any host but localhost, so opening the dev server by
   // LAN IP — e.g. from a phone — renders unhydrated with fallback fonts.
@@ -126,8 +137,15 @@ const nextConfig: NextConfig = {
   // report-only) — the set and the reasoning behind each value live in
   // src/lib/securityHeaders.ts, pinned by its test. Evaluated at build time,
   // so the CSP names the build's NEXT_PUBLIC_SUPABASE_URL project.
+  //
+  // The second entry keeps every host but the public site out of search
+  // results (`X-Robots-Tag: noindex` on *.workers.dev, previews, staging):
+  // src/lib/searchIndexing.ts.
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders(process.env) }];
+    return [
+      { source: "/(.*)", headers: securityHeaders(process.env) },
+      nonPublicHostNoindexRule(),
+    ];
   },
 };
 

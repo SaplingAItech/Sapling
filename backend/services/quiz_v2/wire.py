@@ -1,15 +1,14 @@
 """Where quiz v2 meets the rest of the app (spec §7).
 
 The service modules beside this one take their collaborators as arguments —
-`commit_evidence`, `sync_xp`, `ground`, `write_batch` — so they can be
+`commit_evidence`, `ground`, `write_batch` — so they can be
 tested without a model, a database or the learning system. This module is
 where those arguments come from: it holds the real wiring, and nothing else.
 
-Keeping it in one file has a point beyond tidiness. "Who writes mastery",
-"who awards XP" and "what the grader is allowed to see" are each answerable
-by reading one function here, rather than by tracing an import graph —
-which is the difference between an invariant that is checked and one that
-is believed.
+Keeping it in one file has a point beyond tidiness. "Who writes mastery"
+and "what the grader is allowed to see" are each answerable by reading one
+function here, rather than by tracing an import graph — which is the
+difference between an invariant that is checked and one that is believed.
 
 Everything below runs the blocking PostgREST and model calls on a worker
 thread (`asyncio.to_thread`, #117): these are `async def` handlers, and a
@@ -50,10 +49,10 @@ SESSIONS_PER_DAY = 20
 
 # ── THE LEARNING-SYSTEM SEAM (build manual §1b, override 3) ─────────────────
 #
-# #985 ships quiz v2 WITHOUT the learning system: this constant is False
-# there. This branch (`feat/quiz-v2-learning-system`, stacked on it) turns it
-# on, and every real implementation below is reached. Nothing else in
-# `services/quiz_v2/` knows the difference.
+# #985 shipped quiz v2 WITHOUT the learning system: this constant was False
+# there. #1015 turned it on, and every real implementation below is reached.
+# Nothing else in `services/quiz_v2/` knows the difference. Tests still set
+# it to False to pin the "nothing written" path.
 #
 # Off, it reads as **a student with no learner state**, which is a path the
 # system already handles everywhere — a brand-new student is exactly that.
@@ -85,13 +84,14 @@ def _commit_evidence(user_id: str, course_id: str | None):
     Returned as a closure so the item service never learns the user id's
     role in a write: it maps a grade to observations and hands them over.
     """
-    def commit(mapped) -> list:
+    def commit(mapped) -> list | None:
+        # None = nothing written, so the answer does not claim mastery moved.
         if not LEARNING_SYSTEM:
-            return []
+            return None
         from services.graph_service import apply_graph_update
 
         if not mapped.evidence:
-            return []
+            return None
         # A dict literal with exactly one key, and that key is `evidence`.
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
@@ -103,25 +103,6 @@ def _commit_evidence(user_id: str, course_id: str | None):
         )
 
     return commit
-
-
-def _sync_xp(user_id: str, response_id: str) -> tuple[int, int] | None:
-    """Spec §9.4: XP is recorded after the evidence commits, keyed by the
-    response, so a retried POST moves it once.
-
-    None while `mastery_xp` is off. The sync itself answers (0, 0) then,
-    and passed on as numbers that became a "0 XP" star and a "+0 XP" line
-    on every counted answer of a student who has no mastery XP at all.
-    """
-    if not LEARNING_SYSTEM:
-        return None
-    from services import mastery_xp_service
-    from services.xp_source import mastery_xp_on
-
-    if not mastery_xp_on(user_id):
-        return None
-    change = mastery_xp_service.sync_for_answer(user_id, response_id)
-    return change.delta, change.total
 
 
 def _void_evidence(user_id: str, course_id: str | None):
@@ -257,7 +238,8 @@ async def create(*, user_id: str, body: dict) -> dict:
         raise
 
     _launch(_build(opened, user_id=user_id, course_id=course_id,
-                   concepts=concepts, types=types, slot=claim.slot))
+                   concepts=concepts, types=types, slot=claim.slot,
+                   purpose=_purpose_of(body)))
     return {"session_id": opened.session_id, "wanted": opened.wanted}
 
 
@@ -279,24 +261,45 @@ def _launch(build) -> None:
     task.add_done_callback(_BUILDS.discard)
 
 
+#: The most of the student's "Studying for" choice that is kept. It is
+#: their own words or a file name: a title's input, not a document.
+MAX_PURPOSE_CHARS = 80
+
+
+def _purpose_of(body: dict) -> str | None:
+    """The create body's `purpose`, as one capped line, or None."""
+    raw = body.get("purpose")
+    if not isinstance(raw, str):
+        return None
+    return " ".join(raw.split())[:MAX_PURPOSE_CHARS] or None
+
+
 async def _build(opened, *, user_id: str, course_id, concepts: list,
-                 types: list, slot) -> None:
+                 types: list, slot, purpose: str | None = None) -> None:
     """Write an opened session's questions. Never raises.
 
     The frames are not sent anywhere: each one is also written to the
     session row and the item rows as it happens, which is what `events`
     reads. Draining them here is what drives the generation.
+
+    The session's title is written beside the questions, not before them:
+    it is one short call, and nothing waits on it.
     """
+    titling = asyncio.create_task(_title(
+        opened.session_id, user_id=user_id, course_id=course_id,
+        names=[str(getattr(c, "name", "") or "") for c in concepts],
+        purpose=purpose))
     failed = False
     try:
-        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        asked = await asyncio.to_thread(_recently_asked, user_id, concepts)
+        recent = _hashes_of(asked)
         async for frame in session_service.build(
             opened,
             user_id=user_id,
             course_id=course_id,
             concepts=concepts,
             types=types,
-            write_batch=_write_batch(user_id, course_id),
+            write_batch=_write_batch(user_id, course_id, avoid=_stems_of(asked)),
             ground=_ground(user_id, course_id),
             gate=_gate(user_id, course_id, concepts),
             draw=_draw(user_id, course_id),
@@ -308,6 +311,36 @@ async def _build(opened, *, user_id: str, course_id, concepts: list,
         failed = True
     if failed:
         await asyncio.to_thread(_refund_generation, user_id, slot)
+    await titling
+
+
+async def _title(session_id: str, *, user_id: str, course_id,
+                 names: list[str], purpose: str | None) -> None:
+    """Write and keep a session's title. Never raises.
+
+    A title that cannot be written leaves the column empty, and the screens
+    name the quiz by its concepts: a missing title is a plainer top bar,
+    not a failed quiz.
+    """
+    if not any(n.strip() for n in names) and not purpose:
+        return
+    try:
+        from agents.deps import SaplingDeps
+        from agents.quiz_v2_title import build_agent, title_message
+        from agents.usage import record_agent_usage
+
+        deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                           request_id=f"quiz_v2_title:{session_id}",
+                           feature="quiz_v2_title")
+        result = await build_agent().run(title_message(names, purpose), deps=deps)
+        record_agent_usage(
+            result, feature="quiz_v2_title", task="quiz_v2_title",
+            user_id=user_id, course_id=course_id,
+        )
+        await asyncio.to_thread(store.set_title, session_id,
+                                user_id=user_id, title=result.output.title)
+    except Exception:  # noqa: BLE001 - nobody is awaiting a title
+        logger.warning("quiz_v2: no title for %s", session_id, exc_info=True)
 
 
 async def events(session_id: str, *, user_id: str) -> AsyncIterator[dict]:
@@ -327,7 +360,7 @@ async def ready_items(session_id: str, *, user_id: str) -> dict:
     """The questions that exist so far, for a screen following `events`.
 
     Smaller than the session view on purpose: it is asked for each time a
-    question lands, and the names and the XP it leaves out have not moved.
+    question lands, and the names it leaves out have not moved.
     """
     found = await asyncio.to_thread(
         session_service.ready_items, session_id, user_id=user_id)
@@ -502,28 +535,53 @@ def _session_material(user_id: str, course_id, names: dict[str, str]) -> dict:
     }
 
 
-def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
-    """Spec §6.5 step 4: what this student has already been asked.
+def _recently_asked(user_id: str, concepts: list) -> dict[str, list[tuple[str, str]]]:
+    """Spec §6.5 step 4: what this student has already been asked, as
+    (question_hash, stem) by concept node id, newest first.
 
-    Read through the quiz's existing repetition helper, per concept, so v1
-    and v2 share one memory — a question the old quiz asked last week is
-    still a repeat. Per concept rather than per student because that is the
-    helper's shape, and because a repeat only matters within the concept it
-    was asked about.
+    Two memories, one list. This quiz's own items come first
+    (`store.recent_questions`): until they were read here, the guard knew
+    only the old quiz's attempts, so a student's second quiz on a concept
+    could be their first one again. The old quiz's attempts follow, through
+    its repetition helper, so a question it asked last week is still a
+    repeat. Per concept, because a repeat only matters within the concept
+    it was asked about.
+
+    The SAME entries are the hashes the check refuses and the stems the
+    writer is shown, capped together: a question the writer was not told
+    about is one it is not dropped for.
     """
     from services.quiz_v2.shared.repetition import recent_question_identities
 
-    found: set[str] = set()
+    try:
+        found = store.recent_questions(user_id, [c.node_id for c in concepts])
+    except Exception:  # noqa: BLE001 - a repeat is better than an outage
+        logger.warning("quiz_v2: repetition read failed", exc_info=True)
+        found = {}
     for concept in concepts:
+        asked = found.setdefault(concept.node_id, [])
+        known = {qhash for qhash, _ in asked}
         try:
-            found.update(
-                q.question_hash
-                for q in recent_question_identities(user_id, concept.node_id)
-                if q.question_hash
-            )
+            older = recent_question_identities(user_id, concept.node_id)
         except Exception:  # noqa: BLE001 - a repeat is better than an outage
             logger.warning("quiz_v2: repetition read failed", exc_info=True)
-    return frozenset(found)
+            continue
+        asked.extend(
+            (q.question_hash, q.stem) for q in older
+            if q.question_hash and q.question_hash not in known
+        )
+        del asked[store.RECENT_PER_CONCEPT:]
+    return found
+
+
+def _hashes_of(asked: dict) -> frozenset[str]:
+    return frozenset(qhash for entries in asked.values() for qhash, _ in entries)
+
+
+def _stems_of(asked: dict) -> dict[str, list[str]]:
+    return {node_id: [stem for _, stem in entries if stem]
+            for node_id, entries in asked.items()}
+
 
 
 def _ground(user_id: str, course_id):
@@ -546,9 +604,24 @@ def _ground(user_id: str, course_id):
             kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
             affordances=found.affordances or source.affordances,
             retrieval_failed=source.retrieval_failed,
+            key_source=_key_source(source),
         )
 
     return ground
+
+
+def _key_source(source: grounding.Source) -> str:
+    """Trov #175: what a concept's keys are written from. A `material` item
+    is written from its kept chunks, which must all be course material; a
+    `catalog` item from the course's own description (counts); a `general`
+    item from the model's own knowledge (practice)."""
+    from services import grounding as base
+
+    if source.kind == grounding.MATERIAL:
+        return base.provenance.key_source(c.source_kind for c in source.chunks)
+    if source.kind == grounding.CATALOG:
+        return base.provenance.KEY_COURSE_MATERIAL
+    return base.provenance.KEY_UNGROUNDED
 
 
 def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
@@ -557,57 +630,56 @@ def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
     Returned as a `general` source carrying its chunks, which is what they
     are until the rerank has spoken.
 
-    The quiz's own composition of the shared retrieval, where it used to
-    borrow the old quiz's `_course_material`: that one returns each passage's
-    text and drops its similarity, and similarity is the `relevance` part of
-    an item's usefulness (§16.3). A material question would have scored 0
-    there and been dropped. It also retrieves five, where §6.2 asks for
-    eight because the rerank then throws some away.
+    Read through the grounding base (`grounding.profiles.quiz_passages`,
+    k = §6.2's eight, because the rerank then throws some away), not the old
+    quiz's `_course_material`: that one returns each passage's text and
+    drops its similarity, and similarity is the `relevance` part of an
+    item's usefulness (§16.3). A material question would have scored 0 there
+    and been dropped.
     """
+    from services import grounding as base
     from services.quiz.grounding import _resolve_bu_code
     from services.quiz_v2 import profiles
-    from services.rag_service import retrieve_chunks_detailed
-    from services.tutor import _get_catalog_chunk
 
     try:
         lookup = _resolve_bu_code(course_id)
         if not lookup.code:
             return grounding.Source(kind=grounding.GENERAL,
                                     retrieval_failed=lookup.failed)
-        try:
-            catalog = (_get_catalog_chunk(lookup.code) or "").strip()
-        except Exception:  # noqa: BLE001 - no catalog text is not a failure
-            catalog = ""
-        retrieval = retrieve_chunks_detailed(
-            grounding.query_for(concept.name,
-                                section=(concept.sections or (None,))[0]),
-            course_id=lookup.code, k=grounding.TOP_K, user_id=user_id,
+        found = base.read_passages(
+            user_id,
+            base.profiles.quiz_passages(
+                grounding.query_for(concept.name,
+                                    section=(concept.sections or (None,))[0]),
+                k=grounding.TOP_K, coverage=False,
+            ),
+            course_code=lookup.code, feature=base.profiles.QUIZ_V2,
         )
         chunks = grounding.cap_per_document([
             grounding.Chunk(
-                chunk_id=str(row["id"]),
-                text=str(row.get("chunk_text") or ""),
-                doc_id=str(row.get("doc_id") or "") or None,
-                similarity=float(row.get("similarity") or 0.0),
+                chunk_id=p.id,
+                text=p.text,
+                doc_id=p.doc_id,
+                similarity=float(p.similarity or 0.0),
+                source_kind=p.source_kind,
             )
-            for row in retrieval.chunks
-            # A catalog row can rank into the results; it is the course's
+            # A catalog row can rank into the results (the base drops one
+            # that repeats the catalog block); it is the course's
             # description, not the student's material.
-            if isinstance(row, dict) and row.get("id")
-            and row.get("category") != "catalog"
-            and str(row.get("chunk_text") or "").strip() != catalog
+            for p in found.passages
+            if p.id and p.category != "catalog"
         ])
         # The profiles decide what the material SUPPORTS; the rerank decides
         # what is on topic.
-        found = profiles.profiles_for([c.chunk_id for c in chunks])
-        affordances = profiles.affordances_for_concept(found, concept.node_id)
+        stored = profiles.profiles_for([c.chunk_id for c in chunks])
+        affordances = profiles.affordances_for_concept(stored, concept.node_id)
     except Exception:  # noqa: BLE001 - general practice beats no practice
         logger.warning("quiz_v2: grounding failed for %s", concept.node_id,
                        exc_info=True)
         return grounding.Source(kind=grounding.GENERAL, retrieval_failed=True)
     return grounding.Source(
-        kind=grounding.GENERAL, chunks=tuple(chunks), has_catalog=bool(catalog),
-        affordances=affordances, retrieval_failed=retrieval.failed,
+        kind=grounding.GENERAL, chunks=tuple(chunks), has_catalog=bool(found.catalog),
+        affordances=affordances, retrieval_failed=found.failed,
     )
 
 
@@ -657,6 +729,12 @@ def _gate(user_id: str, course_id, concepts: list):
     this runs each once for the whole session and hands `gating` a lookup
     rather than calling per item. Per item would be two model calls times
     twelve, which is the cost that made the old quiz's verifier unusable.
+
+    Wherever Jev can be built (owner decision 2026-12-09), Jev is
+    asked both closed questions first, one small call per item
+    (`services/quiz_v2/jev.py::gate_all`); the two Claude batches then run
+    only over the checks Jev did not settle, and not at all when it settled
+    every one.
     """
     names = {c.node_id: c.name for c in concepts}
     by_name = {v: k for k, v in names.items()}
@@ -664,10 +742,14 @@ def _gate(user_id: str, course_id, concepts: list):
     async def gate(candidates):
         from services.quiz_v2 import gating
 
-        aligned = await _align_all(candidates, names, by_name,
-                                   user_id=user_id, course_id=course_id)
-        solved = await _solve_all(candidates, user_id=user_id,
-                                  course_id=course_id)
+        aligned, solved = await _jev_gates(candidates, names,
+                                           user_id=user_id, course_id=course_id)
+        aligned |= await _align_all(
+            [c for c in candidates if str(c.slot) not in aligned], names, by_name,
+            user_id=user_id, course_id=course_id)
+        solved |= await _solve_all(
+            [c for c in candidates if str(c.slot) not in solved],
+            user_id=user_id, course_id=course_id)
 
         async def check_alignment(candidate, _names):
             return aligned.get(str(candidate.slot))
@@ -683,6 +765,25 @@ def _gate(user_id: str, course_id, concepts: list):
         )
 
     return gate
+
+
+async def _jev_gates(candidates, names, *, user_id, course_id) -> tuple[dict, dict]:
+    """The gate answers Jev settled, as (slot -> node id, slot -> letter);
+    two empty maps when Jev cannot be built (function mode). Never raises."""
+    from services.quiz_v2 import jev
+
+    if not candidates or not await jev.serving(user_id):
+        return {}, {}
+    from agents.deps import SaplingDeps
+
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id="quiz_v2_gate_jev", feature="quiz_check")
+    try:
+        found = await jev.gate_all(candidates, names, deps)
+    except Exception:  # noqa: BLE001 - Claude answers every check instead
+        logger.warning("quiz_v2: jev gates unavailable", exc_info=True)
+        return {}, {}
+    return dict(found.aligned), dict(found.solved)
 
 
 async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:
@@ -732,7 +833,7 @@ async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:
         else:
             # Named a concept that is not the course's, or NONE. A119
             # rejects both, and so does the gate: MISALIGNED, which drops.
-            found[str(verdict.item)] = "__none__"
+            found[str(verdict.item)] = gating.NO_CONCEPT
     return found
 
 
@@ -780,18 +881,19 @@ async def _solve_all(candidates, *, user_id, course_id) -> dict:
     return {str(s.item): str(s.answer) for s in solutions}
 
 
-def _write_batch(user_id: str, course_id):
+def _write_batch(user_id: str, course_id, *, avoid: dict | None = None):
     """Spec §6.4: the writer agent, batched and run concurrently.
 
     `groups` is §4.0's stem map, supplied per call by the session service —
-    it is the one caller that has the plan.
+    it is the one caller that has the plan. `avoid` is the do-not-repeat
+    list by concept (`_recently_asked`), the same for every batch.
     """
-    async def write(specs, sources, groups=None, templates=None):
+    async def write(specs, sources, groups=None):
         from services.quiz_v2.writing import write_items
 
         return await write_items(
             specs, sources, user_id=user_id, course_id=course_id,
-            groups=groups, templates=templates)
+            groups=groups, avoid=avoid)
 
     return write
 
@@ -859,7 +961,7 @@ def _draw_one(user_id: str, course_id):
     error: a provider timeout and a model that returned nonsense both mean
     we have no diagram we can check, and §4.16 is fail-closed about that.
     """
-    async def draw_one(spec, *, material="", retry_reason=None):
+    async def draw_one(spec, *, material="", parts=None, retry_reason=None):
         from agents.deps import SaplingDeps
         from agents.quiz_v2_diagram import as_payload, build_agent, draw_message
         from agents.usage import record_agent_usage
@@ -869,6 +971,7 @@ def _draw_one(user_id: str, course_id):
                            feature="quiz_v2_diagram")
         message = draw_message(
             spec.concept_name,
+            parts=parts,
             passages=[("material", material)] if material else None,
             retry_reason=retry_reason,
         )
@@ -1013,7 +1116,7 @@ async def _twin_blueprints(user_id: str, set_id) -> list | None:
 
 
 async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
-    """One graded attempt, with the real writer, XP sync and feed."""
+    """One graded attempt, with the real writer and feed."""
     found = await asyncio.to_thread(store.get_item, item_id, user_id=user_id)
     if found is None:
         raise errors.item_not_found()
@@ -1029,8 +1132,6 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         item=found,
         grade_with_ai=_grade_with_ai(user_id, course_id),
         commit_evidence=_commit_evidence(user_id, course_id),
-        sync_xp=_sync_xp,
-        xp_now=_session_xp,
         feed_misconceptions=_feed_misconceptions(user_id),
     )
     # §19.3.1: the answer is already recorded, so adapting what comes NEXT
@@ -1160,11 +1261,12 @@ async def _write_spares(session_id: str, missed: list[dict], *,
         }
         concepts = [planner.ConceptNeed(node_id=node, name=name)
                     for node, name in names.items()]
-        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        asked = await asyncio.to_thread(_recently_asked, user_id, concepts)
+        recent = _hashes_of(asked)
         await spare_writer.write(
             session_id, [i for i in todo if str(i["concept_node_id"]) in names],
             names=names,
-            write_batch=_write_batch(user_id, course_id),
+            write_batch=_write_batch(user_id, course_id, avoid=_stems_of(asked)),
             ground=_ground(user_id, course_id),
             gate=_gate(user_id, course_id, concepts),
             recent_hashes=recent,
@@ -1364,7 +1466,6 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     except Exception:  # noqa: BLE001 - a nameless focus list, never a 500
         logger.warning("quiz_v2: concept names unavailable", exc_info=True)
         rendered["concepts"] = []
-    rendered["xp"] = await asyncio.to_thread(_session_xp, user_id)
     # The student's own settings ride with the session, so the Skip key
     # knows whether it is locked without a request of its own.
     rendered["prefs"] = await asyncio.to_thread(prefs.read, user_id)
@@ -1396,37 +1497,6 @@ def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
         last_position=last_position, anytime=prefs.skip_anytime(user_id),
     )
     return {**skipped, "version": _moved_on(found["session"], user_id=user_id)}
-
-
-def _session_xp(user_id: str) -> dict:
-    """What the header's star reads BEFORE the first answer (§6.3, §3.3).
-
-    The design shows a running total from question one; until now the
-    chip had nothing to show until an answer came back, so the star was
-    simply absent for the whole first question.
-
-    ``latest_total`` rather than ``current_total``: the cached ledger head
-    is one row, and it is the number the counter will tick away FROM when
-    the first answer lands, so reading the same source keeps the first
-    tick continuous instead of jumping to a freshly recomputed figure.
-
-    Never raises. A missing total costs the header a chip; it must not
-    cost the student the session they asked for.
-    """
-    from services import mastery_xp_service
-    from services.xp_source import mastery_xp_on
-
-    try:
-        if not mastery_xp_on(user_id):
-            return {"total": 0, "delta": 0, "enabled": False}
-        return {
-            "total": int(mastery_xp_service.latest_total(user_id)),
-            "delta": 0,
-            "enabled": True,
-        }
-    except Exception:  # noqa: BLE001 - a starless header, never a 500
-        logger.warning("quiz_v2: xp total unavailable", exc_info=True)
-        return {"total": 0, "delta": 0, "enabled": False}
 
 
 def _resume_details(user_id: str, session_id: str) -> dict:
@@ -1586,6 +1656,9 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     """Spec §9.3: up to five missed items, the rest to the review queue."""
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
+    if (rendered.get("session") or {}).get("status") not in (store.IN_PROGRESS, store.RETRY):
+        # A finished, left, failed or unstarted quiz has no retry round to open.
+        raise errors.session_closed()
     wrong = [
         item for item in rendered["items"]
         if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
@@ -1609,7 +1682,7 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     await _spares_ready(
         session_id, [by_item[m.item_id] for m in plan.retry],
         user_id=user_id, course_id=(rendered.get("session") or {}).get("course_id"))
-    # §9.3 / A160: the round serves ISOMORPHS, not the items that were
+    # §9.3 / A164: the round serves ISOMORPHS, not the items that were
     # missed. Re-serving a missed item is a memory test — the student has
     # seen its key, so the second answer measures how well they read the
     # feedback — and a revealed item is never evidence, which would make the
@@ -1631,7 +1704,8 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     unmatched = [m for m in plan.retry if m.item_id not in spares]
 
     await asyncio.to_thread(
-        store.update_session, session_id, user_id=user_id, status=store.RETRY)
+        store.update_session, session_id, user_id=user_id, status=store.RETRY,
+        only_if_status=(store.IN_PROGRESS, store.RETRY))
     in_round = [m for m in plan.retry if m.item_id in spares
                 and spares[m.item_id].item_id in by_spare_id]
     return {
@@ -1747,13 +1821,9 @@ async def complete(session_id: str, *, user_id: str) -> dict:
     """Spec §7: finalise and hand back the summary."""
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
-    # The session's NET mastery XP, both rounds (handoff §6.8). It was
-    # stamped as 0 on every session: each answer records its own change and
-    # nothing added them up, so the summary's total had nothing to show.
     retried = await asyncio.to_thread(_retry_answers, session_id)
-    net = _net_xp(rendered["items"], retried)
     session = await asyncio.to_thread(
-        session_service.complete, session_id, user_id=user_id, xp_delta=net)
+        session_service.complete, session_id, user_id=user_id)
     answered = [i for i in rendered["items"] if i.get("responses")]
     correct = sum(
         1 for i in answered if i["responses"][-1].get("outcome") == "correct")
@@ -1882,14 +1952,6 @@ def _retry_answers(session_id: str) -> dict[str, list[dict]]:
         logger.warning("quiz_v2: retry answers unavailable for %s", session_id,
                        exc_info=True)
         return {}
-
-
-def _net_xp(items: list[dict], retried: dict[str, list[dict]]) -> int:
-    """What every answer of a session moved the student's XP by, summed
-    over both rounds."""
-    main = (r for item in items for r in item.get("responses") or [])
-    retry = (r for rows in retried.values() for r in rows)
-    return sum(int(r.get("xp_delta") or 0) for r in (*main, *retry))
 
 
 def _with_retry_answers(items: list[dict],

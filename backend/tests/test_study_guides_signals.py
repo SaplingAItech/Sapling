@@ -6,11 +6,13 @@ the silent-empty seam is recorded.
 """
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 
 from learning import params
 from services.encryption import encrypt_json
+from services.grounding import learner
 from services.study_guides import signals
 from services.tool_signals import Expect
 
@@ -69,13 +71,26 @@ class _DB:
 @pytest.fixture
 def db(monkeypatch):
     fake = _DB()
-    monkeypatch.setattr(signals, "table", fake.table)
+    # The reads are the grounding base's learner reader (the `study_guide`
+    # profile): it is the module that looks these names up.
+    monkeypatch.setattr(learner, "table", fake.table)
 
     async def report(tool, **kwargs):
         fake.reports.append({"tool": tool, **kwargs})
         return False
 
-    monkeypatch.setattr(signals, "report_empty_result_async", report)
+    monkeypatch.setattr(learner, "report_empty_result_async", report)
+
+    def read_states(user_id, node_ids, now=None):
+        """learner_state, the skill's source (spec §13 A160): `fake.states`
+        maps a node id to (p_known, opps)."""
+        return {
+            n: SimpleNamespace(p_known=fake.states[n][0], opps=fake.states[n][1])
+            for n in node_ids if n in fake.states
+        }
+
+    fake.states = {}
+    monkeypatch.setattr(learner, "read_states", read_states)
     return fake
 
 
@@ -86,13 +101,16 @@ def run(coro):
 # ── Mastery ───────────────────────────────────────────────────────────────────
 
 
-def test_mastery_is_the_students_score_per_concept_in_the_course(db):
-    db.node("n1", "Recursion", 0.82)
-    db.node("n2", "Pointers", 0.2)
+def test_skill_is_the_students_per_concept_in_the_course_and_none_until_graded(db):
+    """Spec §13 A160: the skill every screen shows, never the stored score.
+    A concept with no graded answer of its own is None (Not started)."""
+    db.node("n1", "Recursion", 0.1)
+    db.node("n2", "Pointers", 0.9)
     db.node("n3", "Unscored", None)
     db.node("n-bio", "Mitosis", 0.9, course_id=OTHER_COURSE)
     db.node("n-theirs", "Recursion", 0.1, user_id=OTHER)
-    assert run(signals.amastery(ME, COURSE)) == {"Pointers": 0.2, "Recursion": 0.82, "Unscored": 0.0}
+    db.states = {"n1": (0.82, 3), "n2": (0.35, 0), "n-bio": (0.5, 1), "n-theirs": (0.6, 1)}
+    assert run(signals.askills(ME, COURSE)) == {"Pointers": None, "Recursion": 0.82, "Unscored": None}
 
 
 def test_the_concept_node_is_the_students_own_as_the_tree_spells_it(db):
@@ -111,8 +129,8 @@ def test_the_concept_node_is_the_students_own_as_the_tree_spells_it(db):
 
 def test_the_mastery_read_reports_through_the_silent_empty_seam(db):
     db.node("n1", "Recursion", 0.82)
-    run(signals.amastery(ME, COURSE))
-    run(signals.amastery(ME, OTHER_COURSE))
+    run(signals.askills(ME, COURSE))
+    run(signals.askills(ME, OTHER_COURSE))
 
     def concepts_in(course: str) -> dict:
         return {"course_id": f"eq.{course}"}
@@ -143,21 +161,23 @@ def test_the_mastery_read_filters_on_nothing_the_schema_cannot_store(db, monkeyp
 
         return _Recording()
 
-    monkeypatch.setattr(signals, "table", recording)
-    run(signals.amastery(ME, COURSE))
+    monkeypatch.setattr(learner, "table", recording)
+    run(signals.askills(ME, COURSE))
 
     assert seen == [{"user_id": f"eq.{ME}", "course_id": f"eq.{COURSE}"}]
     assert db.reports[0]["scope"] == {"course_id": f"eq.{COURSE}"}
 
 
-def test_tiers_follow_the_one_tier_map():
-    """PKG-14b: the loop's spec §3.1 cuts (learning.bkt.tier_for), not a copy."""
+def test_tiers_follow_the_one_ladder():
+    """Spec §13 A160: the ladder's cuts (learning/mastery.py::ladder_tier),
+    not a copy. "mastered" is its top level, Proficient; None is Not started."""
     assert signals.tiers({
-        "a": params.BKT_PROFICIENT,
-        "b": params.BKT_PROFICIENT - 0.01,
+        "a": params.BAND_DEVELOP_MAX,
+        "b": params.BAND_DEVELOP_MAX - 0.01,
         "c": params.BAND_NOVICE_MAX - 0.01,
         "d": 0.0,
-    }) == {"a": "mastered", "b": "learning", "c": "struggling", "d": "unexplored"}
+        "e": None,
+    }) == {"a": "mastered", "b": "learning", "c": "struggling", "d": "struggling", "e": "unexplored"}
     assert signals.tiers({}) == {}
 
 
@@ -233,10 +253,10 @@ def test_a_digest_that_does_not_decrypt_is_skipped_with_a_warning(db, caplog):
     db.digest("n1", common_mistakes=["Never read"])
     db.digest("n2", common_mistakes=["Forgets the base case"])
     db.rows["quiz_context"][0]["context_json"] = "bm90IGNpcGhlcnRleHQgYXQgYWxsLCBqdXN0IGJhc2U2NCB0ZXh0"
-    with caplog.at_level(logging.WARNING, logger=signals.logger.name):
+    with caplog.at_level(logging.WARNING, logger=learner.logger.name):
         found = run(signals.amistakes(ME, COURSE, ["Pointers", "Recursion"]))
     assert found == [signals.QuizMistake(id="m1", concept="Recursion", text="Forgets the base case")]
-    warnings = [r for r in caplog.records if r.name == signals.logger.name]
+    warnings = [r for r in caplog.records if r.name == learner.logger.name]
     assert len(warnings) == 1 and warnings[0].exc_info is None
     assert db.reports[-1]["count"] == 2
 
@@ -270,8 +290,8 @@ def test_concepts_the_tree_does_not_have_read_no_digests(db):
     assert db.reports == []
 
 
-def test_the_read_surfaces_classify_a_drifted_score():
+def test_the_plan_and_the_reader_cut_tiers_the_same_way():
     from services.study_guides import plan, signals
 
-    assert signals.tiers({"Heaps": 1.4, "Graphs": -0.2}) == {"Heaps": "mastered", "Graphs": "unexplored"}
-    assert plan._tier(7.0) == "mastered"
+    for skill in (None, 0.1, 0.5, 0.85, 0.99):
+        assert plan._tier(skill) == signals.tiers({"x": skill})["x"]

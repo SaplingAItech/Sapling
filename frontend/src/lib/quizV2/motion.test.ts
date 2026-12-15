@@ -85,17 +85,7 @@ describe("motion.ts mirrors quizV2.module.css", () => {
 
 describe("timings that equal a global token", () => {
   it.each(Object.entries(QUIZ_GLOBAL_BACKED))("%s", (_name, entry) => {
-    if ("durationToken" in entry) {
-      expect(toMs(appProps.get(entry.durationToken)!), entry.durationToken).toBe(entry.durationMs);
-    }
-    if ("easeToken" in entry) {
-      expect([...entry.ease], entry.easeToken).toEqual(toBezier(appProps.get(entry.easeToken)!));
-    }
-  });
-
-  it("is what the module's own declarations use for those timings", () => {
-    expect(MODULE_CSS).toMatch(/\.note\s*\{\s*animation:\s*qsNote var\(--dur\) var\(--ease\)/);
-    expect(MODULE_CSS).toMatch(/\.buildBar\s*\{\s*transition:\s*width var\(--quiz-dur-build\) var\(--ease-in-out\)/);
+    expect(toMs(appProps.get(entry.durationToken)!), entry.durationToken).toBe(entry.durationMs);
   });
 });
 
@@ -119,10 +109,6 @@ describe("the stylesheet's declarations use the named timings", () => {
 });
 
 describe("JS sequencing delays", () => {
-  it("keeps the XP float's removal in step with its animation", () => {
-    expect(QUIZ_TIMING_MS.xpFloat).toBe(QUIZ_DURATION_MS.float);
-  });
-
   it("holds the sizes the prototype's code writes", () => {
     expect(QUIZ_TIMING_MS.screenSwap).toBe(230);
     expect(QUIZ_TIMING_MS.slideOut).toBe(190);

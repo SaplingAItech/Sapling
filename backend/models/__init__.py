@@ -465,7 +465,7 @@ class GenerateQuizBody(BaseModel):
     question_format: Literal["multiple_choice", "short_answer", "numeric", "symbolic", "mixed"] = "multiple_choice"
     user_id: Id = "user_andres"
     concept_node_id: Id
-    # Bounds come from services/quiz_config.py — the same constants
+    # Bounds come from services/quiz/config.py — the same constants
     # GET /api/quiz/config serves, so the client can't offer a value
     # this model rejects (#540 A2).
     num_questions: int = Field(default=5, ge=QUIZ_MIN_QUESTIONS, le=QUIZ_MAX_QUESTIONS)
@@ -494,7 +494,7 @@ class GenerateQuizBody(BaseModel):
     # `quiz_responses` rows, so the client only has to name the attempt.
     source_attempt_id: Optional[Id] = None
     # Optional override for that derivation: the identities
-    # (`services/quiz_identity.py::question_hash`) to re-serve. Hashes are
+    # (`services/quiz/identity.py::question_hash`) to re-serve. Hashes are
     # internal — the client projection strips them — so nothing sends this
     # today; it exists for a caller that has already decided which items it
     # wants back. Validated against the source attempt (anything that
@@ -503,28 +503,20 @@ class GenerateQuizBody(BaseModel):
     missed_question_hashes: Optional[list[Id]] = Field(
         default=None, max_length=QUIZ_MAX_QUESTIONS,
     )
-    # DEPRECATED (#541 C3; default flipped false #546 — 2026-08-23).
+    # `include_answer_key` (#541 C3) lived here until #546 deleted it.
     #
-    # THE canonical account of this flag's lifecycle: every other site that
-    # touches it points here rather than restating it, because six copies of
-    # this paragraph is six things to update when the flag finally goes.
+    # A generate response NEVER carries per-option `correct` booleans now: it
+    # is always the keyless projection (`services/quiz/wire.py`'s
+    # `_client_questions` → `_strip_answer_key`), and grading is only ever
+    # POST /api/quiz/attempts/{id}/answer. The field is GONE rather than
+    # accepted-and-ignored because there is no value of it that could bring
+    # the key back, so there is nothing left to opt into — and a parameter
+    # whose name promises an answer key invites a client to try.
     #
-    # When true, the response's per-option dicts carry `correct` booleans —
-    # the full answer key, client-side. The #537 client already grades
-    # through POST /api/quiz/attempts/{id}/answer and has sent
-    # `include_answer_key: false` on every generate since it shipped, so the
-    # flag now defaults to the keyless shape that client has been using all
-    # along. The true branch stays accepted for one release for any
-    # straggler caller before the parameter itself is deleted.
-    #
-    # That deletion is gated on telemetry, not on a calendar: every generate
-    # that opts in emits `quiz.answer_key_served`, and every one that omits
-    # the field entirely emits `quiz.answer_key_flag_omitted`, both countable
-    # in the #375 admin-analytics by_event_type rollup. When the served count
-    # is zero across a release, the parameter goes. See
-    # routes/quiz.py::_record_answer_key_flag for why the two populations get
-    # separate event types.
-    include_answer_key: bool = False
+    # Deleting it breaks nobody: pydantic ignores unknown keys by default, so
+    # the #537 client's `include_answer_key: false`
+    # (`frontend/src/lib/quiz/api.ts`) still parses, and that is the only
+    # value anything has sent since the default flipped in #590.
 
     @model_validator(mode="after")
     def _hashes_need_a_source(self) -> "GenerateQuizBody":
@@ -890,6 +882,28 @@ OnboardingYear = Literal["freshman", "sophomore", "junior", "senior", "graduate"
 ONBOARDING_MAX_COURSES = 20
 
 
+#: Bounds of a typed school and a typed course (services/custom_courses.py
+#: holds the same numbers; tests/test_custom_courses.py pins them together).
+CUSTOM_SCHOOL_NAME_MAX = 120
+CUSTOM_COURSE_CODE_MAX = 32
+CUSTOM_COURSE_NAME_MAX = 120
+
+
+class CustomCourseIn(BaseModel):
+    """A course the student typed: an optional code ("" for none) and a name."""
+    course_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=CUSTOM_COURSE_CODE_MAX)] = ""
+    course_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=CUSTOM_COURSE_NAME_MAX)
+    ]
+
+
+def _blank_to_none(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    v = " ".join(v.split())
+    return v or None
+
+
 class OnboardingBody(BaseModel):
     user_id: Id
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -917,6 +931,15 @@ class OnboardingBody(BaseModel):
     # the current ones (services/legal.py) is a 422 `legal_outdated`.
     accepted_terms_version: ShortText
     accepted_privacy_version: ShortText
+    # The school the student typed when it is not in the catalog (stored 🔒 on
+    # user_profiles.school_name); "" or absent = none.
+    school_name: Optional[str] = Field(default=None, max_length=CUSTOM_SCHOOL_NAME_MAX)
+    # Courses the student typed (services/custom_courses.py): each becomes a
+    # course private to them. Counted with `course_ids` against
+    # ONBOARDING_MAX_COURSES; duplicates (casefolded code + name) collapse.
+    custom_courses: list[CustomCourseIn] = Field(
+        default_factory=list, max_length=ONBOARDING_MAX_COURSES,
+    )
 
     @field_validator("course_ids")
     @classmethod
@@ -924,6 +947,17 @@ class OnboardingBody(BaseModel):
         if len(set(v)) != len(v):
             raise ValueError("course_ids must not repeat a course")
         return v
+
+    @field_validator("school_name")
+    @classmethod
+    def _one_line_school(cls, v: Optional[str]) -> Optional[str]:
+        return _blank_to_none(v)
+
+    @model_validator(mode="after")
+    def _course_cap(self) -> "OnboardingBody":
+        if len(self.course_ids) + len(self.custom_courses) > ONBOARDING_MAX_COURSES:
+            raise ValueError(f"at most {ONBOARDING_MAX_COURSES} courses in all")
+        return self
 
 
 # ── Profile & Settings ───────────────────────────────────────────────────────
@@ -948,6 +982,14 @@ class UpdateProfileBody(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=BIO_MAX)
     location: Optional[ShortText] = None
     website: Optional[str] = None
+    # The school the student typed (🔒 user_profiles.school_name). Sent as
+    # null or "" it is cleared; absent, it is left alone (`model_fields_set`).
+    school_name: Optional[str] = Field(default=None, max_length=CUSTOM_SCHOOL_NAME_MAX)
+
+    @field_validator("school_name")
+    @classmethod
+    def _one_line_school(cls, v: Optional[str]) -> Optional[str]:
+        return _blank_to_none(v)
 
     @field_validator("website")
     @classmethod
@@ -1098,7 +1140,7 @@ class CreateAchievementBody(BaseModel):
     slug: ShortText
     description: Optional[LongText] = None
     icon: Optional[Url] = None
-    category: ShortText = "milestone"
+    category: ShortText = "mastery"
     rarity: ShortText = "common"
     is_secret: bool = False
 

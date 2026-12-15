@@ -56,8 +56,8 @@ def _requires_function_mode():
     if mode != "function" or not handlers:
         raise RuntimeError(
             "quiz subcutaneous tests need SAPLING_MODEL_MODE=function and "
-            "SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (as e2e.yml "
-            f"and the documented flock'd cycle set them); got mode={mode!r} "
+            "SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (as "
+            f"integration.yml and the E2E cycle set them); got mode={mode!r} "
             f"handlers={handlers!r}. Refusing to skip silently — the gate would "
             "report green having run nothing."
         )
@@ -133,9 +133,10 @@ def test_generate_writes_a_real_attempt_row_with_ciphertext_questions(
 def test_generate_default_response_never_reveals_the_correct_option(
     authed_client, db_conn, assert_keyless_projection
 ):
-    """With `include_answer_key` omitted entirely — the shape every real
-    caller now gets (see GenerateQuizBody.include_answer_key, #546) —
-    nothing anywhere in the response may let a client determine which
+    """There is one response shape, and this is it: #546 deleted
+    `include_answer_key` (see the note where it used to live, in
+    `models.GenerateQuizBody`), so no request can ask for anything else.
+    Nothing anywhere in the response may let a client determine which
     option is correct, and what IS served must be the faithful keyless
     projection of what was stored.
 
@@ -284,8 +285,41 @@ def test_answers_recorded_through_the_endpoint_beat_an_empty_payload(
     assert _attempt_row(db_conn, quiz_id, "score")["score"] == 3
 
 
+@pytest.fixture
+def course_material_keys(monkeypatch):
+    """Trov #175: only a key written from course material moves mastery, and
+    the function-mode seam retrieves nothing, so this lane's quizzes are
+    `ungrounded` (practice). A test about what the submit does WITH evidence
+    stamps its quiz's keys as course material at generate time; the rule
+    itself is pinned by the ungrounded test below."""
+    from services import grounding
+    from services.quiz.grounding import CourseMaterial
+
+    monkeypatch.setattr(
+        CourseMaterial, "key_source",
+        property(lambda _self: grounding.provenance.KEY_COURSE_MATERIAL),
+    )
+
+
+def test_an_ungrounded_quiz_is_practice_and_moves_no_mastery(authed_client, db_conn):
+    """Trov #175 against real Postgres: a quiz written with nothing from the
+    course in its prompt is scored and stored, and is no mastery evidence."""
+    quiz_id = _generate(authed_client).json()["quiz_id"]
+    events_before = _mastery_event_count(db_conn)
+    assert _mastery(db_conn) == pytest.approx(SEEDED_MASTERY)
+
+    submitted = authed_client.post("/api/quiz/submit", json={"quiz_id": quiz_id, "answers": []})
+    assert submitted.status_code == 200, submitted.text
+
+    assert _mastery(db_conn) == pytest.approx(SEEDED_MASTERY, abs=1e-6), (
+        "an ungrounded quiz moved mastery"
+    )
+    assert _mastery_event_count(db_conn) == events_before
+    assert _attempt_row(db_conn, quiz_id, "completed_at")["completed_at"] is not None
+
+
 def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
-    authed_client, db_conn
+    authed_client, db_conn, course_material_keys
 ):
     """#129/D: the atomic `completed_at` claim. A double submit must not
     double-count mastery, and the real constraint is what enforces it."""
@@ -311,13 +345,18 @@ def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
     # stored score (no learner_state row yet, so BKT starts from it: #866 K03),
     # computed with the library the route uses.
     from learning import bkt
+    from learning.params import WEIGHT_SAME_SITTING
 
     # A154: one learning opportunity per concept per quiz — every answer is
     # evidence, only the concept's last observation takes the learn step.
+    # A157: the first answer on the concept counts in full; the rest of the
+    # quiz is the same sitting and counts at the sitting's weight.
     expected = SEEDED_MASTERY
     answers = (True, False, False)
-    for correct, learn in zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True):
-        expected = bkt.update(expected, "mc", correct, learn=learn)
+    steps = zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True)
+    for index, (correct, learn) in enumerate(steps):
+        weight = 1.0 if index == 0 else WEIGHT_SAME_SITTING
+        expected = bkt.update(expected, "mc", correct, learn=learn, weight=weight)
     after_first = _mastery(db_conn)
     assert after_first == pytest.approx(expected, abs=1e-6), (
         "the first submit did not apply the mastery evidence at all"

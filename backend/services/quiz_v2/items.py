@@ -12,9 +12,9 @@ The order inside `answer` is the part that matters, and it is A75(a)'s:
 3. **Write evidence**, once, from the FINAL grade. A provisional grade
    raises rather than being mapped — recording a case's choice parts as the
    whole answer leaves nothing to take back.
-4. **Then** XP, and **then** the misconception feed. In that order because a
-   failed evidence write must close no misconception and credit no XP: a
-   student whose answer was not counted has not demonstrated anything.
+4. **Then** the misconception feed. In that order because a failed evidence
+   write must close no misconception: a student whose answer was not counted
+   has not demonstrated anything.
 5. **Reveal** the key.
 
 Step 5 is last on purpose. The key is read only after the answer is stored,
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 
+from services import grounding as base_grounding
 from services.quiz_v2 import (
     errors,
     evidence,
@@ -67,6 +68,11 @@ GRADER_SELF = "self"
 GRADER_DETERMINISTIC = "deterministic"
 GRADER_AI = "ai"
 
+#: The `unmoved_reason` of a replayed answer (the same `client_request_id`
+#: sent again, or the loser of a double tap). The first request is the one
+#: that wrote the evidence; this one wrote nothing.
+REPLAYED = "replayed"
+
 
 def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
     """The item, its session, and the ownership check.
@@ -80,14 +86,54 @@ def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
         found = store.get_item(item_id, user_id=user_id)
     if found is None:
         raise errors.item_not_found()
-    if found["session"]["status"] in (store.ABANDONED, store.COMPLETED,
-                                      store.FAILED):
+    if found["session"]["status"] in (store.COMPLETED, store.FAILED):
         raise errors.session_closed()
+    # A quiz the student left is resumable (§9.2): acting on it reopens it.
+    found["session"] = store.reopen(
+        found["session"], user_id=user_id, retry_round=bool(found.get("is_spare")))
     return found
 
 
 def _answered(responses: list[dict], round_name: str) -> list[dict]:
     return [r for r in responses if r.get("round") == round_name]
+
+
+#: The confidences an answer may state (the responses table's CHECK).
+WAGERS = frozenset({"unsure", "fairly", "certain"})
+
+
+def int_field(body: dict, name: str, default: int, *, lo: int | None = None,
+              hi: int | None = None) -> int:
+    """A whole number from a request body, or the 400 that says the request
+    could not be read. Never a 500: a value the table's CHECK would refuse,
+    or one `int()` cannot parse, is the client's mistake, not ours."""
+    raw = body.get(name)
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        raise errors.answer_shape_invalid({"field": name})
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise errors.answer_shape_invalid({"field": name}) from exc
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        raise errors.answer_shape_invalid({"field": name})
+    return value
+
+
+def _round_for(found: dict, body: dict) -> str:
+    """The round an answer belongs to, decided here, not by the client.
+
+    A retry-round question is a spare (§9.3, A164: the round serves
+    isomorphs, never the missed item); every other question is main-round.
+    A body naming another round is refused: re-posting a revealed main item
+    as "retry" would otherwise grade it again, as fresh evidence.
+    """
+    expected = store.RETRY_ROUND if found.get("is_spare") else store.MAIN
+    given = body.get("round")
+    if given not in (None, "", expected):
+        raise errors.answer_shape_invalid({"field": "round"})
+    return expected
 
 
 # ── Check (spec §7 POST /items/{id}/answer) ─────────────────────────────────
@@ -100,8 +146,6 @@ def answer(
     body: dict,
     grade_with_ai=None,
     commit_evidence,
-    sync_xp=None,
-    xp_now=None,
     feed_misconceptions=None,
     item: dict | None = None,
 ) -> dict:
@@ -109,15 +153,21 @@ def answer(
 
     The three collaborators are injected: `grade_with_ai` finishes a
     provisional grade, `commit_evidence` is `apply_graph_update` (the single
-    writer — this module never touches learner state), and the last two are
-    the XP sync and the misconception feed. Injected so the order above can
-    be tested without a model, a database or the learning system.
+    writer — this module never touches learner state), and
+    `feed_misconceptions` is the misconception feed. Injected so the order
+    above can be tested without a model, a database or the learning system.
     """
     found = _item(item_id, user_id, item)
-    round_name = str(body.get("round") or store.MAIN)
-    attempt = int(body.get("attempt") or 1)
-    wager = body.get("wager")
-    hints_used = int(body.get("hints_used") or 0)
+    round_name = _round_for(found, body)
+    attempt = int_field(body, "attempt", 1, lo=1, hi=2)
+    wager = body.get("wager") or None
+    if wager is not None and wager not in WAGERS:
+        raise errors.answer_shape_invalid({"field": "wager"})
+    time_ms = int_field(body, "time_ms", 0, lo=0)
+    # The help this answer had is what the server served, never what the
+    # body says: an answer posted with `hints_used: 0` after three hints
+    # would otherwise count as unassisted, at full weight.
+    hints_used = store.max_hint_rung(item_id)
 
     existing = store.responses_for([item_id]).get(item_id, [])
     stored = next(
@@ -136,11 +186,10 @@ def answer(
         raise errors.already_answered()
 
     _check_attempt_allowed(round_name, attempt, existing, single=_one_attempt(found))
-    if round_name == store.MAIN and not wager:
-        # Spec §9.2: the wager is required before Check in the main round.
-        # It is the calibration signal; an answer without it is not a
-        # measurement we can use (§5.5).
-        raise errors.wager_required()
+    # Spec §9.2 asked for a wager before every main-round Check. Owner
+    # decision 2026-12-09: it is optional. A stated confidence still feeds
+    # the calibration signal when given (§5.5); an answer without one is
+    # graded and counted like any other, with no confidence factor.
 
     key = store.item_key(item_id)
     try:
@@ -174,7 +223,7 @@ def answer(
         credit=graded.credit,
         wager=wager,
         hints_used=hints_used,
-        time_ms=int(body.get("time_ms") or 0),
+        time_ms=time_ms,
         grader=grader,
         grader_confidence=None,
         feedback=_feedback_json(graded, body.get("client_request_id"),
@@ -198,10 +247,8 @@ def answer(
                       attempt=attempt, round_name=round_name)
     _report_answer(found, graded, user_id=user_id, round_name=round_name,
                    attempt=attempt, hints_used=hints_used, wager=wager,
-                   time_ms=int(body.get("time_ms") or 0), grader=grader,
+                   time_ms=time_ms, grader=grader,
                    mastery=mastery)
-    xp = (_award(user_id, response_id, sync_xp) if mastery.get("moved")
-          else _unchanged(user_id, xp_now))
     if mastery.get("moved") and feed_misconceptions is not None:
         _feed(found, graded, key, body, feed_misconceptions,
               hints_used=hints_used, attempt=attempt)
@@ -220,7 +267,6 @@ def answer(
     return {
         **(_held_back(shown) if again else shown),
         "mastery": mastery,
-        "xp": xp,
         "can_try_again": again,
     }
 
@@ -233,13 +279,24 @@ def _replayed(found: dict, stored: dict, existing: list[dict], round_name: str,
     still be tried again came back with the answer held back, and a retried
     request must not be the way around that. Once the second attempt
     exists the question is over and the whole answer is shown.
+
+    The same SHAPE as a first answer, `mastery` and `can_try_again`
+    included: the client reads both off every answer, and a retried request
+    that came back without them broke the feedback card. What the first
+    request moved is not stored on the response row, so `mastery` here says
+    only what is true of this request: it wrote no evidence
+    (`REPLAYED`), and it names no concept.
     """
     shown = _answer_payload(found, stored, key=key)
     taken = {int(r.get("attempt") or 0) for r in _answered(existing, round_name)}
     open_still = (_can_try_again(round_name, attempt, stored.get("outcome"),
                                  single=_one_attempt(found))
                   and (attempt + 1) not in taken)
-    return {**_held_back(shown), "can_try_again": True} if open_still else shown
+    return {
+        **(_held_back(shown) if open_still else shown),
+        "mastery": {"moved": False, "unmoved_reason": REPLAYED, "concepts": []},
+        "can_try_again": open_still,
+    }
 
 
 def _report_answer(found, graded, *, user_id, round_name, attempt,
@@ -444,6 +501,10 @@ def _commit(
         session_id=found.get("session_id"),
         gate_status=str(meta.get("gate") or "verified"),
         lint_flags=tuple(meta.get("lint_flags") or ()),
+        # Trov #175: only a key written from course material counts. An item
+        # stored without a key source (written before it was recorded) is
+        # unknown, and an unknown answer never counts.
+        key_course_material=base_grounding.provenance.counts_as_evidence(meta.get("key_source")),
         reported=bool(meta.get("reported")),
         revealed=bool(found.get("is_returning")),
         max_rung=hints_used,
@@ -464,44 +525,11 @@ def _commit(
             "concepts": [],
         }
     changes = commit_evidence(mapped)
-    return {"moved": True, "unmoved_reason": None, "concepts": changes or []}
-
-
-def _award(user_id: str, response_id: str, sync_xp) -> dict:
-    """Spec §9.4: XP follows the evidence, never leads it.
-
-    `sync_xp` answers `(delta, total)`, or None when mastery XP is off. Off
-    has to arrive as `enabled: False` and not as a zero: the header draws
-    whatever total this carries, and "0 XP" after a counted answer tells a
-    student they have nothing rather than that the feature is not on.
-    """
-    change = sync_xp(user_id, response_id) if sync_xp is not None else None
-    if change is None:
-        return _no_xp()
-    delta, total = change
-    store.set_response_xp(response_id, int(delta))
-    return {"delta": int(delta), "total": int(total), "enabled": True}
-
-
-def _unchanged(user_id: str, xp_now) -> dict:
-    """The XP block of an answer that moved nothing (practice, ungraded,
-    excluded): no change, and the SAME total the header already shows.
-
-    It used to be `enabled: False`, which is what the flag being off looks
-    like, so with XP on the header's star vanished the moment a student
-    answered a practice question and the banner lost its XP line. `xp_now`
-    answers the session's own XP block (delta 0), or one that says off.
-    """
-    if xp_now is None:
-        return _no_xp()
-    now = xp_now(user_id) or {}
-    if not now.get("enabled"):
-        return _no_xp()
-    return {"delta": 0, "total": int(now.get("total") or 0), "enabled": True}
-
-
-def _no_xp() -> dict:
-    return {"delta": 0, "total": 0, "enabled": False}
+    if changes is None:
+        # Nothing was written (the learning system is off, or the mapping
+        # held no observation): mastery did not move, so it is not said to.
+        return {"moved": False, "unmoved_reason": None, "concepts": []}
+    return {"moved": True, "unmoved_reason": None, "concepts": changes}
 
 
 def _feed(found, graded, key, body, feed, *, hints_used: int, attempt: int) -> None:
@@ -640,6 +668,9 @@ def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
     caller reads it, so this stays a rule with no database in it.
     """
     found = _item(item_id, user_id)
+    # The lock reads the hints the server served; `hints_taken` from the
+    # body is not trusted (posting 3 would skip a question never hinted).
+    hints_taken = store.max_hint_rung(item_id)
     if hints_taken < SKIP_AFTER_HINTS and not anytime:
         raise errors.skip_locked()
     if found.get("is_returning"):
@@ -676,33 +707,24 @@ def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
     """Record what the student said about their own ungraded answer.
 
     For the score and for calibration. NEVER evidence — only a graded answer
-    is (invariant 2) — so this writes no evidence and no XP, and says so.
+    is (invariant 2) — so this writes no evidence, and says so.
     """
     found = _item(item_id, user_id)
     responses = store.responses_for([item_id]).get(item_id, [])
     latest = responses[-1] if responses else None
     if latest is None or latest.get("outcome") != UNGRADED:
         raise errors.item_not_found()
-    store.save_response(
-        response_id=store.new_response_id(),
-        item_id=item_id,
-        round_name=str(latest.get("round") or store.MAIN),
-        attempt=int(latest.get("attempt") or 1) + 1,
-        answer={"got_it": bool(got_it)},
+    # On the ungraded answer's own row: a new attempt would be a third one
+    # after an ungraded Try again, which the table does not allow.
+    store.settle_ungraded(
+        str(latest["id"]),
         outcome="correct" if got_it else "wrong",
         credit=1.0 if got_it else 0.0,
-        wager=None,
-        hints_used=int(latest.get("hints_used") or 0),
-        time_ms=0,
-        grader=GRADER_SELF,
-        grader_confidence=None,
-        feedback={"verdict": "self", "explanation": ""},
     )
     return {
         "got_it": bool(got_it),
         "mastery": {"moved": False, "unmoved_reason": "self_assessed",
                     "concepts": []},
-        "xp": _no_xp(),
         "session_id": found["session_id"],
     }
 

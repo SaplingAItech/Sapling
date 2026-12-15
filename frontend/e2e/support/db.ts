@@ -17,6 +17,7 @@
  * E2E_DB_URL wiped whatever it pointed at.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -27,9 +28,9 @@ const execFileAsync = promisify(execFile);
 
 /**
  * The stack's Postgres and PostgREST: the env (E2E_DB_URL, exported by
- * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`), else —
- * in CI only — the classic :54322. Locally :54322 is the DEV database, so with
- * no slot booted DB_URL stays empty and every connection is refused.
+ * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`). Never
+ * the classic :54322: that is the DEV database, so with no slot booted DB_URL
+ * stays empty and every connection is refused.
  *
  * Resolved here rather than imported from ./stack: e2e/figma/reset-db.ts loads
  * this module under plain Node ESM, which cannot resolve an extensionless
@@ -44,22 +45,17 @@ function readStackManifest(): { dbUrl?: string; supabaseUrl?: string } {
   }
 }
 const STACK = readStackManifest();
-const IN_CI = process.env.CI === "true";
 // Both URLs come from ONE source, so the reseed never pairs one slot's
 // Postgres with another's PostgREST: a cycle exports E2E_DB_URL together with
 // its SUPABASE_URL; without it, the manifest names both. An ambient
 // SUPABASE_URL (a dev shell's) is never mixed with the manifest's database.
 const FROM_ENV = Boolean(process.env.E2E_DB_URL?.trim());
-const DB_URL = FROM_ENV
-  ? process.env.E2E_DB_URL!.trim()
-  : STACK.dbUrl || (IN_CI ? "postgresql://postgres:postgres@127.0.0.1:54322/postgres" : "");
+const DB_URL = FROM_ENV ? process.env.E2E_DB_URL!.trim() : STACK.dbUrl || "";
 /** The stack's PostgREST URL (for a Python fixture: pass it explicitly, never
  *  leave it to backend/.env, which names the dev database). */
 export const SUPABASE_URL = FROM_ENV
-  ? process.env.SUPABASE_URL?.trim() ||
-    (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "") ||
-    (IN_CI ? "http://127.0.0.1:54321" : "")
-  : STACK.supabaseUrl || (IN_CI ? "http://127.0.0.1:54321" : "");
+  ? process.env.SUPABASE_URL?.trim() || (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "")
+  : STACK.supabaseUrl || "";
 
 // Exact-match loopback hosts — deliberately stricter than a substring check,
 // so `postgresql://…@127.0.0.1.evil.com/…` is rejected (same rationale as
@@ -70,7 +66,7 @@ function requireLocalDbUrl(url: string): void {
   if (!url) {
     throw new Error(
       "REFUSING to open the E2E Postgres connection: no E2E stack (E2E_DB_URL unset, no " +
-        ".e2e/stack.json). Outside CI the classic 127.0.0.1:54322 is the DEV database, and " +
+        ".e2e/stack.json). The classic 127.0.0.1:54322 is the DEV database, and " +
         "the per-test reset truncates it. Boot a slot first (scripts/e2e-cycle.sh or make e2e-up).",
     );
   }
@@ -110,6 +106,8 @@ const TRUNCATE_DENYLIST = [
   "course_offerings",
   "growth_stages",
   "xp_rules",
+  "ai_tiers",
+  "journal_articles",
 ];
 
 // One DO block = one statement: enumerate the mutable public tables and
@@ -149,6 +147,29 @@ export async function truncateMutable(): Promise<void> {
 }
 
 /**
+ * The backend venv's interpreter. $E2E_SEED_PYTHON wins (scripts/e2e-cycle.sh
+ * exports it for its slot, and .e2e/env.sh carries it; CI can pin one);
+ * otherwise take whichever layout is actually on disk — a POSIX venv puts the
+ * interpreter in bin/, a Windows venv in Scripts/python.exe. The bin/ fallback
+ * alone failed every spec in reseedBaseline on Git Bash (#532 blocker 3). Same
+ * resolution as $VENV_PY in scripts/lib/local-common.sh; falling back to the
+ * POSIX path when neither exists keeps the "no venv" error familiar.
+ *
+ * Resolved here rather than shared from ./stack for the reason
+ * readStackManifest gives above: e2e/figma/reset-db.ts loads this module under
+ * plain Node ESM. support/decrypt.ts keeps the same copy.
+ */
+function venvPython(backendDir: string): string {
+  const pinned = process.env.E2E_SEED_PYTHON?.trim();
+  if (pinned) return pinned;
+  const posix = path.join(backendDir, "venv", "bin", "python");
+  const windows = path.join(backendDir, "venv", "Scripts", "python.exe");
+  if (fs.existsSync(posix)) return posix;
+  if (fs.existsSync(windows)) return windows;
+  return posix;
+}
+
+/**
  * Restore the rich seed baseline by running the canonical seeder — not a
  * reimplementation: `db/seed_local_rich.py` owns the dataset (encrypted
  * columns included, which plain SQL could not reproduce). Runs the backend
@@ -158,9 +179,7 @@ export async function truncateMutable(): Promise<void> {
 export async function reseedBaseline(): Promise<void> {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const backendDir = path.join(repoRoot, "backend");
-  const python =
-    process.env.E2E_SEED_PYTHON?.trim() ||
-    path.join(backendDir, "venv", "bin", "python");
+  const python = venvPython(backendDir);
   try {
     await execFileAsync(python, ["-m", "db.seed_local_rich"], {
       cwd: backendDir,
@@ -227,6 +246,67 @@ export async function setUserFlag(key: string, userId: string, variant: string):
       [key, userId, variant],
     );
   });
+}
+
+/**
+ * Set a flag's DEFAULT variant for everyone (a global flag such as
+ * `open_access`, where per-user rules do not apply), straight in
+ * `feature_flags`. The stack's flag cache TTL is 0, so the next request reads
+ * it. Cleanup is the per-test reset (it truncates `feature_flags`).
+ */
+export async function setFlagDefault(key: string, variant: string): Promise<void> {
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO feature_flags (key, default_variant) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET default_variant = EXCLUDED.default_variant`,
+      [key, variant],
+    ),
+  );
+}
+
+/**
+ * A launch promo card (/card, backend services/promo_cards) for `code`, as
+ * `scripts/create_promo_card.py` / Admin → Promos make one: only the code's
+ * sha256 is stored. `code` "launch-card" is the bare /card link. Cleanup is
+ * the per-test reset.
+ */
+export async function createPromoCard(
+  code: string,
+  opts: { tier?: string; premiumSlots?: number; premiumClaimed?: number; active?: boolean } = {},
+): Promise<void> {
+  const codeHash = createHash("sha256").update(code).digest("hex");
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO promo_cards (code_hash, label, tier, premium_slots, premium_claimed, active)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [codeHash, `E2E ${code}`, opts.tier ?? "pro", opts.premiumSlots ?? 100,
+       opts.premiumClaimed ?? 0, opts.active ?? true],
+    ),
+  );
+}
+
+/**
+ * An onboarded Google account in one of the waitlist gate's states
+ * (backend services/open_access.py): `approved` (an admin's yes),
+ * `open_gate` (came in through the open gate: `open_access_at` set, not
+ * approved, so it has access only while `open_access` is on) or `removed`
+ * (neither: an admin took its access away). A fresh id per call, because the
+ * backend caches an account's access state for 30 s per process. Cleanup is
+ * the per-test reset.
+ */
+export async function insertAccountInGateState(
+  googleId: string,
+  state: "approved" | "open_gate" | "removed",
+): Promise<string> {
+  const userId = `user_${googleId}`;
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO users (id, google_id, is_approved, onboarding_completed, open_access_at)
+       VALUES ($1, $2, $3, true, $4)`,
+      [userId, googleId, state === "approved", state === "open_gate" ? new Date().toISOString() : null],
+    ),
+  );
+  return userId;
 }
 
 /** Spec §13 A138's journey assets: for each seeded loop concept, three

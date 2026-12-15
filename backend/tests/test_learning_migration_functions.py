@@ -46,6 +46,10 @@ _FUNCTION_SEAM_FREE = (
     "                                         OR model IS NULL OR model NOT LIKE 'function:%'))"
 )
 
+#: 20261208030110's dollar caps: the student's AI plan, monthly 10x daily.
+_PLAN_DAILY_CAP = "cap_daily := (public.ai_plan_resolve(p_user_id)->>'limit_usd')::numeric;"
+_PLAN_MONTHLY_CAP = "cap_monthly := cap_daily * 10;"
+
 REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
     # main's Canopy metrics (not a loop function): in scope because main's
     # wave 2 re-created it on 2026-11-08 (#116/#119). Each definition is the
@@ -105,6 +109,11 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261203211919_schema_hardening_permission_narrowings.sql": Change(
             requires=("SECURITY DEFINER", "app_auth.is_token_session()"),
         ),
+        # Trov #172: each row's provenance (DROP + CREATE: a RETURNS TABLE change)
+        "20261212234119_match_course_chunks_provenance.sql": Change(
+            requires=("is_course_material  BOOLEAN", "source_shareability TEXT",
+                      "d.shareability_confidence >= 0.6"),
+        ),
     },
     ("learning_evidence_commit", 5): {
         "20261019131339_learning_evidence_transaction.sql": Change(
@@ -150,11 +159,11 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
                 "ev.multi_concept,",
             )
         ),
-        # A158: which of the 26 quiz v2 types an observation came from, and
+        # A162: which of the 26 quiz v2 types an observation came from, and
         # which part of a multi-part item — admitted, checked, journaled.
-        # 20261206200500 added the COLUMNS and stopped there, so the
+        # 20261215094918 added the COLUMNS and stopped there, so the
         # allowlist here refused every quiz v2 answer's envelope.
-        "20261206200800_evidence_commit_accepts_quiz_surface.sql": Change(
+        "20261215095018_evidence_commit_accepts_quiz_surface.sql": Change(
             requires=(
                 "'surface_type','part_index',",
                 "jsonb_typeof(x->'surface_type') NOT IN ('string','null')",
@@ -266,6 +275,12 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             requires=(_FUNCTION_SEAM_FREE,),
             forbids=("AND (cost_usd IS NULL OR",),
         ),
+        # the dollar caps are the student's AI plan (10x monthly), never the
+        # stored account row a worker could only tighten
+        "20261208030110_checklist_budget_follows_plan.sql": Change(
+            requires=(_PLAN_DAILY_CAP, _PLAN_MONTHLY_CAP, "> cap_daily", "> cap_monthly"),
+            forbids=("daily_usd=least(", "> a.daily_usd", "> a.monthly_usd"),
+        ),
     },
     ("checklist_budget_start", 3): {
         "20261019125459_checklist_budget.sql": Change(
@@ -278,6 +293,11 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261125074254_checklist_budget_function_usage.sql": Change(
             requires=(_FUNCTION_SEAM_FREE,),
             forbids=("AND (cost_usd IS NULL OR",),
+        ),
+        # the dollar caps are the student's AI plan (10x monthly)
+        "20261208030110_checklist_budget_follows_plan.sql": Change(
+            requires=(_PLAN_DAILY_CAP, _PLAN_MONTHLY_CAP, "ds+dh>cap_daily OR ms+mh>cap_monthly"),
+            forbids=("> a.daily_usd", ">a.daily_usd", ">a.monthly_usd"),
         ),
     },
     ("posttest_anchors", 5): {
@@ -370,15 +390,25 @@ def _arity(sql: str, open_paren: int) -> tuple[int, int]:
 
 def definitions() -> dict[tuple[str, int], list[tuple[str, str]]]:
     """(name, arity) -> [(migration, definition text)] in apply order. A
-    function a later migration drops is not in it (nothing runs it)."""
+    function a later migration drops is not in it (nothing runs it). A DROP
+    that the SAME migration follows with a CREATE of the same signature is a
+    re-definition (the only way to change a RETURNS TABLE, as
+    20261212234119 does for match_course_chunks): the history is kept, so the
+    new body is still held to every earlier change."""
     out: dict[tuple[str, int], list[tuple[str, str]]] = {}
     for path in sorted(MIGRATIONS.glob("*.sql")):
         sql = _strip_comments(path.read_text())
         events = sorted([*_HEAD.finditer(sql), *_DROP.finditer(sql)], key=lambda m: m.start())
-        for m in events:
+        for index, m in enumerate(events):
             arity, after = _arity(sql, m.end() - 1)
             if m.re is _DROP:
-                out.pop((m.group(1).lower(), arity), None)
+                key = (m.group(1).lower(), arity)
+                recreated = any(
+                    later.re is _HEAD and (later.group(1).lower(), _arity(sql, later.end() - 1)[0]) == key
+                    for later in events[index + 1:]
+                )
+                if not recreated:
+                    out.pop(key, None)
                 continue
             opener = _DOLLAR.search(sql, after)
             close = sql.index(opener.group(0), opener.end())

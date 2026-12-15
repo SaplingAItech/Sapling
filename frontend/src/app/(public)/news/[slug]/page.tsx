@@ -1,13 +1,16 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ArticleArt } from '@/components/journal/ArticleArt';
 import { ARTICLE, ACCENT } from '@/lib/landing/companionType';
+import { getJournalArticle, getJournalArticles } from '@/lib/journal/server';
+import { resolveSiteUrl } from '@/lib/deployGuard';
+import { articleJsonLd, pageMetadata } from '@/lib/seo';
+import { JsonLd } from '@/components/JsonLd';
 import {
-  JOURNAL_ARTICLES,
   dateLabel,
-  getArticle,
   readTime,
   type ArticleBlock,
 } from '@/lib/landing/journalArticles';
@@ -16,8 +19,11 @@ import {
  * A Sapling Journal article.
  *
  * Companion-shell page on the warm paper palette, matching /news. Content
- * comes from `journalArticles.ts`; the six slugs are statically generated
- * and anything else is a real 404 (same rule as /careers/[slug], #187).
+ * comes from the backend (GET /api/journal/{slug}, lib/journal/server.ts).
+ * The slugs published at build time are prerendered; any other slug renders
+ * on its first request (`dynamicParams`), so an article published after the
+ * deploy needs no redeploy. A slug the API does not know is a real 404
+ * (same rule as /careers/[slug], #187). Freshness: lib/journal/server.ts.
  *
  * The artwork band sits under the deck rather than above the title: at the
  * 16/10 the cards use, a hero over the title puts the headline below the
@@ -31,8 +37,13 @@ import {
  * there puts it near 89.
  */
 
-export function generateStaticParams() {
-  return JOURNAL_ARTICLES.map((a) => ({ slug: a.slug }));
+export const revalidate = 300;
+export const dynamicParams = true;
+
+/** Empty when the build cannot reach the API: every slug then renders on demand. */
+export async function generateStaticParams() {
+  const articles = await getJournalArticles();
+  return articles.map((a) => ({ slug: a.slug }));
 }
 
 export async function generateMetadata({
@@ -41,14 +52,22 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const article = getArticle(slug);
+  // The same read as the page's: React `cache` makes it one request.
+  const article = await getJournalArticle(slug);
   if (!article) return { title: 'Article not found' };
-  return {
-    title: `${article.title} — The Sapling Journal`,
+  // The title is the article's own: the root template adds the site name, and
+  // naming the Journal here too printed both ("… — The Sapling Journal · Sapling").
+  return pageMetadata({
+    title: article.title,
     description: article.deck,
-    alternates: { canonical: `/news/${article.slug}` },
-  };
+    path: `/news/${article.slug}`,
+    type: 'article',
+    publishedTime: article.publishedAt,
+  });
 }
+
+/** The artwork band and body images span the one content width. */
+const ART_SIZES = '(max-width: 940px) 100vw, 880px';
 
 function Block({ block }: { block: ArticleBlock }) {
   if (block.t === 'h2') {
@@ -56,6 +75,22 @@ function Block({ block }: { block: ArticleBlock }) {
       <h2 className="font-display font-medium text-[27px] leading-[1.22] tracking-[-0.015em] text-ink-800 mt-12 mx-0 mb-0">
         {block.text}
       </h2>
+    );
+  }
+  if (block.t === 'img') {
+    // The hero's box: full content width at 16/10, so a screenshot taken at
+    // that shape is shown whole and a photograph crops as the hero would.
+    return (
+      <figure className="mt-9.5 mx-0 mb-0">
+        <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden bg-ink-100 border border-[rgba(42,39,31,0.10)]">
+          <Image src={block.src} alt={block.alt} fill sizes={ART_SIZES} className="object-cover" />
+        </div>
+        {block.caption && (
+          <figcaption className="mt-3 tracking-[0.04em]" style={ARTICLE.eyebrow}>
+            {block.caption}
+          </figcaption>
+        )}
+      </figure>
     );
   }
   if (block.t === 'ul') {
@@ -78,11 +113,12 @@ function Block({ block }: { block: ArticleBlock }) {
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const article = getArticle(slug);
+  const article = await getJournalArticle(slug);
   if (!article) notFound();
 
   return (
     <CompanionShell current="/news">
+      <JsonLd data={articleJsonLd(resolveSiteUrl(process.env), article)} />
       <div>
         <Link href="/news" className="cp-navlink" style={ARTICLE.eyebrow}>
           ← The Journal
@@ -105,7 +141,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         {/* Full content width, flush with the body text. The 16/10 box is the
             one the cards use, so motifs crop identically on every surface. */}
         <div className="relative w-full mt-9.5 aspect-[16/10] rounded-lg overflow-hidden bg-ink-100 border border-[rgba(42,39,31,0.10)]">
-          <ArticleArt art={article.art} sizes="(max-width: 940px) 100vw, 880px" priority variant="hero" />
+          <ArticleArt art={article.art} sizes={ART_SIZES} priority variant="hero" />
         </div>
 
         <div className="mt-8 mx-0 mb-0 pb-8 border-b border-b-[rgba(42,39,31,0.12)] tracking-[0.12em]" style={{ ...ARTICLE.eyebrow }}>

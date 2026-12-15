@@ -75,7 +75,7 @@ def test_a_session_carries_its_concepts(graph, rendered):
 # The two tests marked below assert the LEARNING SYSTEM IS CONNECTED: a
 # concept's shown mastery, and "stale" coming from the loop's own due date.
 # They hold only with `wire.LEARNING_SYSTEM` on (build manual §1b, override
-# 3), which this branch turns on; #985 beneath it skips them.
+# 3); #985 skipped them and #1015 turned it on.
 def test_each_concept_carries_the_number_the_graph_shows(graph, rendered):
     """Shown mastery (Q10), not `p_known`: the preview sits next to the
     knowledge map, and two different numbers for one concept is a bug a

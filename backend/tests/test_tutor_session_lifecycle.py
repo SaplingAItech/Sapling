@@ -23,11 +23,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-import routes.learn as learn
 from main import app
 from services import tutor_sessions
 from tests.agent_run_fakes import run_result
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import TableRegistry, with_async_twins
 from tests.split_patches import patch_tutor
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
@@ -42,10 +41,12 @@ STARTED = "2026-01-01T10:00:00+00:00"
 ENDED = "2026-01-01T10:45:00+00:00"
 
 
-class _Tables:
-    """Hermetic table() factory with a mutable sessions row."""
+class _Tables(TableRegistry):
+    """Hermetic table() factory with a mutable sessions row. The memo and
+    `touched` come from the shared `TableRegistry` (#927)."""
 
     def __init__(self, *, ended_at=None, row=True, close_wins=True, summary_json=None):
+        super().__init__()
         self.row = (
             {
                 "id": SESSION, "user_id": USER, "offering_id": None,
@@ -57,11 +58,8 @@ class _Tables:
         )
         self.close_wins = close_wins
         self.message_rows: list[dict] = []
-        self.mocks: dict[str, MagicMock] = {}
 
-    def __call__(self, name):
-        if name in self.mocks:
-            return self.mocks[name]
+    def build(self, name):
         m = MagicMock(name=f"table({name})")
         if name == "sessions":
             m.select.side_effect = lambda *a, **k: [dict(self.row)] if self.row else []
@@ -78,12 +76,7 @@ class _Tables:
             m.select.return_value = []
         for meth in ("insert", "upsert", "delete"):
             getattr(m, meth).return_value = []
-        self.mocks[name] = m
         return m
-
-    def called(self, name: str, method: str) -> bool:
-        m = self.mocks.get(name)
-        return bool(m and getattr(m, method).called)
 
 
 @pytest.fixture
@@ -109,7 +102,7 @@ def h():
             "tables": tables, "agent": agent, "log_event": log_event,
             "award": award, "streak": streak, "ach": ach,
         }
-    learn.PENDING_SESSIONS.pop(SESSION, None)
+    tutor_sessions.PENDING_SESSIONS.pop(SESSION, None)
 
 
 def _end():
@@ -199,7 +192,9 @@ TURN = "turn-0001-abcd"
 
 
 def test_turn_message_ids_are_session_scoped():
-    assert learn._turn_message_id("s1", TURN, "user") != learn._turn_message_id("s2", TURN, "user")
+    from services.tutor.messages import _turn_message_id
+
+    assert _turn_message_id("s1", TURN, "user") != _turn_message_id("s2", TURN, "user")
 
 
 

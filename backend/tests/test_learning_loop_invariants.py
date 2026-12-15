@@ -40,14 +40,13 @@ PURE_MODULES = (
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
-    # A161 (quiz v2 §19.2.3): which quiz FORMATS a student is good at,
+    # A165 (quiz v2 §19.2.3): which quiz FORMATS a student is good at,
     # from the journal's surface_type (rows in, per-format numbers out).
     "format_profile.py",
-    # A165 (quiz v2 §9.4): the mastery number every surface shows, and
-    # the XP that is 1,000x the sum of it (learner state in, numbers out).
+    # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
+    # state in, a number out).
     "shown_mastery.py",
-    "mastery_xp.py",
-    # A166 (quiz v2 §19.4 Q7): which quiz items staff may propose as
+    # A170 (quiz v2 §19.4 Q7): which quiz items staff may propose as
     # check-item seeds, and what a seed is (statistics in, a decision out).
     "quiz_item_seeds.py",
     "help_abuse.py",  # A133: help abuse over the ledger, attempt and step events (rows in, report out)
@@ -313,6 +312,12 @@ GRAPH_WRITER_SANCTIONED = frozenset({
     # half-written.
     ("graph_edges", "delete", "delete_node"),
     ("graph_nodes", "delete", "delete_node"),
+    # the one-off duplicate-concept merge (scripts/merge_duplicate_concepts.py,
+    # 2026-12-11) moves a duplicate's edges onto the concept it merges into,
+    # just before delete_node(duplicate): topology only, no node, belief or
+    # evidence (a duplicate with evidence of its own is never merged)
+    ("graph_edges", "update", "repoint_node_edges"),
+    ("graph_edges", "delete", "repoint_node_edges"),
     # the per-node colour override: a display column no learning reader reads
     ("graph_nodes", "update", "update_node_color"),
 })
@@ -341,6 +346,7 @@ SANCTIONED_OPS_SCRIPT_GRAPH_USES = frozenset({
     ("scripts/backfill_concept_edges.py", "graph_nodes", None, "main"),
     ("scripts/backfill_concept_edges.py", "graph_edges", "delete", "_rollback"),
     ("scripts/prune_junk_concepts.py", "graph_nodes", None, "main"),
+    ("scripts/merge_duplicate_concepts.py", "graph_nodes", None, "run"),
 })
 METRICS_SCRIPT = "scripts/derive_zpd_metrics.py"
 #: the sync reads and main's async-seam twins (#117, db/async_connection.py)
