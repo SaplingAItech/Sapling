@@ -41,7 +41,9 @@ class MathSpan(NamedTuple):
 
 _TOKEN = re.compile(r"\\[\s\S]|\$+")
 _DOLLARS = re.compile(r"\$+")
-_BLANK_LINE = re.compile(r"(?:\r\n?|\n)[ \t]*(?:\r\n?|\n)")
+#: a blank line: two line endings with blanks between; a CRLF is ONE ending
+#: (a lone "\\r" never matches the "\\r" of a CRLF)
+_BLANK_LINE = re.compile(r"(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)")
 _TEX_CLOSERS = {"\\(": "\\)", "\\[": "\\]"}
 
 

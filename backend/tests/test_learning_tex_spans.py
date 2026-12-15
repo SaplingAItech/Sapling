@@ -48,6 +48,20 @@ def test_a_carriage_return_ends_a_line_as_a_newline_does(blank):
     assert _spans(f"It costs $5.{blank}So $x$.") == [("x", True)]
 
 
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
+def test_one_line_ending_is_no_blank_line(eol):
+    """A CRLF is one line ending: "$P\\r\\nV=nRT$" is one span, as with LF."""
+    assert _spans(f"$P{eol}V=nRT$") == [(f"P{eol}V=nRT", True)]
+
+
+def test_a_crlf_span_reaches_the_math_view():
+    from learning.leak import detect_leak
+    from learning.ladder import Rung
+
+    text = "So $P\r\nV=nRT$ here."
+    assert detect_leak(reference="The ideal gas law.", emitted=text, rung=Rung.H1, final_answer="PV=nRT").leaked
+
+
 @pytest.mark.parametrize(
     "text",
     [
