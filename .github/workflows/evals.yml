@@ -115,6 +115,7 @@ on:
       - 'backend/services/decisions.py'
       - 'backend/services/email_shape.py'
       - 'backend/services/email_variables.py'
+      - 'backend/services/embedding_cache.py'
       - 'backend/services/encryption.py'
       - 'backend/services/exam_proximity.py'
       - 'backend/services/extraction_service.py'

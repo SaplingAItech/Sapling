@@ -21,6 +21,7 @@ from google.genai import types as genai_types
 from agents._providers import model_mode
 from db.connection import pg_quote_value, rpc, table
 from db.scope import runs_as_service
+from services import embedding_cache
 from services.chunk_visibility import SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
@@ -39,6 +40,7 @@ _CHUNKS_TABLE = "course_chunks"
 _CATALOG_CATEGORY = "catalog"  # the BU course-catalog partition (scripts/ingest_catalog.py)
 _CURRENT_SEMESTER = "current"  # the semester a document chunk is stored under
 _EMBED_MODEL = "gemini-embedding-001"
+_DOCUMENT_TASK = "RETRIEVAL_DOCUMENT"  # the task type every indexed chunk is embedded under
 # The id and dimension live in db/chunk_ids (no SDK import) so the rich
 # seed can build chunk rows without importing google-genai; re-exported here —
 # `rag_service.chunk_id` stays the name every caller uses.
@@ -493,7 +495,7 @@ def course_relevance(course_code: str, sample_text: str) -> float | None:
 
 
 def _embed_documents_batch(texts: list[str]) -> list[list[float]]:
-    resp = _embed(texts, "RETRIEVAL_DOCUMENT")
+    resp = _embed(texts, _DOCUMENT_TASK)
     return [list(e.values) for e in resp.embeddings]
 
 
@@ -1081,7 +1083,73 @@ class _EmbedPass(NamedTuple):
     embed_error: str | None = None
 
 
-def _embed_records(records: list[dict], doc_id: str) -> _EmbedPass:
+def _embedding_cache_active() -> bool:
+    """Whether this indexing pass reads and writes `embedding_cache` (#1087).
+
+    Only where a real embed call could happen at all (real model mode, key
+    set: `query_embedding_enabled`) AND flag `embedding_cache` (global) is on.
+    Function mode (#439) never consults the cache, not even the flag: a cache
+    hit there would index rows that mode has never indexed, so the E2E lanes
+    keep exactly today's "not indexed, embedding disabled" outcome."""
+    return query_embedding_enabled() and flag_on("embedding_cache", None)
+
+
+def _fill_from_cache(records: list[dict], doc_id: str) -> dict[str, str]:
+    """Set `embedding` on every record whose plaintext is cached; the cache
+    key of every record, by record id. A failed read is a miss for all of
+    them: the pass embeds everything, as with the flag off."""
+    keys = {r["id"]: embedding_cache.text_sha256(r["chunk_text"]) for r in records}
+    try:
+        hits = embedding_cache.lookup(
+            list(keys.values()), model=_EMBED_MODEL, output_dim=_OUTPUT_DIM,
+            task_type=_DOCUMENT_TASK,
+        )
+    except Exception as e:  # noqa: BLE001 - a cache is never a reason to fail indexing
+        logger.warning(
+            "[RAG] doc %s: embedding cache read failed (%s); embedding every chunk",
+            doc_id, type(e).__name__,
+        )
+        return keys
+    for rec in records:
+        vec = hits.get(keys[rec["id"]])
+        if vec is not None:
+            rec["embedding"] = vec
+    if hits:
+        logger.info("[RAG] doc %s: %s/%s chunk(s) from the embedding cache",
+                    doc_id, sum(r["embedding"] is not None for r in records), len(records))
+    return keys
+
+
+def _store_in_cache(embedded: list[dict], keys: dict[str, str], doc_id: str) -> None:
+    """Write the vectors this pass paid for. Best effort: a failure is logged."""
+    vectors = {keys[r["id"]]: r["embedding"] for r in embedded if r["embedding"] is not None}
+    if not vectors:
+        return
+    try:
+        embedding_cache.store(
+            vectors, model=_EMBED_MODEL, output_dim=_OUTPUT_DIM, task_type=_DOCUMENT_TASK
+        )
+    except Exception as e:  # noqa: BLE001 - a cache is never a reason to fail indexing
+        logger.warning("[RAG] doc %s: embedding cache write failed (%s)", doc_id, type(e).__name__)
+
+
+def _embed_records(records: list[dict], doc_id: str, *, cache_writes: bool = False) -> _EmbedPass:
+    """Embed the records in place.
+
+    With flag `embedding_cache` on (real mode only), the cached vectors are
+    filled in first and only the misses are embedded; `cache_writes` then
+    stores what was embedded. Off, every record is embedded, as before."""
+    if not _embedding_cache_active():
+        return _embed_batches(records, doc_id)
+    keys = _fill_from_cache(records, doc_id)
+    misses = [r for r in records if r["embedding"] is None]
+    embed_pass = _embed_batches(misses, doc_id)
+    if cache_writes:
+        _store_in_cache(misses, keys, doc_id)
+    return embed_pass
+
+
+def _embed_batches(records: list[dict], doc_id: str) -> _EmbedPass:
     """Embed the records in place, _EMBED_BATCH at a time.
 
     `embedding_disabled` distinguishes "the seam turned embedding off" (#439,
@@ -1216,7 +1284,11 @@ def index_document_chunks_detailed(
     records = _chunk_records(
         course_code, doc_id, uploader_id, chunks, visibility=visibility, category=category
     )
-    embed_pass = _embed_records(records, doc_id)
+    # #1087: only a SHARED pass writes the embedding cache. The cache has no
+    # owner, so the account wipe and purge could never find a vector derived
+    # from a private (opted-out, completed-work) chunk; a private pass still
+    # reads it.
+    embed_pass = _embed_records(records, doc_id, cache_writes=visibility == SHARED)
     embedding_disabled = embed_pass.embedding_disabled
     embedding_unavailable = embed_pass.embedding_unavailable
     embed_error = embed_pass.embed_error

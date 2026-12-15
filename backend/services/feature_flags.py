@@ -361,6 +361,17 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # #1087 step 4: the embedding cache (services/embedding_cache.py,
+    # table `embedding_cache`). On: indexing looks every chunk's plaintext
+    # sha256 up first and embeds only the misses; shared-visibility passes
+    # store what they embedded. Real model mode only (function mode never
+    # reads it). Global (user_id=None). A cache failure is a miss, never a
+    # failed index. Off = every chunk embedded, as before. Server-only. Kill
+    # switch: SAPLING_FLAG_EMBEDDING_CACHE=off.
+    FlagDef("embedding_cache", ("off", "on"),
+            "Indexing reuses the stored embedding of identical chunk text "
+            "(any course, any upload) instead of embedding it again. Global: "
+            "per-user rules and rollouts do not apply.", False),
     # Trov #174 (F2): the blind key solve confirms a check item's key agrees
     # with its passages, not that the passages are right. On, a key counts as
     # verified only when two independent course-material documents (from
@@ -371,6 +382,31 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # drafting time (`check_item_service._corroboration_holds`). Off =
     # byte-identical writes. Server-only. Kill switch:
     # SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS=off.
+    # #1087 (services/documents/originals.py): keep the file a student
+    # uploads, encrypted in R2 once per school (bytes deduped by sha256 within
+    # the school), link it on `documents.blob_sha256`, and reuse the extracted
+    # text of identical bytes already uploaded in the same school instead of
+    # running OCR again. Off: no hash, no store call, no new column written;
+    # uploads are exactly as before. Per user (the uploader), so targets and
+    # rollouts apply. Client-visible: the upload dialog's rights notice and
+    # the Library's "View original" read it (useFlag). The R2 credentials
+    # (ORIGINALS_R2_*, services/blob_store.py) are read only once it is on
+    # for someone; unset, nothing is stored. Kill switch:
+    # SAPLING_FLAG_DOCUMENT_ORIGINALS=off.
+    FlagDef("document_originals", ("off", "on"),
+            "Keep uploaded originals: store each uploaded file encrypted (once "
+            "per school), link it to the document, and reuse the text already "
+            "read from identical files in the same school.", True),
+    # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
+    # originals, a step of the account purge pass. Deletes the R2 objects (and
+    # their document_blobs rows) that no document, live or in the Trash,
+    # links any more, past a 24 h grace. Global (user_id=None). Default off,
+    # no seed row: an admin turns it on once R2 is configured. Kill switch:
+    # SAPLING_FLAG_DOCUMENT_BLOB_GC=off. Server-only.
+    FlagDef("document_blob_gc", ("off", "on"),
+            "Daily job: delete uploaded originals (R2 objects) that no document, "
+            "live or in the Trash, links any more, after a 24 h grace. Global: "
+            "per-user rules and rollouts do not apply.", False),
     FlagDef("check_item_corroborated_keys", ("off", "on"),
             "Check items: a key counts as verified only when its cited passages "
             "come from two course-material documents by different uploaders; "
