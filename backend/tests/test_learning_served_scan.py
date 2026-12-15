@@ -32,7 +32,7 @@ import pytest
 from learning import leak, params
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from learning.ladder import Rung
-from learning.served_scan import ScanSet, form_chars
+from learning.served_scan import ScanSet, form_chars, form_tokens
 from services.chat_stream import SaplingEvent
 from tests.split_patches import patch_loop
 import services.loop.opener
@@ -662,3 +662,233 @@ def test_a_retracted_attempt_that_was_scanned_is_not_rescanned():
     with patch_loop("ai_budget"), patch_loop("stream_structured_turn", fake):
         asyncio.run(drain())
     assert calls == ["A", "AB", "C"]  # every delta once; "AB" was scanned, so no rescan
+
+
+# ── spec §13 A173 (#920): the scan reads LaTeX as it renders ─────────────────
+#
+# The leak detector judges a text as written AND as rendered
+# (learning/tex_plain.py). A LaTeX spelling of an answer is longer than its
+# plain form, and source that renders to nothing ("\phantom{…}", "\quad",
+# "\text{}") is free padding, so a window measured in the source alone could be
+# outrun: the window is measured in the rendering too.
+
+_POW = _item("qh-pow", "(x-3)^2", reference="It factors as (x-3)^2.")
+_HALF = _item("qh-half", "x = 1/2", reference="Solving the equation gives x = 1/2.")
+_TEX_FA = _item("qh-texfa", r"$\frac{3}{4}\pi r^{2}$", reference=r"The area is $\frac{3}{4}\pi r^{2}$.")
+_MC_TEX = _item(
+    "qh-mctex",
+    r"$6 \cdot x^{2}$",
+    reference=r"The derivative is $6 \cdot x^{2}$.",
+    fmt="mc_reason",
+    options=[
+        Option(letter="A", text=r"$3x^{2}$"),
+        Option(letter="B", text=r"$6 \cdot x^{2}$"),
+        Option(letter="C", text=r"$6x^{3}$"),
+    ],
+    correct="B",
+)
+TEX_ITEMS = [*ITEMS, _POW, _HALF, _TEX_FA, _MC_TEX]
+TEX_TEXTS = [
+    r"Key idea: it factors as $\left(x-3\right)^{2}$. Why?",
+    r"So $x = \frac{1}{2}$, or \(x = \dfrac{1}{2}\).",
+    r"The area is $\tfrac{3}{4}\,\pi r^2$ here.",
+    r"It is 3/4 πr^2 in plain text.",
+    r"The answer is $\boxed{B}$.",
+    r"I would lean \textbf{B} on this one.",
+    r"You get $6x^2$, which is $6 \times x^{2}$.",
+    r"The result is $\text{twelve and a half}$, or $\frac{25}{2}$, or $12.5$.",
+    r"Recall $\frac{d}{dx} x^n = n x^{n-1}$ and try again.",
+    r"At $n = 0$ it \textit{returns} $1$. Each frame waits on the \emph{call stack}.",
+    "A JSON-eaten form: $x = \x0crac{1}{2}$ and $6 \times x^{2}$.",
+    r"Unclosed: $\frac{1}{2",
+    "\\",
+]
+TEX_GIVENS = ["", "What does factorial(0) return?", r"Simplify $\left(x-3\right)^{2}$ and solve $2x = 1$."]
+
+
+@pytest.mark.parametrize("text", TEX_TEXTS)
+@pytest.mark.parametrize("given", TEX_GIVENS)
+def test_the_compiled_scan_states_exactly_what_detect_leak_says_on_latex(text, given):
+    assert ScanSet.build(TEX_ITEMS, given=given).stated(text) == _detect_all(text, TEX_ITEMS, given)
+
+
+def test_the_latex_texts_reach_the_rendered_view():
+    """Not vacuous: the LaTeX spellings above are found, and only as rendered."""
+    scan = ScanSet.build(TEX_ITEMS, given="")
+    assert scan.stated(TEX_TEXTS[0]) == ["qh-pow"]
+    assert scan.stated(TEX_TEXTS[1]) == ["qh-half"]
+    assert scan.stated(TEX_TEXTS[2]) == ["qh-texfa"]
+    assert scan.stated(TEX_TEXTS[3]) == ["qh-texfa"]  # a LaTeX final answer, a plain text
+    assert "qh-mctex" in scan.stated(TEX_TEXTS[6])
+    assert scan.stated(TEX_TEXTS[8]) == []
+    with patch.object(leak, "has_tex", lambda text: False), patch("learning.served_scan.has_tex", lambda text: False):
+        blind = ScanSet.build(TEX_ITEMS, given="")
+        # (TEX_TEXTS[1] is the raw view's too: strict mode's own "\\frac{1}{2}" rule)
+        assert [blind.stated(TEX_TEXTS[i]) for i in (0, 2, 3)] == [[], [], []]
+
+
+_TEX_PIECES = [
+    r"\frac{1}{2}", r"\dfrac{25}{2}", r"$x = \frac{1}{2}$", r"\left(x-3\right)^{2}", r"$(x-3)^{2}$",
+    r"\,", r"\quad", r"\text{returns}", r"\mathrm{1}", r"\cdot", r"\times", r"\pi", r"$", r"\(", r"\)",
+    r"x^{2}", r"\boxed{B}", r"\textbf{B}", r"\phantom{zz}", r"{", r"}", r"\\", r"6 \cdot x^{2}",
+    r"\frac{3}{4}\pi r^{2}", r"\sqrt{2}", "=", "x", "1", "12.5",
+]  # fmt: skip
+
+
+def _random_tex_text(rnd: random.Random, items) -> str:
+    pieces = [rnd.choice(WORDS + _TEX_PIECES) for _ in range(rnd.randint(5, 60))]
+    if rnd.random() < 0.6:
+        pieces[rnd.randrange(len(pieces)) :] = rnd.choice(items).final_answer.split()
+    return " ".join(pieces) + rnd.choice([".", "", "?"])
+
+
+def test_the_compiled_scan_matches_detect_leak_on_random_latex_texts():
+    rnd = random.Random(173)
+    items = [*_random_items(20, rnd), _POW, _HALF, _TEX_FA, _MC_TEX, ITEMS[0], ITEMS[2]]
+    for given in TEX_GIVENS:
+        scan = ScanSet.build(items, given=given)
+        for _ in range(40):
+            text = _random_tex_text(rnd, items)
+            assert scan.stated(text) == _detect_all(text, items, given), text
+
+
+def test_the_overlap_is_bound_by_the_longer_of_an_answers_two_spellings():
+    """A LaTeX final answer is one token as written ("frac12") and more as
+    rendered ("1/2"): the overlap takes the longer, so neither view's form
+    outruns the window."""
+    written = _item("qh-w", r"\frac12 + \frac34 + \frac56 + \frac78", reference="x")
+    assert leak._TOKEN.findall(written.final_answer) == ["frac12", "frac34", "frac56", "frac78"]
+    assert form_tokens(written) == 8  # "1/2 + 3/4 + 5/6 + 7/8"
+    padded = _item("qh-p", r"\mathrm{\mathbf{x}}", reference="y")
+    assert form_chars(padded) == len(r"\mathrm{\mathbf{x}}")  # as written is the longer one here
+    plain = (form_chars(ITEMS[0]), form_tokens(ITEMS[0]))  # an item without TeX: as before A173
+    with patch("learning.served_scan.has_tex", lambda text: False):
+        assert (form_chars(ITEMS[0]), form_tokens(ITEMS[0])) == plain
+        assert form_tokens(written) == 4
+
+
+@pytest.mark.parametrize(
+    "item, spelled",
+    [
+        (_POW, r"$(x " + r"\phantom{aaaa bbbb cccc} " * 30 + r"- 3)^{2}$"),
+        (_POW, r"$\left(x" + r" \quad" * 120 + r" - 3\right)^{2}$"),
+        (_POW, r"$(" + r"\mathrm{\mathbf{" * 60 + "x" + "}}" * 60 + r" - 3)^{2}$"),
+        (_POW, r"$(x " + r"\text{} \displaystyle " * 80 + r"- 3)^{2}$"),
+        (_POW, r"$(x " + r"\! \, " * 300 + r"- 3)^{2}$"),
+        (_POW, r"$(x " + r"\hspace{1em} \label{a b c} " * 60 + r"- 3)^{2}$"),
+        (_HALF, r"$x = \frac{1" + r"\, " * 200 + r"}{2}$"),
+        (_HALF, r"$x " + r"\textcolor{red}{} \mathrm{} {} " * 80 + r"= \tfrac{1}{2}$"),
+        (_HALF, r"$x " + r"\begin{aligned} \end{aligned} " * 40 + r"= \frac{1}{2}$"),
+    ],
+)
+@pytest.mark.parametrize("step", [7, 64])
+def test_a_latex_padded_answer_is_caught_while_streaming(item, spelled, step):
+    """The answer's first token went out many deltas before its last: source
+    that renders to nothing (or to one space) sits between them, more of it
+    than any window counted in source words and characters reaches back over
+    — detect_leak caught it, a scan windowed in the source alone did not."""
+    text = _FILL + "So it is " + spelled + ". " + _FILL
+    assert _detect_all(text, [item]) == [item.question_hash]
+    assert _streamed(text, [item], step) == {item.question_hash}
+
+
+def test_a_latex_padded_answer_is_caught_one_character_at_a_time():
+    text = "So it is " + r"$(x " + r"\phantom{aaaa bbbb cccc} " * 30 + r"- 3)^{2}$" + ". Next."
+    assert _streamed(text, [_POW], 1) == {"qh-pow"}
+
+
+def test_a_window_measured_in_the_source_alone_is_outrun_by_latex_padding():
+    """The regression this section closes, shown on the old measure: with the
+    rendered view's window switched off, the padded answer is missed."""
+    text = _FILL + r"So it is $(x " + r"\phantom{aaaa bbbb cccc} " * 30 + r"- 3)^{2}$." + _FILL
+    assert _streamed(text, [_POW], 7) == {"qh-pow"}
+    with patch.object(ScanSet, "window_start", lambda self, t, upto: self._walk_back(t, upto)):
+        assert _streamed(text, [_POW], 7) == set()
+
+
+def test_a_latex_answer_straddling_the_window_edge_is_caught():
+    """The LaTeX answer's first half went out in one delta, its second in the
+    next: the second scan's window reaches back over the whole construct."""
+    scan = ScanSet.build([_POW, _HALF], given="")
+    head = ("Think about the square. " * 30) + r"So it is $\left(x-3\right"
+    text = head + r")^{2}$, and then $x = \frac{1}{2}$."
+    assert scan.stated(head) == []
+    start = scan.window_start(text, len(head))
+    assert start <= head.index(r"$\left")
+    assert scan.stated(text, start=start) == ["qh-half", "qh-pow"]
+    # cut inside the fraction: the half-streamed unit is rendered again whole
+    cut = text.index(r"\frac{1}") + len(r"\frac{1}")
+    assert "qh-half" not in scan.stated(text[:cut])
+    assert "qh-half" in scan.stated(text, start=scan.window_start(text, cut))
+
+
+def test_the_window_of_a_latex_text_starts_no_later_than_the_source_window():
+    scan = ScanSet.build(TEX_ITEMS, given="")
+    rnd = random.Random(2)
+    for _ in range(60):
+        text = " ".join(rnd.choice(WORDS + _TEX_PIECES) for _ in range(rnd.randint(40, 400)))
+        upto = rnd.randrange(len(text) + 1)
+        start = scan.window_start(text, upto)
+        assert 0 <= start <= scan._walk_back(text, upto) <= upto
+
+
+def test_incremental_scanning_of_latex_finds_what_a_whole_text_scan_finds():
+    """Soundness on LaTeX: whatever the whole-text scan states, the streamed
+    scans stated by the end, at any delta size. (A stream may state MORE: a
+    half-streamed construct renders differently until it closes, and what was
+    served then was served.)"""
+    rnd = random.Random(29)
+    items = [*_random_items(30, rnd), _POW, _HALF, _TEX_FA, _MC_TEX]
+    scan = ScanSet.build(items, given="")
+    exact = 0
+    for _ in range(12):
+        pieces = [rnd.choice(WORDS + _TEX_PIECES) for _ in range(rnd.randint(40, 160))]
+        for target in rnd.sample(items, 3):
+            at = rnd.randrange(len(pieces))
+            pieces[at:at] = target.final_answer.split()
+        text = ". ".join(" ".join(pieces[i : i + 9]) for i in range(0, len(pieces), 9))
+        whole = set(scan.stated(text))
+        for step in (5, 20, 64):
+            found: set[str] = set()
+            shown, upto = "", 0
+            for k in range(0, len(text), step):
+                shown += text[k : k + step]
+                found |= set(scan.stated(shown, start=scan.window_start(shown, upto), skip=found))
+                upto = len(shown)
+            assert whole <= found, (step, sorted(whole - found), text)
+            exact += found == whole
+    assert exact >= 24, exact  # and nearly always exactly that (36 runs)
+
+
+def test_a_long_streamed_latex_turn_over_200_items_stays_within_a_cpu_budget():
+    """The A101 bound on a reply written in LaTeX: 200 items, a 4k reply with
+    math in every sentence, 20-char deltas, the REAL path. Both views are read
+    and the text is rendered once per scan; the rules are still built once per
+    turn and no item rescans the whole text."""
+    rnd = random.Random(5)
+    items = _random_items(params.LOOP_SCAN_POSED_MAX - 4, rnd) + [_POW, _HALF, _TEX_FA, _MC_TEX]
+    math = [r"$x^{2} + \frac{a}{b}$", r"\(2\pi r\)", r"$\sqrt{n}$", r"$n \cdot \log n$", r"$\left(a+b\right)^{2}$"]
+    sentences, size = [], 0
+    while size < 4000:
+        words = [rnd.choice(WORDS) for _ in range(rnd.randint(6, 12))]
+        words.insert(rnd.randrange(len(words)), rnd.choice(math))
+        s = " ".join(words) + rnd.choice([".", "?", ","])
+        sentences.append(s)
+        size += len(s) + 1
+    text = " ".join(sentences)[:4200]
+    turn, posed = _scan_turn(items)
+    with (
+        posed,
+        patch_loop("record_reveals"),
+        patch_loop("record_unscanned"),
+        patch_loop("zpd_events"),
+    ):
+        t0 = time.process_time()
+        shown = ""
+        for k in range(0, len(text), 20):
+            shown += text[k : k + 20]
+            services.loop.turn._LoopTurn.record_relayed(turn, shown)
+        services.loop.turn._LoopTurn._scan_served(turn, shown)
+        spent = time.process_time() - t0
+    assert spent < SCAN_CPU_BUDGET_S, f"{spent:.2f}s CPU"
+    assert set(ScanSet.build(items, given="").stated(text)) <= set(turn.reveal_hashes)

@@ -33,15 +33,46 @@ key-held one, A124, is still scanned: it may have been posed before its hold).
 The window can only ADD hits at its edge relative to a whole-text scan (a cut copy run, an
 enumeration cut short) — never drop one shorter than the overlap — and the
 turn's final text is scanned WHOLE once more at completion (`_LoopTurn.complete`,
-A105), so no windowing gap survives the turn."""
+A105), so no windowing gap survives the turn.
+
+LaTeX (spec §13 A173, #920). The detector judges every text as written and as
+it renders (leak.py TWO VIEWS; learning/tex_plain.py), and a LaTeX spelling of
+an answer is longer than its plain form: "\\left(x-3\\right)^{2}" for
+"(x-3)^2", and source that renders to nothing ("\\phantom{…}", "\\quad",
+"\\text{}", "\\!") is free padding between two answer tokens. A window
+counted in the source alone could be outrun. So for a text that holds TeX:
+
+- the overlap is bound by the longer of each answer form's two spellings, as
+  written and as rendered (`form_tokens`, `form_chars`);
+- `window_start` makes the same walk in the RENDERING, from its first
+  character that comes from source past the part already scanned, and starts
+  the window at the earlier of the two starts. Appending text does not
+  change the rendering of what was already scanned, except in the lexeme at
+  the old end (a control word a later letter extends), which the reach
+  covers: a construct still open at the old end (a half-streamed
+  "\\frac{1}{", an unclosed brace) is one unit whose span reaches past it,
+  so it counts as new;
+- `stated` renders the WHOLE text once and hands the detector the slice of
+  that rendering the window covers (`_window`) — never a re-reading of a cut
+  source, which would read the tail of a cut "\\frac{x}{2}" as "x2".
+
+A text without TeX takes none of these steps (tex_plain.has_tex): its window
+and its scan are exactly as before. The cost on a LaTeX text is one rendering
+of the text per scan (linear, about a millisecond for a 4k reply) and the
+rendered view's pass per item still unstated; the rules are still built once
+per turn. One open construct holds the window at its start while it stays
+open (a "\\frac{" whose numerator runs for a page is rescanned whole on every
+delta until it closes): sound, and slow only for that malformed reply."""
 
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 
 from learning import leak, params
 from learning.checks import states_final_answer
+from learning.tex_plain import Detexed, detex, has_tex
 
 _SENTENCE_END = re.compile(r"[.?!][\"'”’)\]]*\s+|\n+")
 
@@ -74,17 +105,27 @@ def _tokens(text: str | None) -> int:
     return len(leak._TOKEN.findall(text or ""))
 
 
+def _spellings(text: str | None) -> tuple[str | None, ...]:
+    """The spellings of an answer form the two views of the rules are built
+    from (spec §13 A173): as written and, when it holds TeX, as rendered."""
+    return (text, leak._seen(text)) if has_tex(text) else (text,)
+
+
 def form_tokens(item) -> int:
     """The longest answer form of `item` in WORD TOKENS (spec §13 A105): its
     final answer, canonical answer, correct option text, or a reference n-gram
-    (LEAK_NGRAM tokens; a shorter reference: all of it). The rules match word
-    tokens and skip punctuation, so this — not characters — is what a padded
-    answer cannot outrun."""
+    (LEAK_NGRAM tokens; a shorter reference: all of it) — as written or as
+    rendered (A173), whichever is longer. The rules match word tokens and skip
+    punctuation, so this — not characters — is what a padded answer cannot
+    outrun."""
     return max(
-        _tokens(getattr(item, "final_answer", None)),
+        max(_tokens(form) for form in _spellings(getattr(item, "final_answer", None))),
         _tokens(getattr(item, "canonical_answer", None)),
-        _tokens(_option_text(item)),
-        min(params.LEAK_NGRAM, _tokens(getattr(item, "reference_answer", None))),
+        max(_tokens(form) for form in _spellings(_option_text(item))),
+        max(
+            min(params.LEAK_NGRAM, _tokens(form))
+            for form in _spellings(getattr(item, "reference_answer", None))
+        ),
     )
 
 
@@ -95,13 +136,21 @@ def _word_char(ch: str) -> bool:
 def form_chars(item) -> int:
     """The longest answer form of `item` any served-mode rule matches, in
     non-space characters: its final answer, canonical answer, correct option
-    text, or a reference n-gram."""
+    text, or a reference n-gram — as written or as rendered (A173)."""
     return max(
-        _nonspace(getattr(item, "final_answer", None)),
+        max(_nonspace(form) for form in _spellings(getattr(item, "final_answer", None))),
         _nonspace(getattr(item, "canonical_answer", None)),
-        _nonspace(_option_text(item)),
-        _ngram_chars(getattr(item, "reference_answer", None)),
+        max(_nonspace(form) for form in _spellings(_option_text(item))),
+        max(_ngram_chars(form) for form in _spellings(getattr(item, "reference_answer", None))),
     )
+
+
+def _span_start(span: tuple[int, int]) -> int:
+    return span[0]
+
+
+def _span_end(span: tuple[int, int]) -> int:
+    return span[1]
 
 
 @dataclass
@@ -116,6 +165,9 @@ class ScanSet:
     hashes: list[str] = field(default_factory=list)
     #: A105: the word tokens a window reaches back over before the char overlap
     overlap_tokens: int = 2 * params.LEAK_NGRAM
+    #: A173: the text rendered last (`_rendering`): `window_start` and `stated`
+    #: read the same text one after the other, and it is rendered once
+    _rendered: tuple[str, Detexed] | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def build(cls, items, *, given: str) -> ScanSet:
@@ -150,6 +202,17 @@ class ScanSet:
             overlap_tokens=2 * longest_tokens,
         )
 
+    def _rendering(self, text: str) -> Detexed | None:
+        """`text` as rendered (the leak detector's rendered view, A173), None
+        when it holds no TeX. Rendered whole — the rendering of a window is a
+        slice of it, never a re-reading of a cut source — and once per text."""
+        if not has_tex(text):
+            return None
+        cached = self._rendered
+        if cached is None or cached[0] is not text and cached[0] != text:
+            cached = self._rendered = (text, detex(text, marks=True))
+        return cached[1]
+
     def window_start(self, text: str, upto: int) -> int:
         """Where a scan of `text` that has already scanned `text[:upto]` starts:
         back from `upto` over `overlap_tokens` words (A105: the rules match word
@@ -162,7 +225,36 @@ class ScanSet:
 
         A "word" is a whitespace-delimited run holding an ASCII letter or digit:
         every such run holds at least one rule token, so the count never
-        exceeds the tokens passed (the window is never too short)."""
+        exceeds the tokens passed (the window is never too short).
+
+        A173: a text that holds TeX is measured in BOTH views. The rendered
+        view's rules read the rendering, where a LaTeX spelling is as short as
+        its plain form ("\\left(x-3\\right)^{2}" is "(x-3)^2") and what shows
+        nothing ("\\phantom{…}", "\\quad", "\\text{}") is not there — so the
+        same walk is made in the rendering, from its first character that
+        comes from source past `upto`, and the window starts at the EARLIER of
+        the two starts (the rendered one mapped to its source unit, then
+        snapped as above). Source that renders to nothing cannot outrun it."""
+        start = self._walk_back(text, upto)
+        seen = self._rendering(text)
+        if seen is None or not seen.spans:
+            return start
+        # every rendered character from here on comes from a source unit that
+        # ends past `upto`; those before it were rendered the same way last
+        # time (but for the lexeme at the old end, inside the reach below)
+        new = bisect_right(seen.spans, upto, key=_span_end)
+        k = self._walk_back(seen.text, new)
+        if k >= len(seen.spans):
+            return start
+        source = seen.spans[k][0]
+        return start if source >= start else self._snap(text, source)
+
+    def _walk_back(self, text: str, upto: int) -> int:
+        """`window_start` in one view: the reach, then the snap."""
+        return self._snap(text, self._reach(text, upto))
+
+    def _reach(self, text: str, upto: int) -> int:
+        """Back from `upto` over `overlap_tokens` words, then `overlap` non-space characters."""
         i = min(max(upto, 0), len(text))
         words, in_word = 0, False
         while i > 0 and words < self.overlap_tokens:
@@ -181,7 +273,13 @@ class ScanSet:
             i -= 1
             if not text[i].isspace():
                 seen += 1
-        if i == 0:
+        return i
+
+    @staticmethod
+    def _snap(text: str, i: int) -> int:
+        """Back from `i` to the start of its sentence (a sentence end within
+        LOOP_SCAN_CONTEXT_CHARS before it), else to a word boundary."""
+        if i <= 0:
             return 0
         lo = max(0, i - params.LOOP_SCAN_CONTEXT_CHARS)
         last = None
@@ -199,7 +297,7 @@ class ScanSet:
         todo = [(h, r) for h, r in self.entries if h not in skip]
         if not todo or not text:
             return []
-        prepared = leak.served_text(text[start:], self.given)
+        prepared = leak.served_text(text[start:], self.given, seen=self._window(text, start))
         out = set()
         for qh, rules in todo:
             try:
@@ -209,3 +307,20 @@ class ScanSet:
             if hit:
                 out.add(qh)
         return sorted(out)
+
+    def _window(self, text: str, start: int) -> Detexed | None:
+        """The rendered view of the window `text[start:]` (A173): the slice of
+        the WHOLE text's rendering that comes from source at or after `start`,
+        begun at a word boundary of the rendering (a control word swallows the
+        space after it, so a source word boundary may fall inside a rendered
+        word: "2\\pi r" is "2πr"). Spans are relative to the window; what the
+        word boundary adds from before it is clamped to its start. None when
+        the text holds no TeX."""
+        seen = self._rendering(text)
+        if seen is None or start <= 0:
+            return seen
+        k = bisect_left(seen.spans, start, key=_span_start)
+        while k > 0 and not seen.text[k - 1].isspace():
+            k -= 1
+        spans = [(max(a - start, 0), max(b - start, 0)) for a, b in seen.spans[k:]]
+        return Detexed(seen.text[k:], spans)
