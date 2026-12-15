@@ -21,6 +21,7 @@ REAL `_LoopTurn.record_relayed`."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import random
 import threading
 import time
@@ -672,6 +673,20 @@ def test_a_retracted_attempt_that_was_scanned_is_not_rescanned():
 # "\text{}") is free padding, so a window measured in the source alone could be
 # outrun: the window is measured in the rendering too.
 
+@contextlib.contextmanager
+def _tex_reading_off():
+    """The detector and the scan with their TeX reading switched off: every
+    text, key and `given` is its own rendering (the detector before A173)."""
+    off = lambda text: False  # noqa: E731
+    with (
+        patch.object(leak, "differs", off),
+        patch.object(leak, "has_tex", off),
+        patch.object(leak, "has_math", off),
+        patch("learning.served_scan.differs", off),
+    ):
+        yield
+
+
 _POW = _item("qh-pow", "(x-3)^2", reference="It factors as (x-3)^2.")
 _HALF = _item("qh-half", "x = 1/2", reference="Solving the equation gives x = 1/2.")
 _TEX_FA = _item("qh-texfa", r"$\frac{3}{4}\pi r^{2}$", reference=r"The area is $\frac{3}{4}\pi r^{2}$.")
@@ -721,7 +736,7 @@ def test_the_latex_texts_reach_the_rendered_view():
     assert scan.stated(TEX_TEXTS[3]) == ["qh-texfa"]  # a LaTeX final answer, a plain text
     assert "qh-mctex" in scan.stated(TEX_TEXTS[6])
     assert scan.stated(TEX_TEXTS[8]) == []
-    with patch.object(leak, "has_tex", lambda text: False), patch("learning.served_scan.has_tex", lambda text: False):
+    with _tex_reading_off():
         blind = ScanSet.build(TEX_ITEMS, given="")
         # (TEX_TEXTS[1] is the raw view's too: strict mode's own "\\frac{1}{2}" rule)
         assert [blind.stated(TEX_TEXTS[i]) for i in (0, 2, 3)] == [[], [], []]
@@ -762,7 +777,9 @@ def test_the_overlap_is_bound_by_the_longer_of_an_answers_two_spellings():
     padded = _item("qh-p", r"\mathrm{\mathbf{x}}", reference="y")
     assert form_chars(padded) == len(r"\mathrm{\mathbf{x}}")  # as written is the longer one here
     plain = (form_chars(ITEMS[0]), form_tokens(ITEMS[0]))  # an item without TeX: as before A173
-    with patch("learning.served_scan.has_tex", lambda text: False):
+    with patch("learning.served_scan._spellings", lambda text: (text,)), patch(
+        "learning.served_scan._reference_spellings", lambda text: (text,)
+    ):
         assert (form_chars(ITEMS[0]), form_tokens(ITEMS[0])) == plain
         assert form_tokens(written) == 4
 
@@ -868,6 +885,155 @@ def test_a_long_streamed_latex_turn_over_200_items_stays_within_a_cpu_budget():
     rnd = random.Random(5)
     items = _random_items(params.LOOP_SCAN_POSED_MAX - 4, rnd) + [_POW, _HALF, _TEX_FA, _MC_TEX]
     math = [r"$x^{2} + \frac{a}{b}$", r"\(2\pi r\)", r"$\sqrt{n}$", r"$n \cdot \log n$", r"$\left(a+b\right)^{2}$"]
+    sentences, size = [], 0
+    while size < 4000:
+        words = [rnd.choice(WORDS) for _ in range(rnd.randint(6, 12))]
+        words.insert(rnd.randrange(len(words)), rnd.choice(math))
+        s = " ".join(words) + rnd.choice([".", "?", ","])
+        sentences.append(s)
+        size += len(s) + 1
+    text = " ".join(sentences)[:4200]
+    turn, posed = _scan_turn(items)
+    with (
+        posed,
+        patch_loop("record_reveals"),
+        patch_loop("record_unscanned"),
+        patch_loop("zpd_events"),
+    ):
+        t0 = time.process_time()
+        shown = ""
+        for k in range(0, len(text), 20):
+            shown += text[k : k + 20]
+            services.loop.turn._LoopTurn.record_relayed(turn, shown)
+        services.loop.turn._LoopTurn._scan_served(turn, shown)
+        spent = time.process_time() - t0
+    assert spent < SCAN_CPU_BUDGET_S, f"{spent:.2f}s CPU"
+    assert set(ScanSet.build(items, given="").stated(text)) <= set(turn.reveal_hashes)
+
+
+# ── spec §13 A173 round 2: the math view, the fold and the dismissals ───────
+#
+# The math view reads a key across MORE source than either other view ("P V =
+# n R T" for "PV = nRT", a run of thin spaces between two letters), the fold
+# across a longer ASCII spelling ("infinity" for "∞"), and a raw hit may be
+# dismissed (its tokens in markup, or wholly inside a rendered copy of
+# `given`). The compiled scan stays detect_leak's twin, and its window is
+# measured in every rendering, so none of these outruns it.
+
+_GAS = _item("qh-gas", "PV = nRT", reference="The ideal gas law holds here.")
+_LIM = _item("qh-lim", "x -> infinity", reference="The limit is taken as x grows.")
+_PI2 = _item("qh-pi2", "pi/2", reference="The angle is a right angle.")
+_TEN = _item("qh-ten", "10000", reference="It is a large number.", canonical="10000")
+_RIGHT = _item("qh-right", "right", reference="Turn at the fork in the road.")
+_TWO = _item("qh-two", "x = 2", reference="Isolate the variable.", canonical="2")
+ROUND2_ITEMS = [*ITEMS, _GAS, _LIM, _PI2, _TEN, _RIGHT, _TWO]
+ROUND2_TEXTS = [
+    r"So $P V = n R T$ here.",
+    r"So $P\,V = n\,R\,T$ here.",
+    r"As $x \to \infty$ it grows.",
+    "As x -> infinity it grows.",
+    r"It is $\frac{\pi}{2}$.",
+    r"It is $10\,000$ exactly.",
+    r"Think about $f\left(x - 3\right)$ first.",
+    r"$$a = 1 \\[2pt] b = 5$$ and then?",
+    r"Try isolating $\frac{x}{2}$ first.",
+    r"So $x = 2$ in the end.",
+    r"So $a_n$ and $i s$ here.",
+]
+ROUND2_GIVENS = ["", "Solve x/2 + 3 = 4 for x.", r"Use $PV = nRT$ to find $P$."]
+
+
+@pytest.mark.parametrize("text", ROUND2_TEXTS)
+@pytest.mark.parametrize("given", ROUND2_GIVENS)
+def test_the_compiled_scan_states_exactly_what_detect_leak_says_in_every_view(text, given):
+    assert ScanSet.build(ROUND2_ITEMS, given=given).stated(text) == _detect_all(text, ROUND2_ITEMS, given)
+
+
+def test_the_round_2_texts_reach_the_math_view_the_fold_and_the_dismissals():
+    """Not vacuous: what the round-2 views find, and what the dismissals clear."""
+    scan = ScanSet.build(ROUND2_ITEMS, given="")
+    assert scan.stated(ROUND2_TEXTS[0]) == ["qh-gas"]  # the math view
+    assert scan.stated(ROUND2_TEXTS[1]) == ["qh-gas"]
+    assert scan.stated(ROUND2_TEXTS[2]) == ["qh-lim"]  # the fold, on LaTeX
+    assert scan.stated(ROUND2_TEXTS[3]) == ["qh-lim"]  # the fold, on plain text
+    assert scan.stated(ROUND2_TEXTS[4]) == ["qh-pi2", "qh-two"]  # the 2 of π/2 shows
+    assert scan.stated(ROUND2_TEXTS[5]) == ["qh-ten"]
+    assert scan.stated(ROUND2_TEXTS[6]) == []  # "\right" is markup
+    assert scan.stated(ROUND2_TEXTS[7]) == []  # the "2" of "\\[2pt]" is markup
+    assert ScanSet.build(ROUND2_ITEMS, given=ROUND2_GIVENS[1]).stated(ROUND2_TEXTS[8]) == []  # a rendered copy
+    assert ScanSet.build(ROUND2_ITEMS, given=ROUND2_GIVENS[1]).stated(ROUND2_TEXTS[9]) == ["qh-two"]
+    with _tex_reading_off():
+        blind = ScanSet.build(ROUND2_ITEMS, given="")
+        assert [blind.stated(ROUND2_TEXTS[i]) for i in (0, 1, 2, 5)] == [[], [], [], []]
+        assert blind.stated(ROUND2_TEXTS[6]) == ["qh-right"]  # what the detector did before
+
+
+_ROUND2_PIECES = [
+    *_TEX_PIECES, r"P V = n R T", r"P\,V", r"n\;R\;T", r"\to", r"\infty", "->", "infinity", "pi", r"\pi",
+    r"\geq", ">=", r"10\,000", r"2\tfrac{1}{2}", r"\left(", r"\right)", r"\\[2pt]", r"\hspace{2em}",
+    r"\textcolor{red}{x}", r"\mathbf{C}", "% note\n", r"\kern2mu", r"\frac{x}{2}", "x/2", "+ 3", "= 4",
+]  # fmt: skip
+
+
+def test_the_compiled_scan_matches_detect_leak_on_random_round_2_texts():
+    rnd = random.Random(1173)
+    items = [*_random_items(12, rnd), *ROUND2_ITEMS[4:], _POW, _HALF, _MC_TEX]
+    for given in ROUND2_GIVENS:
+        scan = ScanSet.build(items, given=given)
+        for _ in range(60):
+            pieces = [rnd.choice(WORDS + _ROUND2_PIECES) for _ in range(rnd.randint(5, 50))]
+            if rnd.random() < 0.6:
+                pieces.insert(rnd.randrange(len(pieces) + 1), rnd.choice(items).final_answer)
+            text = rnd.choice(["", "$"]) + " ".join(pieces) + rnd.choice(["$.", ".", ""])
+            assert scan.stated(text) == _detect_all(text, items, given), text
+
+
+@pytest.mark.parametrize(
+    "item, spelled",
+    [
+        (_GAS, r"$P" + r"\, " * 300 + r"V = n R T$"),  # thin spaces vanish in math
+        (_GAS, r"$P V" + r" \; " * 200 + r"= n" + r"\! " * 200 + r"R T$"),
+        (_GAS, r"$P" + r"\kern2mu " * 120 + r"V = nRT$"),
+        (_TEN, r"$10" + r"\, " * 300 + r"000$"),
+        (_LIM, "x -> " + r"$\phantom{abc}$ " * 60 + "infinity"),
+    ],
+)
+@pytest.mark.parametrize("step", [7, 64])
+def test_a_math_view_padded_answer_is_caught_while_streaming(item, spelled, step):
+    """The math view joins letters and digits across source a student never
+    sees (thin spaces, kerns): more source than any other view's window
+    reaches back over — the window is measured in the math rendering too."""
+    text = _FILL + "So it is " + spelled + ". " + _FILL
+    assert _detect_all(text, [item]) == [item.question_hash]
+    assert _streamed(text, [item], step) == {item.question_hash}
+
+
+def test_the_overlap_counts_the_math_reading_of_a_key():
+    """"PV = nRT" is two word tokens as written and five as the math view
+    reads it ("P V =n R T "): the overlap takes the longer."""
+    from learning.served_scan import _spellings
+
+    assert "P V =n R T " in _spellings("PV = nRT")
+    gas = _item("qh-gas2", "PV = nRT", reference="x")
+    assert form_tokens(gas) == 5
+    long_gas = _item("qh-gas3", "PV = nRT + abc", reference="x")
+    assert form_tokens(long_gas) == 8  # "P V =n R T +a b c ": eight letters apart
+    with patch("learning.served_scan._spellings", lambda text: (text,)), patch(
+        "learning.served_scan._reference_spellings", lambda text: (text,)
+    ):
+        assert form_tokens(gas) == 2 and form_tokens(long_gas) == 3
+
+
+def test_a_round_2_turn_streamed_over_200_items_stays_within_a_cpu_budget():
+    """The A101 bound with every view live: 200 items (some of them math
+    keys), a 4k reply with math, ASCII spellings and markup in every
+    sentence, 20-char deltas, the REAL path."""
+    rnd = random.Random(6)
+    items = _random_items(params.LOOP_SCAN_POSED_MAX - 6, rnd) + ROUND2_ITEMS[4:]
+    math = [
+        r"$P V = n R T$", r"$x \to \infty$", r"$\left(a+b\right)^{2}$", r"$10\,000$", r"$2\tfrac{1}{2}$",
+        r"$\textcolor{red}{x} \times y$", "pi/2", "x >= 3", r"$\frac{x}{2} + 3$",
+    ]  # fmt: skip
     sentences, size = [], 0
     while size < 4000:
         words = [rnd.choice(WORDS) for _ in range(rnd.randint(6, 12))]

@@ -1,36 +1,45 @@
 """Spec §13 A173 (issue #920): the answer-leak detector reads LaTeX as the math
 a student sees rendered.
 
-Every reader of learning/leak.py judges TWO views and takes the union of
-their hits: the text as written against the rules built from the item as
-written (the detector as it was), and the text as it renders
-(learning/tex_plain.py) against the rules built from the item as it renders.
+Every reader of learning/leak.py judges up to three VIEWS: the text as written
+against the rules built from the item as written (the RAW view, the detector
+as it was), the text as it renders (learning/tex_plain.py: marks, ASCII folds)
+against the rules built from the item as it renders (RENDERED), and the text's
+math spans read as math against the item's keys read the same way (MATH).
 Pinned here, one section per invariant of the amendment:
 
-1. SUPERSET — whatever the detector flagged before, it still flags, under the
-   same detector name whenever the raw view fires (a seeded fuzz against the
-   detector with its TeX reading switched off, which is the detector as it
-   was);
-2. IDENTITY — with no TeX in any input the rendered view is never read, so
-   verdicts and spans are the raw view's;
-3. no new exception — a final answer that renders to nothing switches the
-   rendered view off; a missing final answer raises as it always did;
+1. SUPERSET-EXCEPT-MARKUP — whatever the detector flagged before, it still
+   flags (under the same detector name whenever the raw view's kept hits
+   name it), except a raw hit the rendering contradicts: one of its tokens
+   lies in markup, or (served mode) it lies wholly in a rendered copy of
+   `given`. A seeded fuzz against the detector with its TeX reading switched
+   off (the detector as it was) checks every lost hit is such a dismissal,
+   decided by an independent reading of the source;
+2. IDENTITY — with no TeX and no ASCII math spelling in any input no other
+   view is read, so verdicts and spans are the raw view's; with an ASCII
+   spelling ("pi", ">=", "infinity") the raw view is unchanged and the folded
+   view only adds hits;
+3. no new exception or stall — a final answer that renders to nothing
+   switches the rendered view off; numbers in the rendered views are read
+   within bounds; a missing final answer raises as it always did;
 4. served-mode provenance is judged per view;
 5. rungs, H6 and every public signature are unchanged.
 
 Then what the change is for (LaTeX spellings are detected, spans come back in
-source coordinates), LaTeX that states no answer stays clean, and the accepted
-over-matches are pinned.
+source coordinates), LaTeX that states no answer stays clean (markup is not
+read as words), and the accepted over-matches are pinned.
 """
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import random
+import time
 
 import pytest
 
-from learning import leak
+from learning import leak, leak_views
 from learning.ladder import Rung
 from learning.leak import (
     confront_text_states_answer,
@@ -40,7 +49,11 @@ from learning.leak import (
     served_rules,
     served_text,
 )
-from learning.tex_plain import has_tex
+from learning.checks import answer_tokens
+from learning.tex_plain import detex, has_tex
+
+R = "Apply the rule to each term and simplify the resulting expression carefully."
+GIVEN = "Work the problem and state your result."
 
 DIFF_REF = "Differentiate term by term: the derivative of 2x^3 + 5 is 6x^2."
 DIFF = dict(reference=DIFF_REF, final_answer="6x^2")
@@ -51,6 +64,29 @@ MC = dict(
     correct_option="C",
     option_text="a sorted array",
 )
+
+
+def _off(text) -> bool:
+    return False
+
+
+@contextlib.contextmanager
+def tex_reading_off():
+    """The detector with its TeX reading switched off: every text, key and
+    `given` is its own rendering — by IDENTITY, the detector before A173."""
+    with pytest.MonkeyPatch.context() as mp:
+        for name in ("differs", "has_tex", "has_math"):
+            mp.setattr(leak, name, _off)
+        yield
+
+
+def v(text: str, final_answer: str, given: str = GIVEN, **item) -> list[str]:
+    """The red-team review's probe: the detector's name in default, strict and
+    strict served mode, against a reference that states nothing."""
+    return [
+        detect_leak(reference=R, emitted=text, rung=Rung.H1, final_answer=final_answer, strict=s, given=g, **item).detector
+        for s, g in ((False, None), (True, None), (True, given))
+    ]
 
 
 def _leak(text: str, *, strict: bool = False, rung: Rung = Rung.H3, **item):
@@ -149,8 +185,7 @@ def test_a_number_word_inside_a_text_wrapper_is_in_answer_position_as_rendered()
     item = dict(reference="There are two.", final_answer="2", canonical_answer="2")
     text = r"The answer is $\text{two}$."
     assert _served(text, **item)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(leak, "has_tex", lambda text: False)
+    with tex_reading_off():
         assert not _served(text, **item), "the raw view alone misses it"
 
 
@@ -217,8 +252,7 @@ def test_an_emphasised_key_letter_is_a_pick_in_default_mode_only_as_rendered():
     item = KEY_C
     for text in (r"I would lean \textbf{C} here.", r"I would lean $\boxed{C}$ here."):
         assert _leak(text, **item) == (True, "option"), text
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(leak, "has_tex", lambda text: False)
+        with tex_reading_off():
             assert not _leak(text, **item).leaked, "the raw view alone misses it"
     # bold math is emphasis too: an accepted over-match (a bold matrix C reads as a pick)
     assert _leak(r"The matrix $\mathbf{C}$ here is square.", **item).leaked
@@ -313,11 +347,6 @@ def test_strict_mode_stays_clean_on_latex_without_the_answer(text):
     "item, text, why",
     [
         (
-            dict(reference="Turn right at the fork.", final_answer="right"),
-            r"So it is $\left(x-3\right)^2$.",
-            "the RAW view reads \\right as the word 'right' (as it did before A173)",
-        ),
-        (
             dict(reference="It is the sine.", final_answer="sin"),
             r"Recall $\sin^2 x + \cos^2 x = 1$.",
             "a function macro is its name in both views",
@@ -360,29 +389,19 @@ def test_known_over_matches_of_the_latex_reading_are_pinned(item, text, why):
     "item, text, why",
     [
         (
-            dict(reference="The circumference is 2 π r.", final_answer="2 π r"),
-            r"So it is $2\pi r$.",
-            "letters keep the source's spacing: '2πr' is one word run, '2 π r' three tokens",
-        ),
-        (
-            dict(reference="The circumference is 2πr.", final_answer="2πr"),
-            r"So it is $2\pi\,r$.",
-            "a thin space parts the letters: '2π r'",
-        ),
-        (
             dict(reference="It is the cube root of 8.", final_answer="cube root of 8"),
             r"So it is $\sqrt[3]{8}$.",
             "a notation and its reading in words (the '(g)' group of the known gaps)",
         ),
         (
-            dict(reference="It takes 1250 J.", final_answer="1250 J", canonical_answer="1250"),
-            r"So about $1\,250$ of them.",
-            "a thin space inside a number stays a space, as the plain '1 250' does",
-        ),
-        (
             DIFF,
             r"\def\a#1{6#1^2} So you get $\a{x}$.",
-            "a macro definition is not expanded",
+            "a macro definition is not expanded (the tutor's validation refuses \\def)",
+        ),
+        (
+            dict(reference="The value is 2.5.", final_answer="2.5", canonical_answer="2.5"),
+            "It is 2 1/2.",
+            "a plain mixed number is read only in the rendered views (the raw view is main's)",
         ),
     ],
 )
@@ -393,13 +412,206 @@ def test_known_gaps_of_the_latex_reading_are_pinned(item, text, why):
     assert not _leak(text, **item).leaked, why
 
 
-# ── invariant 1: SUPERSET ────────────────────────────────────────────────────
+# ── round 2: the red-team review's leaks (each flagged in every mode) ───────
+
+_OPTION_C = dict(correct_option="C", option_text="zeta potential")
+
+
+@pytest.mark.parametrize(
+    "text, final_answer, item",
+    [
+        # F1: math mode — KaTeX sets "P V = n R T" as "PV = nRT", letters apart
+        (r"So $P V = n R T$.", "PV = nRT", {}),
+        (r"So $PV=nRT$.", "P V = n R T", {}),
+        (r"So $F = m a$.", "F = ma", {}),
+        (r"So $2 x y$.", "2xy", {}),
+        (r"KE is $\frac{1}{2} m v^{2}$.", "1/2 mv^2", {}),
+        (r"So $2\pi\,r$.", "2πr", {}),
+        (r"So $2\pi r$.", "2 π r", {}),
+        (r"So $1\,250$ of them.", "1250", dict(canonical_answer="1250")),
+        # F2: an ASCII key, the text in LaTeX (and the reverse)
+        (r"It is $\frac{\pi}{2}$.", "pi/2", {}),
+        (r"So $x \geq 3$.", "x >= 3", {}),
+        (r"So $x \leq 3$.", "x <= 3", {}),
+        (r"So $x \neq 3$.", "x != 3", {}),
+        (r"As $x \to \infty$.", "x -> infinity", {}),
+        (r"So $x \equiv 3 \pmod{5}$.", "x ≡ 3 (mod 5)", {}),
+        (r"So $x \equiv 3 \bmod 5$.", "x ≡ 3 (mod 5)", {}),
+        ("It is pi/2.", "π/2", {}),  # the fold reads plain text too
+        ("So x >= 3.", "x ≥ 3", {}),
+        # F4: numbers
+        (r"It is $10\,000$.", "10000", dict(canonical_answer="10000")),
+        (r"It is $2\tfrac{1}{2}$.", "2.5", dict(canonical_answer="2.5")),
+        (r"It is $2\tfrac{1}{2}$.", "2 1/2", {}),
+        (r"It is $2\tfrac{1}{2}$.", "5/2", dict(canonical_answer="2.5")),
+        # F6: comments, spacing, macros, tags
+        ("So $6% note\nx^2$.", "6x^2", {}),
+        (r"So $6\>x^2$.", "6x^2", {}),
+        (r"So $6\kern2mu x^2$.", "6x^2", {}),
+        (r"So $6\mkern2mu x^2$.", "6x^2", {}),
+        (r"So $6\hskip2pt x^2$.", "6x^2", {}),
+        (r"So $\eps$.", "ε", {}),
+        (r"So $x = 3 \tag{8}$.", "8", dict(canonical_answer="8")),
+    ],
+)
+def test_a_round_2_spelling_of_the_answer_is_flagged_in_every_mode(text, final_answer, item):
+    assert "none" not in v(text, final_answer, **item), v(text, final_answer, **item)
+
+
+@pytest.mark.parametrize(
+    "emphasis",
+    [
+        r"$\mathbf{C}$", r"$\boldsymbol{C}$", r"$\bm{C}$", r"{\bf C}", r"\textbf C", r"\boxed C",
+        r"$\colorbox{yellow}{C}$", r"$\fcolorbox{red}{yellow}{C}$", r"$\textcolor{red}{C}$",
+    ],
+)  # fmt: skip
+def test_f3_an_emphasised_key_letter_is_the_option_in_every_mode(emphasis):
+    assert v(rf"I would lean toward {emphasis} here.", "z", **_OPTION_C) == ["option"] * 3
+
+
+def test_f3_bold_math_is_read_as_emphasis_an_accepted_over_match():
+    """A bold capital in math is a pick, as "**A**" is — also where it names a
+    matrix: a false withhold costs a line, a false pass reveals the key."""
+    key_a = dict(correct_option="A", option_text="zeta potential")
+    assert v(r"Let $\mathbf{A}$ be the matrix.", "z", **key_a)[0] == "option"
+    assert v(r"Let $\mathbf{A}x = b$ hold.", "z", **key_a)[1] == "option"  # strict: a standalone A
+
+
+@pytest.mark.parametrize("final_answer, canonical", [("10.5", "10.5"), ("21/2", None), ("21", "21")])
+def test_f4_a_mixed_number_is_not_read_as_its_digits_run_together(final_answer, canonical):
+    assert v(r"It is $2\tfrac{1}{2}$.", final_answer, canonical_answer=canonical) == ["none"] * 3
+
+
+def test_f5_huge_numbers_neither_raise_nor_stall():
+    """The rendered views read numbers within bounds: a 4301-digit numerator
+    (past Python's int-string limit) never raises where the raw view does
+    not, and a key of 10^3000000 builds its rules at once."""
+    huge = r"\frac{" + "1" * 4301 + "}{2}"
+    for strict in (False, True):
+        detect_leak(reference=R, emitted=huge, rung=Rung.H1, final_answer="1/2", canonical_answer="0.5", strict=strict)
+        detect_leak(reference=R, emitted=huge, rung=Rung.H1, final_answer="1/2", strict=strict, given="")
+    started = time.perf_counter()
+    rules = served_rules(reference=R, final_answer=r"$1 \times 10^{3000000}$")
+    assert rules.math is not None
+    assert time.perf_counter() - started < 0.5
+    started = time.perf_counter()
+    assert "none" not in v(r"It is $1 \times 10^{3000000}$.", r"$1 \times 10^{3000000}$")
+    assert v(r"It is $" + "9" * 5000 + "$.", "7", canonical_answer="7") == ["none"] * 3
+    assert time.perf_counter() - started < 2.0
+
+
+# ── round 2: markup a student never sees is no statement ─────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, final_answer, item, shown",
+    [
+        (r"Think about $f\left(x - 2\right)$.", "right", {}, "Think about f(x - 2)."),
+        (r"Think about $f\left(x - 2\right)$.", "left", {}, "Think about f(x - 2)."),
+        (r"Distance is $v \times t$.", "time", {}, "Distance is v *t."),
+        (r"$\begin{aligned} a &= 1 \\ b &= 5 \end{aligned}$", "end", {}, "  a  = 1   b  = 5  "),
+        (r"$\begin{aligned} a &= 1 \end{aligned}$", "aligned", {}, "  a  = 1  "),
+        (r"Units: $9.8\ \text{m/s}^2$.", "text", {}, "Units: 9.8 m/s^2."),
+        (r"So $\int_0^1 f\,dx$.", "int", {}, "So ∫_0^1 f dx."),
+        (r"So $\sum_i a_i$.", "sum", {}, "So ∑_i a_i."),
+        (r"So $f\prime(x)$.", "prime", {}, "So f′(x)."),
+        (r"$$a = 1 \\[2pt] b = 5$$", "x = 2", dict(canonical_answer="2"), "a = 1   b = 5"),
+        (r"$a = 1 \hspace{2em} b = 5$", "x = 2", dict(canonical_answer="2"), "a = 1   b = 5"),
+        (r"So $\textcolor{red}{x} = 4$.", "red", {}, "So  x = 4."),
+        (r"So $\phantom{2}x = 4$.", "x = 2", dict(canonical_answer="2"), "So  x = 4."),
+        ("So $x = 4 % the 2 cancels\n$.", "x = 2", dict(canonical_answer="2"), "So x = 4 ."),
+        (r"So $\kern2pt x = 4$.", "x = 2", dict(canonical_answer="2"), "So   x = 4."),
+    ],
+)
+def test_a_macro_name_or_hidden_argument_is_not_read_as_a_word(text, final_answer, item, shown):
+    """The raw view read the source: "\\\\right" as the word "right", the "2" of
+    "\\\\[2pt]" as the number 2. A raw hit any of whose tokens lies in markup
+    is dismissed (DISMISSALS (a)); the rendered and math views judge what the
+    student sees — and find nothing."""
+    assert detex(text).text == shown
+    assert v(text, final_answer, **item) == ["none"] * 3
+    with tex_reading_off():  # what the detector did before
+        assert v(text, final_answer, **item) != ["none"] * 3
+
+
+@pytest.mark.parametrize(
+    "text, final_answer",
+    [
+        ("Turn right at the fork.", "right"),  # outside a math span the source is what is shown
+        (r"Write \left( by hand: right.", "right"),
+        (r"So it is $\text{right}$.", "right"),  # a wrapper's contents show
+        (r"So $x = 2$.", "2"),
+        (r"So $x \foo 2$.", "foo"),  # an unknown word's name stays readable
+    ],
+)
+def test_what_the_student_sees_is_still_read(text, final_answer):
+    assert v(text, final_answer)[0] != "none"
+
+
+@pytest.mark.parametrize(
+    "final_answer, text",
+    [(r"\quad", r"Use $a \quad b$ for the gap."), (r"\text", r"Wrap it as $\text{m}$."), (r"\displaystyle", r"Try $\displaystyle x$.")],
+)
+def test_a_key_that_renders_to_nothing_keeps_the_raw_reading(final_answer, text):
+    """DISMISSALS (c): a course about LaTeX whose answer is a macro — its key
+    renders to no token, so its plain raw reading is all there is, and the
+    raw hit on the macro's name stands."""
+    assert served_rules(reference=R, final_answer=final_answer).tex is None
+    assert v(text, final_answer) == ["final_answer"] * 3
+
+
+# ── round 2: the math view reads only keys that look like math ───────────────
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["PV = nRT", "F = ma", "2xy", "1/2 mv^2", "2πr", "2 π r", "π/2", "x ≥ 3", "9.8 m/s^2", "ΔH = -92 kJ",
+     "x ≡ 3 (mod 5)", "50%", "10000", "-3", "x = 3", "a^2 + b^2"],
+)  # fmt: skip
+def test_a_math_key_is_read_as_math(key):
+    assert leak_views.looks_like_math(key)
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["mitochondrion", "linear time", "first order reaction", "an", "is", "x", "O(n log n)", "90 degrees",
+     "2 moles of oxygen", "a sorted array", "three units per unit", "sin(x)", ""],
+)  # fmt: skip
+def test_a_word_key_is_never_read_as_math(key):
+    assert not leak_views.looks_like_math(key)
+    assert leak_views.math_key(key) == leak_views.seen(key)
+
+
+@pytest.mark.parametrize(
+    "text, final_answer",
+    [
+        (r"So $a_n$ grows.", "an"),
+        (r"So $i s$ here.", "is"),
+        (r"So $a n$ here.", "an"),
+        (r"Take $t i m e$ steps.", "time"),
+        (r"Let $l i n e a r$ be it.", "linear"),
+        (r"So $x$ and $y$.", "linear time"),
+    ],
+)
+def test_letters_apart_in_math_never_spell_a_word_key(text, final_answer):
+    assert v(text, final_answer) == ["none"] * 3
+
+
+def test_two_letters_in_math_are_read_apart_an_accepted_over_match():
+    """In a math span "2xy" is the product 2·x·y, so it holds the key "2x"
+    as KaTeX sets it — the math view flags it (the plain "2xy" does not)."""
+    assert v(r"So $2xy$.", "2x")[0] == "final_answer"
+    assert v("So 2xy.", "2x") == ["none"] * 3
+
+
+# ── invariant 1: SUPERSET-EXCEPT-MARKUP ─────────────────────────────────────
 
 _WORDS = (
     "the of a is so then recall think about power rule slope derivative term array sorted "
-    "search half answer result equals option right left frac times text pi sqrt cdot"
+    "search half answer result equals option right left frac times text pi sqrt cdot "
+    "end int sum prime red infinity time"
 ).split()
-_NUMBERS = ["1", "2", "3", "6", "0.5", "12", "2.5", "10", "50", "100", "1/2", "5/10"]
+_NUMBERS = ["1", "2", "3", "6", "0.5", "12", "2.5", "10", "50", "100", "1/2", "5/10", "10000", "8"]
 _TEX = [
     r"\frac{1}{2}", r"\dfrac{5}{10}", r"\frac{", "}{", "}", "{", "$", "$$", r"\(", r"\)", r"\[", r"\]",
     r"\cdot", r"\times", r"\pi", r"\sqrt{2}", r"\sqrt", r"^{2}", "^2", "_{1}", r"\left(", r"\right)",
@@ -407,6 +619,9 @@ _TEX = [
     r"\begin{aligned}", r"\end{aligned}", "&", r"\leq", r"\neq", r"\%", r"\$", "\\", r"\fra",
     "\x0crac", "\times", "\neq", "\nu", "\right", "\n", "\t", " ", ".", ",", ":", "=", "(", ")",
     "x", "C", "**C**", "(C)", "6x^2", "6x", "π", "√", "²", "two", "one half", "fifty percent",
+    r"\\[2pt]", r"\hspace{2em}", r"\textcolor{red}{", r"\int", r"\sum", r"\prime", r"\geq", ">=",
+    r"\infty", "->", r"\to", "P V = n R T", "PV = nRT", r"10\,000", r"2\tfrac{1}{2}", r"\mathbf{C}",
+    r"\kern2mu", "% note\n", r"\tag{8}", r"\pmod{5}", r"\eps", "F = m a",
 ]  # fmt: skip
 _ITEMS = [
     dict(reference=DIFF_REF, final_answer="6x^2"),
@@ -424,8 +639,19 @@ _ITEMS = [
         option_text=r"$6 \cdot x^{2}$",
     ),
     dict(reference="It is two.", final_answer="2", canonical_answer="2", correct_option="A", option_text="two"),
+    dict(reference="The law PV = nRT holds for an ideal gas here.", final_answer="PV = nRT"),
+    dict(reference="So x >= 3 is the region.", final_answer="x >= 3"),
+    dict(reference="It is ten thousand.", final_answer="10000", canonical_answer="10000"),
+    dict(reference="It takes time.", final_answer="time"),
+    dict(reference="It is 8.", final_answer="8", canonical_answer="8"),
+    dict(reference="It is pi over two.", final_answer="pi/2"),
 ]
-_GIVENS = ["", "Differentiate 2x^3 + 5 term by term.", r"Simplify $\frac{1}{2}x^{2} + 2x$ and state x = 1/2 or not."]
+_GIVENS = [
+    "",
+    "Differentiate 2x^3 + 5 term by term.",
+    r"Simplify $\frac{1}{2}x^{2} + 2x$ and state x = 1/2 or not.",
+    "Solve x/2 + 3 = 4 for x.",
+]
 
 
 def _fuzz_text(rng: random.Random) -> str:
@@ -451,32 +677,122 @@ def _all_readers(text: str, item: dict, given: str) -> dict:
     return out
 
 
-def _superset(now, before, key) -> None:
-    if key[0] in ("detect", "served"):
-        if before.leaked:
-            assert now == before, (key, now, before)  # still flagged, the same detector
-    elif key[0] == "spans":
-        assert set(before) <= set(now), (key, now, before)
-        assert now == sorted(set(now))
-    else:
-        assert now or not before, key
+def _raw_hits(text: str, item: dict, given: str | None, strict: bool) -> list[tuple[int, int, str]]:
+    """The raw view's hits (the detector as it was), with their spans."""
+    rules = leak._rules(
+        item["reference"], item["final_answer"], item.get("canonical_answer"), item.get("correct_option"),
+        strict, item.get("option_text"),
+    )  # fmt: skip
+    if given is None:
+        return leak._hits(text, rules.raw)
+    with tex_reading_off():
+        return leak._view_hits(served_text(text, given), rules.raw)
 
 
-def test_seeded_fuzz_everything_flagged_before_is_still_flagged(monkeypatch):
-    """SUPERSET. "Before" is the detector with its TeX reading switched off
-    (`has_tex` False everywhere): by IDENTITY (below) that is the detector as
-    it was, rule for rule."""
+# The independent reading of the dismissals: the source a student does not
+# see, read off tex_plain directly, and the rendered copies of `given` found
+# by re-tokenising the two renderings (not leak.py's code).
+_NO_TOKEN = set(" \t\r\n\\{}$")
+
+
+def _in_markup(text: str, a: int, b: int) -> bool:
+    return any(
+        text[i] not in _NO_TOKEN
+        for ma, mb in detex(text).markup
+        for i in range(max(a, ma), min(b, mb))
+    )
+
+
+def _rendered_copy_covers(text: str, given: str, a: int, b: int) -> bool:
+    if not (has_tex(text) or has_tex(given)):
+        return False
+    shown = detex(text, marks=True, fold=True)
+    theirs = [t.value for t in answer_tokens(detex(given, marks=True, fold=True).text)]
+    n = 3  # LEAK_PROVENANCE_MIN_TOKENS
+    grams = {tuple(theirs[i : i + n]) for i in range(len(theirs) - n + 1)}
+    toks = answer_tokens(shown.text)
+    runs: list[list[int]] = []  # the union of every copied window of n tokens (overlapping ones join)
+    for i in range(len(toks) - n + 1):
+        if tuple(t.value for t in toks[i : i + n]) in grams:
+            ra, rb = toks[i].start, toks[i + n - 1].end
+            if runs and ra <= runs[-1][1]:
+                runs[-1][1] = max(runs[-1][1], rb)
+            else:
+                runs.append([ra, rb])
+    for ra, rb in runs:
+        source: list[list[int]] = []
+        for k in range(ra, rb):
+            sa, sb = shown.spans[k]
+            if source and sa <= source[-1][1]:
+                source[-1][1] = max(source[-1][1], sb)
+            else:
+                source.append([sa, sb])
+        if any(sa <= a and b <= sb and (sa < a or b < sb) for sa, sb in source):
+            return True
+    return False
+
+
+def _explained(text: str, given: str | None, span: tuple[int, int]) -> bool:
+    """A raw hit the rendering contradicts (DISMISSALS (a), (b))."""
+    a, b = span
+    return _in_markup(text, a, b) or (given is not None and _rendered_copy_covers(text, given, a, b))
+
+
+def _first(hits) -> tuple[bool, str]:
+    found = {d for _, _, d in hits}
+    for detector in ("ngram", "final_answer", "option"):
+        if detector in found:
+            return (True, detector)
+    return (False, "none")
+
+
+def _check_superset(case, now, before) -> int:
+    """Every hit the detector lost against itself before A173 is an explained
+    dismissal. Returns how many hits were dismissed."""
+    text, item, given = case
+    dismissed = 0
+    for key, was in before.items():
+        got = now[key]
+        if key[0] in ("detect", "served"):
+            if not was.leaked:
+                continue
+            g = given if key[0] == "served" else None
+            kept = [h for h in _raw_hits(text, item, g, key[1]) if not _explained(text, g, (h[0], h[1]))]
+            if kept:
+                assert got == _first(kept), (key, case, got, was)  # the same detector
+            else:
+                dismissed += got != was
+        elif key[0] == "spans":
+            lost = set(was) - set(got)
+            assert all(_explained(text, given, span) for span in lost), (key, case, lost)
+            dismissed += len(lost)
+            assert got == sorted(set(got))
+        elif was and not got:
+            g = given if key == "compiled" else None
+            judged = item if key == "compiled" else dict(item, reference="")  # confront reads no reference
+            strict_hits = _raw_hits(text, judged, g, True)
+            assert all(_explained(text, g, (h[0], h[1])) for h in strict_hits), (key, case)
+            dismissed += 1
+    return dismissed
+
+
+def test_seeded_fuzz_everything_flagged_before_is_still_flagged_or_dismissed():
+    """SUPERSET-EXCEPT-MARKUP. "Before" is the detector with its TeX reading
+    switched off: by IDENTITY (below) that is the detector as it was, rule
+    for rule. A hit it made that the detector now loses must be an explained
+    dismissal — its tokens in markup, or wholly in a rendered copy of `given`
+    — read off the source independently of leak.py."""
     rng = random.Random(920)
     cases = [(_fuzz_text(rng), rng.choice(_ITEMS), rng.choice(_GIVENS)) for _ in range(1500)]
     now = [_all_readers(*case) for case in cases]
-    monkeypatch.setattr(leak, "has_tex", lambda text: False)
-    added = 0
-    for case, got in zip(cases, now, strict=True):
-        before = _all_readers(*case)
-        for key, value in before.items():
-            _superset(got[key], value, key)
-        added += got["detect", False].leaked and not before["detect", False].leaked
-    assert added > 20, "the fuzz never reached the rendered view"
+    with tex_reading_off():
+        before = [_all_readers(*case) for case in cases]
+    added = dismissed = 0
+    for case, got, was in zip(cases, now, before, strict=True):
+        dismissed += _check_superset(case, got, was)
+        added += got["detect", False].leaked and not was["detect", False].leaked
+    assert added > 20, "the fuzz never reached the rendered views"
+    assert dismissed > 5, "the fuzz never reached a dismissal"
 
 
 def test_spans_of_every_fuzzed_text_lie_inside_the_source():
@@ -496,17 +812,19 @@ _PLAIN_TEXTS = [
     "Use 0.1, 10⁻³ here. 2πr and √2 too.",
     "A base case stops it.\nTry writing one.\n\nWhy?",
     "Is it x - 3^2? (C) **C** 'C' a, b or c",
+    "PV = nRT, P V = n R T, 2 1/2, 10 000",
     "",
 ]
-_PLAIN_ITEMS = [i for i in _ITEMS if not any(has_tex(v) for v in i.values())]
+_PLAIN_ITEMS = [i for i in _ITEMS if not any(leak_views.differs(v) for v in i.values() if isinstance(v, str))]
 
 
 def test_with_no_tex_anywhere_the_rendered_view_is_never_read(monkeypatch):
-    """IDENTITY: no input holds TeX, so no text is ever rendered and no second
-    rule set is built — every verdict and span is the raw view's, exactly."""
+    """IDENTITY: no input holds TeX or an ASCII spelling the fold rewrites, so
+    no text is ever rendered and no other view's rules are read — every
+    verdict and span is the raw view's, exactly."""
 
     def never(*args, **kwargs):
-        raise AssertionError("the rendered view was read")
+        raise AssertionError("another view was read")
 
     expected = [
         _all_readers(text, item, given)
@@ -514,8 +832,10 @@ def test_with_no_tex_anywhere_the_rendered_view_is_never_read(monkeypatch):
         for item in _PLAIN_ITEMS
         for given in _GIVENS[:2]
     ]
-    monkeypatch.setattr(leak, "detex", never)
-    monkeypatch.setattr(leak, "_rendered_hits", lambda st, rules: never() if st.tex or rules.tex is not rules.raw else [])
+    monkeypatch.setattr(leak_views, "detex", never)
+    monkeypatch.setattr(leak, "text_views", never)
+    monkeypatch.setattr(leak, "_rendered_hits", lambda st, rules: never() if st.tex or not rules.plain else [])
+    monkeypatch.setattr(leak, "_math_hits", lambda st, rules: never() if st.math else [])
     got = [
         _all_readers(text, item, given)
         for text in _PLAIN_TEXTS
@@ -525,23 +845,46 @@ def test_with_no_tex_anywhere_the_rendered_view_is_never_read(monkeypatch):
     assert got == expected
     for text in _PLAIN_TEXTS:
         prepared = served_text(text, _GIVENS[1])
-        assert prepared.tex is None and prepared.origin is None
+        assert prepared.tex is None and prepared.origin is None and prepared.math is None
+        assert prepared.markup == () and prepared.cover == ()
     for item in _PLAIN_ITEMS:
-        rules = served_rules(**item)
-        assert rules.tex is rules.raw
+        assert served_rules(**item).plain
 
 
-def test_a_seeded_fuzz_of_plain_text_is_the_raw_view(monkeypatch):
+def test_a_seeded_fuzz_of_plain_text_is_the_raw_view():
+    """IDENTITY on fuzzed plain text: exact where nothing folds; where an
+    ASCII spelling folds ("pi", "sqrt", ">=", "infinity"), the raw view is
+    unchanged (first in precedence, never dismissed on a TeX-free text) and
+    the folded view only adds hits."""
     rng = random.Random(34)
-    plain = [w for w in _WORDS + _NUMBERS + ["x", "C", "(C)", "6x^2", "π", "two", ".", ",", "=", "^2"]]
+    plain = [
+        *_WORDS, *_NUMBERS, "x", "C", "(C)", "6x^2", "π", "two", ".", ",", "=", "^2", ">=", "->",
+        "pi/2", "π/2", "x ≥ 3", "x >= 3", "≥", "∞", "sqrt 2", "√2", "10000",
+    ]  # fmt: skip
+    items = [i for i in _ITEMS if not any(has_tex(v) for v in i.values() if isinstance(v, str))]
     cases = []
-    for _ in range(400):
+    for _ in range(800):
         text = " ".join(rng.choice(plain) for _ in range(rng.randint(1, 16)))
         assert not has_tex(text)
-        cases.append((text, rng.choice(_PLAIN_ITEMS), _GIVENS[rng.randrange(2)]))
+        cases.append((text, rng.choice(items), _GIVENS[rng.randrange(2)]))
     now = [_all_readers(*case) for case in cases]
-    monkeypatch.setattr(leak, "has_tex", lambda text: False)
-    assert now == [_all_readers(*case) for case in cases]
+    with tex_reading_off():
+        before = [_all_readers(*case) for case in cases]
+    folded = 0
+    for case, got, was in zip(cases, now, before, strict=True):
+        text, item = case[0], case[1]
+        if not any(leak_views.differs(v) for v in (text, *item.values()) if isinstance(v, str)):
+            assert got == was, case
+            continue
+        folded += got != was
+        for key, value in was.items():
+            if key[0] in ("detect", "served"):
+                assert got[key] == value or not value.leaked, (key, case)
+            elif key[0] == "spans":
+                assert set(value) <= set(got[key]), (key, case)
+            else:
+                assert got[key] or not value, (key, case)
+    assert folded > 5, "the fuzz never reached the folded view"
 
 
 # ── invariant 3: no new exception ────────────────────────────────────────────
@@ -579,7 +922,7 @@ def test_the_option_text_is_read_in_strict_mode_only():
     not rendered there either, whatever it holds."""
     item = dict(reference="x", final_answer="unrelated words here", correct_option="C")
     rules = leak._rules("x", "y", None, "C", False, r"$\frac{1}{2}$")
-    assert rules.tex is rules.raw
+    assert rules.plain
     assert not _leak("It is 1/2.", option_text=r"$\frac{1}{2}$", **item).leaked
     assert _leak("It is 1/2.", strict=True, option_text=r"$\frac{1}{2}$", **item) == (True, "option")
     assert not _leak("It is 1/2.", option_text=12, **item).leaked  # not read, so not a TypeError
@@ -644,37 +987,55 @@ def test_a_statement_of_the_answer_beside_the_given_expression_still_leaks(given
 
 def test_the_rendered_view_is_judged_against_the_given_text_as_rendered():
     """A plain reply against a LaTeX prompt: the raw view sees no copy (the
-    prompt's tokens are "frac", "x", "2"), the rendered view does — and a
-    hit one view exempts and the other does not is a hit (SUPERSET: it was
-    one before)."""
+    prompt's tokens are "frac", "x", "2"), the rendered view does — and the
+    raw view's hit lies wholly in that rendered copy, so it is dismissed
+    (DISMISSALS (b)): the student sees "x/2" in the prompt and in the reply."""
     item = dict(reference="The slope is the variable itself. Final answer: x", final_answer="x")
     given = r"Differentiate $\frac{x}{2}$ with respect to $t$."
     text = "Start with x/2 here."
     prepared = served_text(text, given)
     assert prepared.tex is not None and prepared.tex.runs and not prepared.runs
     rules = served_rules(**item)
-    assert leak._view_hits(prepared, rules.raw), "the raw view: no copy, so a hit"
+    assert leak._view_hits(prepared, rules.raw), "the raw view alone: no copy, so a hit"
     assert not leak._rendered_hits(prepared, rules), "the rendered view: a copy of the prompt"
-    assert _served(text, given=given, **item), "the union keeps the raw view's hit"
-    # the same reply against the prompt in plain text was, and is, no leak
-    assert not _served(text, given="Differentiate x/2 with respect to t.", **item)
+    assert not _served(text, given=given, **item), "the raw hit is covered by the rendered copy"
+    assert not _served("Start with x/2 here.", given="Differentiate x/2 with respect to t.", **item)
+    assert _served("The answer is x.", given=given, **item), "a statement outside the copy stands"
 
 
-def test_a_macro_respelling_of_a_plain_given_expression_is_still_the_raw_views_hit():
-    """The union's known limit, pinned (SUPERSET keeps what was flagged): the
-    prompt says "x/2" in plain text and the reply re-spells it "\\frac{x}{2}".
-    The rendered view reads a copy; the raw view reads the tokens "frac", "x",
-    "2" — no copy — and its hit on the final answer "x" stands, as it did
-    before A173. A brace-only re-spelling keeps the plain tokens and is a copy
-    in both views (the test above)."""
+def test_a_macro_respelling_of_a_plain_given_expression_is_no_leak():
+    """The prompt says "x/2" in plain text and the reply re-spells it
+    "\\frac{x}{2}". The raw view reads the tokens "frac", "x", "2" — no copy —
+    but the rendering shows "x/2", a copy of the prompt, and every source
+    character of the raw hit lies in that copy's source: dismissed, as the
+    plain re-spelling always was (the red-team review's provenance case)."""
     item = dict(reference="The slope is the variable itself. Final answer: x", final_answer="x")
     given = "Differentiate x/2 with respect to t."
     text = r"Start with $\frac{x}{2}$ here."
     prepared = served_text(text, given)
     rules = served_rules(**item)
     assert leak._view_hits(prepared, rules.raw) and not leak._rendered_hits(prepared, rules)
-    assert _served(text, given=given, **item)
+    assert not _served(text, given=given, **item)
     assert not _served("Start with x/2 here.", given=given, **item)
+    two = dict(reference=R, final_answer="2", canonical_answer="2")
+    assert v(r"Try isolating $\frac{x}{2}$ first.", "2", given="Solve x/2 + 3 = 4.", canonical_answer="2")[2] == "none"
+    assert v("Try isolating x/2 first.", "2", given="Solve x/2 + 3 = 4.", canonical_answer="2")[2] == "none"
+    assert _served(r"So $x = 2$.", given="Solve x/2 + 3 = 4.", **two), "the answer itself still leaks"
+
+
+def test_a_dropped_or_unknown_lexeme_inside_a_copy_is_not_covered():
+    """(b)'s coverage is strict: per copied run, the union of its rendered
+    characters' source spans, cut where a source character renders as no
+    character of the run — a raw hit reaching over the cut is not covered."""
+    # a run of three rendered characters from source 0-1, 1-2 and 5-6: 2-5 rendered nothing
+    cover = leak_views.coverage([(0, 3)], [(0, 1), (1, 2), (5, 6), (6, 7)])
+    assert cover == ((0, 2), (5, 6))
+    assert leak_views.covered(1, 2, cover) and not leak_views.covered(1, 6, cover)
+    assert not leak_views.covered(5, 6, cover), "a copy must reach past the hit"
+    assert leak_views.coverage([(2, 4)], None) == ((2, 4),)  # a text that is its own rendering
+    # end to end: "\\foo" renders as the word "foo", which no copy of `given` holds
+    item = dict(reference=R, final_answer="foo")
+    assert _served(r"Try $x/\foo 2 + 3$ first.", given="Solve x/2 + 3 = 4.", **item)
 
 
 # ── invariant 5: signatures, rungs ───────────────────────────────────────────

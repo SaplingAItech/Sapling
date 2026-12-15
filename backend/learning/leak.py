@@ -76,54 +76,95 @@ number word also when it quantifies a word of `given` ("two nonzero terms"
 for an item asking how many nonzero terms).
 `leak_spans` returns the served-mode hits. Default mode ignores both.
 
-TWO VIEWS (spec §13 A173, #920). The rules above match plain-text tokens, and
-LaTeX splits a match: "6x^2" is no token run of "$6 \\cdot x^{2}$", "1/2" none
-of "\\frac{1}{2}". So EVERY reader — detect_leak in default, strict and served
-mode, leak_spans, served_rules / served_text / served_leaked,
-confront_text_states_answer — judges two views and takes the UNION of their
-hits:
+VIEWS (spec §13 A173, #920). The rules above match plain-text tokens, and a
+tutor that writes rendered math (KaTeX, "$…$") spells an answer in source the
+student never sees: "6x^2" is no token run of "$6 \\cdot x^{2}$", "1/2" none
+of "\\frac{1}{2}", "PV = nRT" none of "$P V = n R T$". So EVERY reader —
+detect_leak in default, strict and served mode, leak_spans, served_rules /
+served_text / served_leaked, confront_text_states_answer — judges up to
+three views (learning/leak_views.py reads each), the RAW view's surviving
+hits first, then the RENDERED view's, then the MATH view's:
 
-- the RAW view: the rules built from the reference, final answer and option
-  text as written, against the emitted text as written (and `given` as
-  written). This is the detector as it was before A173, rule for rule.
-- the RENDERED view: the rules built from the same three as a student sees
-  them rendered (learning/tex_plain.py: "\\frac{1}{2}" is "1/2", "x^{2}" is
-  "x^2", "\\cdot" is "*", "\\pi" is "π", "\\sqrt{2}" is "√2", wrappers and
-  math delimiters dropped, a JSON-eaten "\\frac" read as written), against
-  the emitted text as rendered (and `given` as rendered). canonical_answer
-  and correct_option are the same in both views. One letter in text emphasis
-  keeps it for rule 2a: "\\boxed{C}" reads "[C]", "\\textbf{C}" / "\\emph{C}"
-  / "\\textit{C}" / "\\underline{C}" read "_C_", as Markdown's "**C**" does;
-  a math font ("\\mathbf{A}", a matrix) is no emphasis.
+- RAW: the rules built from the reference, final answer and option text as
+  written, against the emitted text as written (and `given` as written). This
+  is the detector as it was before A173, rule for rule.
+- RENDERED: the rules built from the same three as a student sees them
+  rendered (learning/tex_plain.py with `marks` and `fold`: "\\frac{1}{2}" is
+  "1/2", "x^{2}" is "x^2", "\\cdot" is "*", "\\pi" is "π", wrappers and
+  delimiters dropped, a JSON-eaten "\\frac" read as written; an emphasised
+  capital — "\\boxed{C}", "\\textbf{C}", "\\mathbf{C}", "{\\bf C}",
+  "\\colorbox{yellow}{C}" — keeps its emphasis for rule 2a, as "**C**" does;
+  the ASCII spellings of math are its symbols: "pi/2" is "π/2", ">=" is "≥",
+  "x -> infinity" is "x → ∞"), against the emitted text and `given` read the
+  same way. The fold reads plain text too: a TeX-free text or key with an
+  ASCII spelling has a rendered view.
+- MATH: the emitted text's math spans read as KaTeX sets them (`math=True`:
+  letters apart, source and thin spaces gone — "$P V = n R T$" and
+  "$PV=nRT$" are both "P V =n R T", "$10\\,000$" is "10000"), against the
+  final answer and option text read the same way — a key with no math span
+  as if it stood in one, but only when it LOOKS LIKE MATH (a digit or a math
+  symbol, and no letter run past three letters: "PV = nRT", "2xy", "x ≥ 3";
+  never "mitochondrion" or "an", so "$a_n$" never states "an") — the
+  reference's own spans read as math, and `given` read as math (its spans,
+  and the whole of it letters-apart) for provenance. Read only on a text
+  that opens a math span. The option-letter rule is not read here: with
+  letters apart every letter of a formula would stand alone.
 
-Each view is judged whole and alone — its own tokens, its own provenance (the
-rendered text against the rendered `given`), its own answer position — so:
+canonical_answer and correct_option are the same in every view. The rendered
+views read numbers within bounds (_MAX_VALUE_DIGITS, _MAX_EXPONENT: a longer
+number is compared by its spelling only), and read a mixed number "2 1/2"
+(KaTeX's "2\\tfrac{1}{2}") as its value. Each view is judged whole and alone
+— its own tokens, its own provenance, its own answer position — and a hit of
+a rendered view is reported in SOURCE coordinates: every rendered character
+carries the span of the source unit it came from (the whole "\\frac{…}{…}"
+for any character of a fraction), so the stream stops before the sentence
+holding it.
 
-1. SUPERSET. A text the raw view flags is flagged, under the raw view's
-   detector name (the rendered view is asked only when the raw one finds
-   nothing; leak_spans returns both views' spans, sorted).
-2. IDENTITY. When neither the emitted text nor the reference, the final
-   answer, the option text or `given` holds TeX (tex_plain.has_tex), the
-   rendered view is the raw view over again and is not read: verdicts and
-   spans are exactly the raw view's.
-3. No new exception. A final answer that renders to no answer token (a bare
-   "\\quad") switches the rendered view off for that item; a missing or empty
-   final answer is the ValueError it always was, raised by the raw view.
-4. A hit of the rendered view is reported in SOURCE coordinates (the stream
-   stops before the sentence holding the first hit): every rendered character
-   carries the span of the source unit it came from, the whole
-   "\\frac{…}{…}" for any character of a fraction.
+DISMISSALS (to be confirmed in PR review). On a text that holds TeX, a RAW
+hit stands only if the rendering also shows it:
 
-Known limits. The rendered view's are tex_plain's (its docstring): no math
-mode; letters keep the source's spacing ("2\\pi r" is "2πr", "2\\pi\\,r" is
-"2π r", and each matches only the plain answer spelled the same way); a
-notation and its reading in words are different runs, as in plain text. One
-is the union's: a hit of the raw view stays a hit even where the rendered
-view reads the text as a copy of `given` — "$\\frac{x}{2}$" re-spelling a
-prompt's "x/2" is no copy to the raw view (its tokens are "frac", "x", "2"),
-so a final answer "x" or "2" is flagged there, as it was before A173. A
-brace-only re-spelling ("3x^{2}" for "3x^2") has the plain tokens and is a
-copy in both views.
+(a) a raw hit any of whose tokens lies in MARKUP of the emitted text
+    (tex_plain's `Detexed.markup`: inside a math span, the delimiters and
+    braces, the name of a control word tex_plain knows and renders as
+    something else, an argument that shows nothing — "\\right" read as
+    "right", "\\times" as "time", the "2" of "\\\\[2pt]" or "\\hspace{2em}", the
+    "red" of "\\textcolor{red}{…}") is dismissed: the rendered and math views
+    judge what that markup shows. An unknown control word is never markup.
+(b) served mode: a raw hit is dismissed when the rendered view shows it
+    inside a copied run of the rendered `given` (the emitted text or `given`
+    holding TeX), with STRICT coverage — every source character of the hit
+    lies in the source span of a rendered character of that run, and the run
+    reaches past the hit ("isolating $\\frac{x}{2}$" for a prompt's "x/2" is
+    the copy the plain "isolating x/2" is).
+(c) a hit on a key whose rendered form has no token (a course about LaTeX
+    whose answer is "\\quad") keeps its raw reading: it is never dismissed.
+
+INVARIANTS.
+
+1. SUPERSET-EXCEPT-MARKUP. Every hit the detector made before A173 is still
+   made, except a raw hit dismissed by (a) or (b); where the raw view's
+   surviving hits name a detector, the verdict is that detector.
+2. IDENTITY. When no input — the emitted text, the reference, the final
+   answer, the option text, `given` — holds TeX or an ASCII spelling the fold
+   rewrites (leak_views.differs), no other view is read: verdicts and spans
+   are exactly the raw view's. With an ASCII spelling but no TeX, the raw
+   view is unchanged (nothing is dismissed on a TeX-free text) and the folded
+   view only adds hits.
+3. No new exception. A final answer that renders to no answer token switches
+   the rendered view off for that item (the math view likewise); numbers are
+   read within bounds; a missing or empty final answer is the ValueError it
+   always was, raised by the raw view.
+
+KNOWN LIMITS. The rendered views' are tex_plain's (its docstring): macro
+definitions ("\\def", "\\gdef", "\\newcommand") are not expanded (the tutor's
+validation refuses them); a notation and its reading in words are different
+runs ("\\sqrt[3]{8}" never states "cube root of 8"), as in plain text; digits
+join across a thin space in math, as on screen ("$1\\,2$" is "12"); a plain
+"2 1/2" is read as a mixed number only where a rendered view is read. Two
+letters in a math span stand apart ("$2xy$" holds the key "2x") and bold math
+is emphasis ("$\\mathbf{A}x = b$" is a pick of A in strict mode): accepted
+over-matches. A word key is matched in the math view only where the text sets
+it as a word.
 
 The reference is never parsed for a final answer (A34): extracting one from
 free text is an unbounded heuristic, and the generator knows the answer, so
@@ -166,7 +207,18 @@ from learning.checks import (
     written_value,
 )
 from learning.ladder import Rung
-from learning.tex_plain import Detexed, detex, has_tex
+from learning.leak_views import (
+    TextViews,
+    coverage,
+    covered,
+    differs,
+    in_markup,
+    math_key,
+    math_seen,
+    seen,
+    text_views,
+)
+from learning.tex_plain import has_math, has_tex, read_as_math
 
 Detector = Literal["none", "ngram", "final_answer", "option"]
 WITHHELD = "[withheld]"
@@ -463,18 +515,31 @@ class _Numeric(NamedTuple):
     percent: bool  # the final answer is itself a percentage
 
 
-def _numeric(final_answer: str, answer: _Answer) -> _Numeric | None:
+# The rendered views read numbers the raw view never met (a "\\frac" of a
+# 5000-digit numerator, a "10^{3000000}" exponent): there a number is compared
+# by value only up to these bounds, and by its spelling past them, so no view
+# raises or stalls where the raw view does not (spec §13 A173, F5).
+_MAX_VALUE_DIGITS = 64
+_MAX_EXPONENT = 1000
+
+
+def _numeric(final_answer: str, answer: _Answer, *, bounded: bool = False) -> _Numeric | None:
     """The numeric answer strict mode compares against: the canonical_answer's
-    magnitude, else the value the final answer states; None for a free answer."""
+    magnitude, else the value the final answer states; None for a free answer
+    (and, `bounded`, for a stated value past 10^±_MAX_EXPONENT)."""
     toks = answer_tokens(final_answer)
     percent = any(t.value in ("%", "percent") for t in toks)
     if answer.magnitude is not None:
         return _Numeric(Fraction(answer.magnitude), percent)
+    if bounded and any(t.number and len(t.value) > _MAX_VALUE_DIGITS for t in toks):
+        return None
     try:
         stated = _stated_value(toks)
     except (ArithmeticError, ValueError):
         return None
-    return None if stated is None else _Numeric(abs(Fraction(stated)), percent)
+    if stated is None or (bounded and stated and abs(stated.adjusted()) > _MAX_EXPONENT):
+        return None
+    return _Numeric(abs(Fraction(stated)), percent)
 
 
 class _Word(NamedTuple):
@@ -577,32 +642,103 @@ def _number_word_hits(
     return [(a, b) for value, a, b in values if value == numeric.value]
 
 
+def _too_long(token: AnswerToken) -> bool:
+    return token.number and len(token.value) > _MAX_VALUE_DIGITS
+
+
+def _mixed_values(text: str, toks: list[AnswerToken]) -> list[tuple[Fraction, int, int]]:
+    """Every mixed number "W N/D" in `text` with its value and span (KaTeX
+    shows "2\\tfrac{1}{2}" as 2½, which tex_plain writes "2 1/2"): whole
+    numbers within the bounds, a proper fraction, only whitespace between the
+    whole part and the fraction, and no "^" or "/" on either side."""
+    out = []
+    for i in range(len(toks) - 3):
+        whole, top, slash, bottom = toks[i : i + 4]
+        if slash.value != "/" or not all(
+            t.number and t.value.isdigit() and not _too_long(t) for t in (whole, top, bottom)
+        ):
+            continue
+        if not text[whole.end : top.start].isspace():
+            continue
+        if (i and toks[i - 1].value in ("^", "/")) or (i + 4 < len(toks) and toks[i + 4].value in ("^", "/")):
+            continue
+        numerator, denominator = int(top.value), int(bottom.value)
+        if 0 < numerator < denominator:
+            out.append((int(whole.value) + Fraction(numerator, denominator), whole.start, bottom.end))
+    return out
+
+
+def _mixed_hits(
+    text: str, toks: list[AnswerToken], target: Fraction | None, memo: dict | None = None
+) -> list[tuple[int, int]]:
+    """The rendered views: the spans where `text` writes `target` as a mixed
+    number (`memo`: a prepared text's cache of its values)."""
+    if target is None:
+        return []
+    values = _memoised(memo, "mixed", lambda: _mixed_values(text, toks))
+    return [(a, b) for value, a, b in values if value == target]
+
+
+def _memoised(memo: dict | None, key, build):
+    """`build()`, kept in `memo` (a prepared text's cache) when there is one."""
+    if memo is None:
+        return build()
+    if key not in memo:
+        memo[key] = build()
+    return memo[key]
+
+
+def _written_values(text: str, toks: list[AnswerToken], bounded: bool) -> list[tuple[Fraction, int, int]]:
+    """Strict mode: every value `text` writes as a LaTeX fraction, a
+    percentage or a fraction a/b, with its span. `bounded` (the rendered
+    views): a number past _MAX_VALUE_DIGITS digits keeps its place but is read
+    as no number."""
+    if bounded:
+        toks = [t._replace(value="#", number=False) if _too_long(t) else t for t in toks]
+    out = []
+    for m in _LATEX_FRACTION.finditer(text):
+        denominator = Fraction(m.group("den"))
+        if denominator:
+            out.append((Fraction(m.group("num")) / denominator, *m.span()))
+    for t, nxt in zip(toks, toks[1:], strict=False):
+        if t.number and nxt.value in ("%", "percent"):
+            out.append((Fraction(t.value) / nw.PERCENT, t.start, nxt.end))
+    rest = toks[1:]
+    for t, slash, den in zip(toks, rest, rest[1:], strict=False):
+        if t.number and slash.value == "/" and den.number and Fraction(den.value):
+            out.append((Fraction(t.value) / Fraction(den.value), t.start, den.end))
+    return out
+
+
+def _number_values(toks: list[AnswerToken], bounded: bool) -> list[tuple[Fraction, int, int]]:
+    """Every number of `toks` with its value (a percentage answer's plain form)."""
+    return [
+        (Fraction(t.value), t.start, t.end) for t in toks if t.number and not (bounded and _too_long(t))
+    ]
+
+
 def _numeric_hits(
-    text: str, toks: list[AnswerToken], numeric: _Numeric | None, *, words: bool = True
+    text: str,
+    toks: list[AnswerToken],
+    numeric: _Numeric | None,
+    *,
+    words: bool = True,
+    bounded: bool = False,
+    memo: dict | None = None,
 ) -> list[tuple[int, int]]:
     """Strict mode: the spans where `text` writes the numeric answer's value
     as a number word (unless `words` is False), a LaTeX fraction, a percentage
-    or a fraction a/b."""
+    or a fraction a/b. `bounded`: see `_written_values`. `memo`: a prepared
+    text's cache of the values it writes, shared by every item."""
     if numeric is None:
         return []
     target = numeric.value
     hits = _number_word_hits(text, numeric) if words else []
-    for m in _LATEX_FRACTION.finditer(text):
-        denominator = Fraction(m.group("den"))
-        if denominator and Fraction(m.group("num")) / denominator == target:
-            hits.append(m.span())
-    for t, nxt in zip(toks, toks[1:], strict=False):
-        if t.number and nxt.value in ("%", "percent") and Fraction(t.value) / nw.PERCENT == target:
-            hits.append((t.start, nxt.end))
-    rest = toks[1:]
-    for t, slash, den in zip(toks, rest, rest[1:], strict=False):
-        if t.number and slash.value == "/" and den.number and Fraction(den.value):
-            if Fraction(t.value) / Fraction(den.value) == target:
-                hits.append((t.start, den.end))
+    written = _memoised(memo, ("written", bounded), lambda: _written_values(text, toks, bounded))
+    hits += [(a, b) for value, a, b in written if value == target]
     if numeric.percent:
-        hits += [
-            (t.start, t.end) for t in toks if t.number and Fraction(t.value) * nw.PERCENT == target
-        ]
+        numbers = _memoised(memo, ("numbers", bounded), lambda: _number_values(toks, bounded))
+        hits += [(a, b) for value, a, b in numbers if value * nw.PERCENT == target]
     return hits
 
 
@@ -616,6 +752,10 @@ class _Rules(NamedTuple):
     strict: bool
     option_run: tuple[str, ...]  # strict: the correct option's text as answer tokens
     numeric: _Numeric | None  # strict: the numeric answer's value
+    # The rendered views (A173): numbers are read within bounds, and a mixed
+    # number "2 1/2" states this value (None: the raw view, or no number).
+    mixed: Fraction | None = None
+    bounded: bool = False
 
 
 def _view_rules(
@@ -625,32 +765,82 @@ def _view_rules(
     correct_option: str | None,
     strict: bool,
     option_text: str | None,
+    *,
+    rendered: bool = False,
 ) -> _Rules:
     answer = _answer(final_answer, canonical_answer)
     option = _option_rule(correct_option)
     n, grams = _reference_grams(reference)
     option_run = answer_run(option_text) if strict and option_text else ()
-    numeric = _numeric(final_answer, answer) if strict else None
-    return _Rules(grams, n, answer, option, strict, option_run, numeric)
+    numeric = _numeric(final_answer, answer, bounded=rendered) if strict else None
+    rules = _Rules(grams, n, answer, option, strict, option_run, numeric)
+    if not rendered:
+        return rules
+    return rules._replace(mixed=_mixed_target(answer, numeric), bounded=True)
 
 
-# ── the two views (spec §13 A173; module docstring, TWO VIEWS) ──────────────
+def _mixed_target(answer: _Answer, numeric: _Numeric | None) -> Fraction | None:
+    """The value a mixed number must have to state the answer (the rendered
+    views): the strict numeric value, else the canonical magnitude."""
+    if numeric is not None:
+        return numeric.value
+    magnitude = answer.magnitude
+    if magnitude is None or (magnitude and abs(magnitude.adjusted()) > _MAX_EXPONENT):
+        return None
+    return Fraction(magnitude)
+
+
+# ── the views (spec §13 A173; module docstring, VIEWS) ──────────────────────
 
 
 def _seen(text: str) -> str:
-    """`text` as the student sees it rendered (learning.tex_plain), one
-    emphasised letter keeping its emphasis for the option rule."""
-    return detex(text, marks=True).text
+    """`text` as the student sees it rendered (learning.leak_views.seen)."""
+    return seen(text)
 
 
-class _ItemRules(NamedTuple):
-    """One item's rules for both views, built once per call (or per turn)."""
+class _ItemRules:
+    """One item's rules for every view, built once per call (or per turn)."""
 
-    raw: _Rules  # built from the reference, final answer and option text as written
-    # Built from the same three as rendered: `raw` itself when none of them
-    # holds TeX; None when the rendered final answer has no answer token (that
-    # view then finds nothing — never a new ValueError).
-    tex: _Rules | None
+    __slots__ = ("raw", "tex", "plain", "keep", "_inputs", "_math")
+
+    def __init__(
+        self, raw: _Rules, tex: _Rules | None, plain: bool, keep: frozenset[str], inputs: tuple
+    ) -> None:
+        self.raw = raw  # built from the reference, final answer and option text as written
+        # Built from the same three as rendered; None when the rendered final
+        # answer has no answer token (that view then finds nothing — never a
+        # new ValueError).
+        self.tex = tex
+        # None of the three holds TeX or an ASCII spelling the fold rewrites:
+        # `tex` reads them as `raw` does (with the rendered views' number
+        # bounds), so on a text that is its own rendering it is not read.
+        self.plain = plain
+        # The detectors whose raw hits are never dismissed (DISMISSALS (c)):
+        # their key renders to no token, so its plain reading is all there is.
+        self.keep = keep
+        self._inputs = inputs
+        self._math: _Rules | None | bool = False  # built on first use
+
+    @property
+    def math(self) -> _Rules | None:
+        """The math view's rules (built on first use; None when its final
+        answer reads to no token). No option-letter rule: letters stand apart
+        in a math span, so every letter of a formula would be a standalone one."""
+        if self._math is False:
+            reference, final_answer, canonical_answer, strict, option = self._inputs
+            try:
+                self._math = _view_rules(
+                    math_seen(reference),
+                    math_key(final_answer),
+                    canonical_answer,
+                    None,
+                    strict,
+                    math_key(option) if option else None,
+                    rendered=True,
+                )
+            except ValueError:
+                self._math = None
+        return self._math  # type: ignore[return-value]
 
 
 def _rules(
@@ -663,8 +853,10 @@ def _rules(
 ) -> _ItemRules:
     raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
     option = option_text if strict and option_text else None  # read in strict mode only
-    if not (has_tex(reference) or has_tex(final_answer) or has_tex(option)):
-        return _ItemRules(raw, raw)
+    inputs = (reference, final_answer, canonical_answer, strict, option)
+    if not (differs(reference) or differs(final_answer) or differs(option)):
+        tex = raw._replace(mixed=_mixed_target(raw.answer, raw.numeric), bounded=True)
+        return _ItemRules(raw, tex, True, frozenset(), inputs)
     try:
         tex = _view_rules(
             _seen(reference),
@@ -673,21 +865,37 @@ def _rules(
             correct_option,
             strict,
             _seen(option) if option else None,
+            rendered=True,
         )
     except ValueError:
         tex = None
-    return _ItemRules(raw, tex)
+    keep = set()
+    if tex is None:
+        keep.add("final_answer")
+    if not tokens(_seen(reference)):
+        keep.add("ngram")
+    if option and not answer_run(_seen(option)):
+        keep.add("option")
+    return _ItemRules(raw, tex, False, frozenset(keep), inputs)
 
 
-def _rendered(emitted: str, rules: _ItemRules) -> tuple[str, _Rules] | None:
-    """The rendered view of a check outside served mode: (the text as
-    rendered, that view's rules). None when it is the raw view over again (no
-    TeX in the text or in the rules' inputs) or finds nothing (`rules.tex`)."""
-    if rules.tex is None:
-        return None
-    if has_tex(emitted):
-        return _seen(emitted), rules.tex
-    return None if rules.tex is rules.raw else (emitted, rules.tex)
+def _kept(
+    hits: list[tuple[int, int, Detector]],
+    text: str,
+    markup: tuple[tuple[int, int], ...],
+    cover: tuple[tuple[int, int], ...],
+    keep: frozenset[str],
+) -> list[tuple[int, int, Detector]]:
+    """The raw view's hits the rendering does not contradict (DISMISSALS):
+    (a) none of its tokens lies in markup, (b) it is not wholly inside a
+    rendered copy of `given` — except a hit of a detector in `keep` (c)."""
+    if not markup and not cover:
+        return hits
+    return [
+        h
+        for h in hits
+        if h[2] in keep or not (in_markup(text, h[0], h[1], markup) or covered(h[0], h[1], cover))
+    ]
 
 
 def _same_lemma(token: str, answer: str) -> bool:
@@ -749,9 +957,9 @@ def _lemma_run_hits(
 
 
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
-    hits = _answer_hits(toks, rules.answer)
+    hits = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed)
     if rules.strict:
-        hits += _numeric_hits(text, toks, rules.numeric)
+        hits += _numeric_hits(text, toks, rules.numeric, bounded=rules.bounded)
         hits += _lemma_run_hits(toks, rules.answer.run)
     return hits
 
@@ -845,18 +1053,20 @@ def confront_text_states_answer(
     derivative of the inner function") without stating the answer, and the
     tutor reply the line primes is leak-checked on its own."""
     rules = _rules("", final_answer, canonical_answer, correct_option, True, option_text)
-    if _states_answer(text, rules.raw):
+    views = _views(text)
+    raw = _states_hits(text, rules.raw)
+    if _kept(raw, text, _markup(views), (), rules.keep):
         return True
-    rendered = _rendered(text, rules)
-    return rendered is not None and _states_answer(*rendered)
+    return any(_states_hits(*view) for view in _other_views(text, views, rules))
 
 
-def _states_answer(text: str, rules: _Rules) -> bool:
-    """One view of `confront_text_states_answer`: the strict option and final-answer rules."""
+def _states_hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
+    """One view of `confront_text_states_answer`: the strict option and final-answer rules' hits."""
     toks = answer_tokens(text)
-    if _option_hits(text, rules.option, strict=True) or _option_text_hits(toks, rules):
-        return True
-    return bool(_final_hits(text, toks, rules))
+    option = _option_hits(text, rules.option, strict=True) + _option_text_hits(toks, rules)
+    return [(a, b, "option") for a, b in option] + [
+        (a, b, "final_answer") for a, b in _final_hits(text, toks, rules)
+    ]
 
 
 def _given_grams(given: str) -> set[tuple[str, ...]]:
@@ -901,9 +1111,14 @@ class GivenText(NamedTuple):
     grams: set[tuple[str, ...]]  # `_given_grams(given)`: the provenance rule
     words: set[str]  # its 3+-letter words: `_quantifies_given`
     # The same two read off `given` as rendered — what the rendered view's
-    # provenance is judged against; None when `given` holds no TeX (that view
-    # then reads the fields above).
+    # provenance is judged against; None when `given` is its own rendering
+    # (no TeX, no ASCII spelling the fold rewrites: that view reads the fields above).
     tex: GivenText | None = None
+    # The math view's provenance (A173): the grams of `given` read in the math
+    # view — its spans as math — and of the whole of it read as math (a plain
+    # prompt's "PV = nRT" is "P V =n R T" there). None: not built.
+    math: GivenText | None = None
+    holds_tex: bool = False  # `given` holds TeX: the rendered copies dismiss raw hits
 
 
 def _given_view(given: str) -> GivenText:
@@ -912,7 +1127,12 @@ def _given_view(given: str) -> GivenText:
 
 def given_text(given: str) -> GivenText:
     raw = _given_view(given)
-    return raw._replace(tex=_given_view(_seen(given))) if has_tex(given) else raw
+    tex = _given_view(_seen(given)) if differs(given) else None
+    rendered = _seen(given) if tex is not None else given
+    as_math = math_seen(given) if has_math(given) else rendered
+    grams = _given_grams(as_math) | _given_grams(read_as_math(rendered))
+    math = GivenText(grams, (tex or raw).words)
+    return raw._replace(tex=tex, math=math, holds_tex=has_tex(given))
 
 
 class ServedText(NamedTuple):
@@ -930,13 +1150,21 @@ class ServedText(NamedTuple):
     given_words: set[str]
     lemma_index: dict[str, list[int]]
     ngram_sets: dict[int, set[tuple[str, ...]]]  # n → the text's n-grams (filled on use)
+    memo: dict  # the numbers the text writes, by kind (filled on use; `_memoised`)
     # The rendered view (spec §13 A173): the same reading of the text as
     # rendered, against `given` as rendered. None when it is this view over
-    # again (no TeX in the text or in `given`).
+    # again (the text and `given` are their own renderings).
     tex: ServedText | None = None
     # On a rendered view of a text that held TeX: per character of `text`, its
     # span in the SOURCE the hits are reported in (learning.tex_plain).
     origin: list[tuple[int, int]] | None = None
+    # The math view (A173): the text's math spans read as math, against
+    # `given` read as math. None when the text opens no math span.
+    math: ServedText | None = None
+    # The dismissals of the raw view's hits (DISMISSALS): the markup of the
+    # text, and the source its rendered copies of `given` cover.
+    markup: tuple[tuple[int, int], ...] = ()
+    cover: tuple[tuple[int, int], ...] = ()
 
 
 def _view_text(text: str, given: GivenText) -> ServedText:
@@ -954,56 +1182,77 @@ def _view_text(text: str, given: GivenText) -> ServedText:
         given_words=given.words,
         lemma_index=_lemma_index(toks),
         ngram_sets={},
+        memo={},
     )
 
 
-def served_text(text: str, given: GivenText | str, *, seen: Detexed | None = None) -> ServedText:
-    """`text` prepared for served mode, both views. `seen`: the text as
-    rendered (`detex(text, marks=True)`), when the caller has it — the served
-    scan passes the window of a longer text's rendering; else it is read here
-    when the text holds TeX."""
+def served_text(text: str, given: GivenText | str, *, views: TextViews | None = None) -> ServedText:
+    """`text` prepared for served mode, every view. `views`: the text's
+    renderings (`leak_views.text_views(text)`), when the caller has them — the
+    served scan passes the window of a longer text's renderings; else they are
+    read here when the text needs them."""
     if isinstance(given, str):
         given = given_text(given)
     raw = _view_text(text, given)
-    if seen is None and has_tex(text):
-        seen = detex(text, marks=True)
-    if seen is not None:
-        tex = _view_text(seen.text, given.tex or given)._replace(origin=seen.spans)
+    if views is None:
+        views = _views(text)
+    if views.seen is not None:
+        tex = _view_text(views.seen.text, given.tex or given)._replace(origin=views.seen.spans)
     elif given.tex is not None:  # the same text, judged against `given` as rendered
         runs = _copied_runs(text, "", toks=raw.toks, grams=given.tex.grams)
         tex = raw._replace(runs=runs, given_words=given.tex.words)
     else:
-        return raw
-    return raw._replace(tex=tex)
+        tex = None
+    math = None
+    if views.math is not None:
+        math = _view_text(views.math.text, given.math or given)._replace(origin=views.math.spans)
+    # (b) on a text or a `given` that holds TeX: the source the rendered copies cover
+    cover = coverage(tex.runs, tex.origin) if tex is not None and (views.tex or given.holds_tex) else ()
+    return raw._replace(tex=tex, math=math, markup=_markup(views), cover=cover)
 
 
 def _rendered_view(st: ServedText, rules: _ItemRules) -> tuple[ServedText, _Rules] | None:
     """The rendered view of a served check: (the prepared text as rendered,
-    that view's rules). None when it is the raw view over again (no TeX in the
-    text, in `given` or in the rules' inputs) or finds nothing (`rules.tex`)."""
+    that view's rules). None when it is the raw view over again (the text,
+    `given` and the rules' inputs are their own renderings) or finds nothing
+    (`rules.tex`)."""
     if rules.tex is None:
         return None
     if st.tex is not None:
         return st.tex, rules.tex
-    return None if rules.tex is rules.raw else (st, rules.tex)
+    return None if rules.plain else (st, rules.tex)
 
 
-def _rendered_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
-    """The rendered view's served-mode hits, their spans mapped back to the SOURCE."""
-    view = _rendered_view(st, rules)
-    if view is None:
-        return []
-    hits = _view_hits(*view)
-    origin = view[0].origin
+def _mapped(hits: list[tuple[int, int, Detector]], view: ServedText) -> list[tuple[int, int, Detector]]:
+    """A rendered view's hits, their spans mapped back to the SOURCE."""
+    origin = view.origin
     if origin is None:
         return hits
     return [(origin[a][0], origin[b - 1][1], d) for a, b, d in hits if b > a]
 
 
+def _rendered_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The rendered view's served-mode hits, their spans in the SOURCE."""
+    view = _rendered_view(st, rules)
+    return [] if view is None else _mapped(_view_hits(*view), view[0])
+
+
+def _math_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The math view's served-mode hits, their spans in the SOURCE."""
+    if st.math is None or rules.math is None:
+        return []
+    return _mapped(_view_hits(st.math, rules.math), st.math)
+
+
+def _raw_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The raw view's served-mode hits the rendering does not contradict."""
+    return _kept(_view_hits(st, rules.raw), st.text, st.markup, st.cover, rules.keep)
+
+
 def _served_hits_on(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
-    """`_served_hits` on a prepared text: both views' hits (the raw view's
+    """`_served_hits` on a prepared text: every view's hits (the raw view's
     first), every span in the source text."""
-    return _view_hits(st, rules.raw) + _rendered_hits(st, rules)
+    return _raw_hits(st, rules) + _rendered_hits(st, rules) + _math_hits(st, rules)
 
 
 def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]:
@@ -1024,9 +1273,11 @@ def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]
                 if tuple(words[i : i + n]) in rules.grams
             ]
     toks = st.toks
-    final = _answer_hits(toks, rules.answer)
+    final = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed, st.memo)
     if rules.strict:
-        final += _numeric_hits(text, toks, rules.numeric, words=False)
+        final += _numeric_hits(
+            text, toks, rules.numeric, words=False, bounded=rules.bounded, memo=st.memo
+        )
         final += _lemma_run_hits(toks, rules.answer.run, st.lemma_index)
         final += [
             (a, b)
@@ -1057,7 +1308,7 @@ def served_rules(
 ) -> _ItemRules:
     """The strict served-mode rules of one item, built once (PKG-14, spec §13
     A101) — the rules `detect_leak(strict=True, given=…)` builds per call, for
-    both views.
+    every view.
     ValueError exactly where detect_leak raises (no final answer, a bad
     correct_option)."""
     return _rules(reference, final_answer, canonical_answer, correct_option, True, option_text)
@@ -1065,9 +1316,9 @@ def served_rules(
 
 def served_leaked(st: ServedText, rules: _ItemRules) -> bool:
     """`detect_leak(..., strict=True, given=…).leaked` below H6, on a prepared
-    text and prebuilt rules: the same hits, so the same verdict (the rendered
-    view is read only when the raw one finds nothing)."""
-    return bool(_view_hits(st, rules.raw)) or bool(_rendered_hits(st, rules))
+    text and prebuilt rules: the same hits, so the same verdict (a view is
+    read only when the ones before it find nothing)."""
+    return bool(_raw_hits(st, rules) or _rendered_hits(st, rules) or _math_hits(st, rules))
 
 
 def leak_spans(
@@ -1119,21 +1370,79 @@ def detect_leak(
         return LeakVerdict(False, "none")
     if given is not None:  # served mode (module docstring)
         st = served_text(emitted, given)
-        return _first_detector(_view_hits(st, rules.raw)) or _first_detector(
-            _rendered_hits(st, rules)
-        ) or LeakVerdict(False, "none")
-    verdict = _view_verdict(emitted, rules.raw)
-    rendered = None if verdict.leaked else _rendered(emitted, rules)
-    return verdict if rendered is None else _view_verdict(*rendered)
+        return (
+            _first_detector(_raw_hits(st, rules))
+            or _first_detector(_rendered_hits(st, rules))
+            or _first_detector(_math_hits(st, rules))
+            or _CLEAN
+        )
+    views = _views(emitted)
+    markup = _markup(views)
+    if markup:  # (a): the raw view's hits, less those in markup
+        verdict = _first_detector(_kept(_hits(emitted, rules.raw), emitted, markup, (), rules.keep))
+    else:
+        verdict = _view_verdict(emitted, rules.raw)
+    if verdict is not None and verdict.leaked:
+        return verdict
+    for view in _other_views(emitted, views, rules):
+        verdict = _view_verdict(*view)
+        if verdict.leaked:
+            return verdict
+    return _CLEAN
+
+
+_CLEAN = LeakVerdict(False, "none")
+_NO_VIEWS = TextViews(None, None, False)
+
+
+def _views(text: str) -> TextViews:
+    """The renderings of an emitted text (none for a text that is its own)."""
+    return text_views(text) if differs(text) else _NO_VIEWS
+
+
+def _markup(views: TextViews) -> tuple[tuple[int, int], ...]:
+    return views.seen.markup if views.seen is not None else ()
+
+
+def _other_views(text: str, views: TextViews, rules: _ItemRules):
+    """Outside served mode: (text, rules) of the rendered view, then of the
+    math view — each only where it can find what the views before it cannot.
+    A generator: the math view's rules are built only when it is reached."""
+    if rules.tex is not None:
+        if views.seen is not None:
+            yield views.seen.text, rules.tex
+        elif not rules.plain:
+            yield text, rules.tex
+    if views.math is not None and rules.math is not None:
+        yield views.math.text, rules.math
 
 
 def _first_detector(hits: list[tuple[int, int, Detector]]) -> LeakVerdict | None:
-    """The verdict of one view's served-mode hits, by the rules' precedence; None for no hit."""
+    """The verdict of one view's hits, by the rules' precedence; None for no hit."""
     found = {d for _, _, d in hits}
     for detector in ("ngram", "final_answer", "option"):
         if detector in found:
             return LeakVerdict(True, detector)
     return None
+
+
+def _hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
+    """One view's hits outside served mode, with their spans (what
+    `_view_verdict` decides on, for the dismissals)."""
+    hits: list[tuple[int, int, Detector]] = []
+    if rules.grams and rules.n > 0:
+        spans = [m.span() for m in _TOKEN.finditer(text)]
+        words = [text[a:b].lower() for a, b in spans]
+        n = rules.n
+        hits += [
+            (spans[i][0], spans[i + n - 1][1], "ngram")
+            for i in range(len(words) - n + 1)
+            if tuple(words[i : i + n]) in rules.grams
+        ]
+    toks = answer_tokens(text)
+    hits += [(a, b, "final_answer") for a, b in _final_hits(text, toks, rules)]
+    option = _option_hits(text, rules.option, strict=rules.strict) + _option_text_hits(toks, rules)
+    return hits + [(a, b, "option") for a, b in option]
 
 
 def _view_verdict(emitted: str, rules: _Rules) -> LeakVerdict:

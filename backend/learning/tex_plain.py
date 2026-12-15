@@ -16,6 +16,7 @@ judges the source and this rewrite.
     has_tex(text) -> bool        False guarantees detex(text) is identity
     has_math(text) -> bool       the text opens a math span
     folds(text) -> bool          `fold=True` would change the text as it stands
+    read_as_math(text) -> str    a plain text as `math=True` reads it in a span
 
 Stdlib only, no I/O, one pass. It never raises on any str: an unbalanced
 brace, a lone backslash, a half-streamed macro ("\\fra"), control characters
@@ -891,6 +892,14 @@ def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = Fa
     else:
         seen = Detexed(text, [(i, i + 1) for i in range(len(text))])
     return _folded(seen) if fold else seen
+
+
+def read_as_math(text: str | None) -> str:
+    """A plain text read as `math=True` reads a run inside a math span: no
+    whitespace, every letter followed by one space ("PV = nRT" is
+    "P V =n R T "). The leak detector reads a key that looks like math this
+    way (learning/leak_views.py); it holds no TeX to rewrite."""
+    return _apart(text or "")
 
 
 def plain(text: str | None) -> str:
