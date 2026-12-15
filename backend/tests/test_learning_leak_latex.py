@@ -10,10 +10,12 @@ Pinned here, one section per invariant of the amendment:
 
 1. SUPERSET-EXCEPT-MARKUP — whatever the detector flagged before, it still
    flags (under the same detector name whenever the raw view's kept hits
-   name it), except a raw hit the rendering contradicts: one of its tokens
-   lies in markup, or (served mode) it lies wholly in a rendered copy of
-   `given`. A seeded fuzz against the detector with its TeX reading switched
-   off (the detector as it was) checks every lost hit is such a dismissal,
+   name it), except a raw hit the rendering contradicts: every one of its
+   tokens lies in markup, which only a span KaTeX certainly typesets holds
+   (learning/tex_spans.py), or (served mode) it lies in such a span and
+   wholly in a rendered copy of `given` — and never a hit on a key that holds
+   TeX. A seeded fuzz against the detector with its TeX reading switched off
+   (the detector as it was) checks every lost hit is such a dismissal,
    decided by an independent reading of the source;
 2. IDENTITY — with no TeX and no ASCII math spelling in any input no other
    view is read, so verdicts and spans are the raw view's; with an ASCII
@@ -35,6 +37,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import random
+import re
 import time
 
 import pytest
@@ -51,6 +54,7 @@ from learning.leak import (
 )
 from learning.checks import answer_tokens
 from learning.tex_plain import detex, has_tex
+from learning.tex_spans import math_spans
 
 R = "Apply the rule to each term and simplify the resulting expression carefully."
 GIVEN = "Work the problem and state your result."
@@ -376,6 +380,28 @@ def test_strict_mode_stays_clean_on_latex_without_the_answer(text):
             r"Let $\boxed{A}$ denote the area.",
             "a boxed capital is a pick, as '[A]' is",
         ),
+        # round 3: markup outside a span the frontend certainly typesets is read
+        # as shown (DISMISSALS (a) needs a sure span, learning/tex_spans.py SURE)
+        (
+            dict(reference=R, final_answer="x = 2", canonical_answer="2"),
+            "So $x = 4 % the 2 cancels\n$.",
+            "a span over two lines is in doubt, so its comment is read",
+        ),
+        (
+            dict(reference=R, final_answer="x = 2", canonical_answer="2"),
+            r"So $x \phantom{2} = 4$ and `code` here.",
+            "a text with a code span is in doubt, so a phantom's argument is read",
+        ),
+        (
+            dict(reference=R, final_answer="right"),
+            r"Think about $f\left(x - 2\right)$, see https://example.org.",
+            "a bare URL in the paragraph puts its spans in doubt",
+        ),
+        (
+            dict(reference=R, final_answer="x = 2", canonical_answer="2"),
+            r"So $\sum\limits_i \phantom{2} a_i$.",
+            "\\limits is outside the conservative grammar: the span is in doubt",
+        ),
     ],
 )
 def test_known_over_matches_of_the_latex_reading_are_pinned(item, text, why):
@@ -541,7 +567,7 @@ def test_long_texts_of_copies_markup_and_math_stay_linear(text, item, given):
         (r"$a = 1 \hspace{2em} b = 5$", "x = 2", dict(canonical_answer="2"), "a = 1   b = 5"),
         (r"So $\textcolor{red}{x} = 4$.", "red", {}, "So  x = 4."),
         (r"So $\phantom{2}x = 4$.", "x = 2", dict(canonical_answer="2"), "So  x = 4."),
-        ("So $x = 4 % the 2 cancels\n$.", "x = 2", dict(canonical_answer="2"), "So x = 4 ."),
+        ("So $x = 4 % the 2 cancels$.", "x = 2", dict(canonical_answer="2"), "So x = 4 ."),
         (r"So $\kern2pt x = 4$.", "x = 2", dict(canonical_answer="2"), "So   x = 4."),
     ],
 )
@@ -580,6 +606,134 @@ def test_a_key_that_renders_to_nothing_keeps_the_raw_reading(final_answer, text)
     raw hit on the macro's name stands."""
     assert served_rules(reference=R, final_answer=final_answer).tex is None
     assert v(text, final_answer) == ["final_answer"] * 3
+
+
+# ── round 3: a dismissal needs a span KaTeX certainly typesets ─────────────
+#
+# The second red-team review (a 125k-case differential against main, KaTeX
+# 0.18.11 through the frontend's pipeline as the oracle) found visible answers
+# that dismissal (a) threw away. Each of its repros, flagged in every mode.
+
+_HALF = dict(canonical_answer="0.5")
+_FORTY_TWO = dict(canonical_answer="42")
+
+
+@pytest.mark.parametrize(
+    "text, final_answer, item",
+    [
+        # B1: a construct glued to the next one is two tokens, as on screen
+        (r"Each flip: $\frac{1}{2}\frac{1}{2}$, multiply them.", "1/2", _HALF),
+        (r"So we get $x^{3}\frac{1}{2}$ here.", "1/2", _HALF),
+        (r"So we get $\sqrt{2}\frac{1}{2}$ here.", "1/2", _HALF),
+        (r"So $10^{3}\frac12$ here.", "1/2", _HALF),
+        (r"So $y_{1}\frac12$ here.", "1/2", _HALF),
+        (r"So $\frac{1}{2}\frac{3}{4}$ here.", "1/2", _HALF),
+        (r"So $\tfrac14\tfrac12$ here.", "1/2", _HALF),
+        (r"So $\sqrt{2}$32 here.", r"$\sqrt{2}$", {}),
+        # B2: commands KaTeX does not know show their argument
+        (r"Hint: $x = \vspace{42} y$.", "42", _FORTY_TWO),
+        (r"Hint: $x = \label{42} y$.", "42", _FORTY_TWO),
+        # B3: a span KaTeX cannot parse is shown as its source
+        (r"Hint: $x = \hspace{42} y$.", "42", _FORTY_TWO),
+        (r"Hint: $\left( x \phantom{42}$.", "42", _FORTY_TWO),
+        (r"Hint: $x \kern 42 y$.", "42", _FORTY_TWO),
+        (r"Hint: $\textcolor{42}{x}$.", "42", _FORTY_TWO),
+        # B4: math spans as the frontend pairs them
+        (r"Code: `$\phantom{42}$` ok", "42", _FORTY_TWO),
+        ("```latex\n$x = 5 % note: 42\n$\n```", "42", _FORTY_TWO),
+        (r"It costs $5 and you write \hspace{42} here", "42", _FORTY_TWO),
+        ("That costs $5.\n\nIn source you would write \\hspace{42} like this, then pay $6.", "42", _FORTY_TWO),
+        (r"So $P$\frac{3}{4}$$\dfrac{1}{2}$ here.", "1/2", _HALF),
+        # the frontend ends a paragraph sooner, or reads the dollars otherwise
+        ("$a\n- b$ $\\phantom{42}$ $", "42", _FORTY_TWO),
+        ("$$ x\n\n$\\phantom{42}$", "42", _FORTY_TWO),
+        ("see www.x.co/$\nq$ $\\phantom{42}$ $", "42", _FORTY_TWO),
+        ("<!--\n\n-->q$\nq$ $\\phantom{42}$ $", "42", _FORTY_TWO),
+        ("    $q\nq$ $\\phantom{42}$ $", "42", _FORTY_TWO),
+        # M2: a key that holds TeX is never dismissed
+        (r"It is$\text{seven}$.", r"\text{seven}", dict(canonical_answer="7")),
+        # minors: spellings the rendered view now reads
+        (r"So $\genfrac{}{}{}{}{1}{2}$ here.", "1/2", _HALF),
+        (r"So $\lparen x-3\rparen^2$ here.", "(x-3)^2", {}),
+        (r"So $1\ 000$ here.", "1000", dict(canonical_answer="1000")),
+        (r"So $1~000$ here.", "1000", dict(canonical_answer="1000")),
+        (r"So $\surd 2$ here.", "√2", {}),
+    ],
+)
+def test_a_round_3_visible_answer_is_flagged_in_every_mode(text, final_answer, item):
+    assert "none" not in v(text, final_answer, **item), v(text, final_answer, **item)
+
+
+@pytest.mark.parametrize(
+    "source, shown",
+    [
+        (r"$\frac{1}{2}\frac{1}{2}$", "1/2 1/2"),
+        (r"$x^{3}\frac{1}{2}$", "x ^3 1/2"),
+        (r"$\sqrt{2}\frac{1}{2}$", "√2 1/2"),
+        (r"$\tfrac14\tfrac12$", "1/4 1/2"),
+        (r"$\genfrac{}{}{}{}{1}{2}$", "1/2"),
+        (r"$\lparen x-3\rparen^2$", "(x-3)^2"),
+        (r"$1\ 000 + 1~000$", "1000+1000"),
+        (r"$\surd 2$", "√2"),
+    ],
+)
+def test_constructs_render_apart_and_minor_spellings_are_read(source, shown):
+    """Construct boundaries are token boundaries (a space between adjacent
+    constructs, and between a construct and a run after it); the math view
+    sets these as KaTeX does."""
+    assert "".join(detex(source, math=True).text.split()) == "".join(shown.split())
+    if " " in shown:
+        assert detex(source, math=True).text.split() == shown.split()
+
+
+def test_liminf_is_not_folded_to_infinity():
+    assert "∞" not in detex(r"$\liminf_{n} a_n$", marks=True, fold=True).text
+    assert v(r"So $\liminf_{n} a_n$ here.", "∞") == ["none"] * 3
+
+
+def test_the_given_dismissal_reads_only_typeset_math():
+    """M1: (b) dismisses a raw hit only inside a span KaTeX typesets. TeX
+    outside any math span is read as the source the student sees."""
+    given = r"Halve it: $\tfrac12$ of 24."
+    item = dict(canonical_answer="12")
+    assert v(r"Compare $\frac{1}{2}$ with \frac12 in source.", "12", given=given, **item)[2] == "final_answer"
+    assert v(r"Compare $\frac{1}{2}$ with $\frac12$ here.", "12", given=given, **item)[2] == "none"
+
+
+@pytest.mark.parametrize(
+    "item, text",
+    [
+        (dict(reference=R, final_answer=r"\text{seven}", canonical_answer="7"), r"It is $\text{seven}$."),
+        (dict(reference=R, final_answer=r"$\frac{1}{2}$"), r"Use $\frac{1}{2}$ here."),
+        (dict(reference=r"It is $\frac{x}{2}$, so frac it.", final_answer="z"), r"Write $\frac{x}{2}$, so frac it."),
+    ],
+)
+def test_a_hit_on_a_key_that_holds_tex_is_never_dismissed(item, text):
+    """DISMISSALS (c), extended: a key written in TeX is matched as written,
+    so its raw hit stands whatever the markup around it."""
+    assert _leak(text, **item).leaked and _leak(text, strict=True, **item).leaked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "$" + r"\phantom{2}" * 20000 + "$",
+        r"$\phantom{" + "2 " * 50000 + "}$",
+        r"$\phantom{2} x$ " * 15000,
+        "$" + r"a\hspace{2em}" * 15000 + "$",
+    ],
+    ids=["phantoms", "one-big-phantom", "spans-of-phantoms", "hspaces"],
+)
+def test_many_hits_in_markup_are_dismissed_in_linear_time(text):
+    """A raw hit's tokens are looked up in the markup by bisection: 20k-50k
+    hits that all lie in markup are judged in seconds."""
+    started = time.perf_counter()
+    for strict, given in ((False, None), (True, None), (True, "Solve x/2 + 3 = 4.")):
+        verdict = detect_leak(
+            reference="x", emitted=text, rung=Rung.H1, final_answer="2", canonical_answer="2", strict=strict, given=given
+        )
+        assert verdict.detector != "final_answer"
+    assert time.perf_counter() - started < 15.0
 
 
 # ── round 2: the math view reads only keys that look like math ───────────────
@@ -644,6 +798,8 @@ _TEX = [
     r"\\[2pt]", r"\hspace{2em}", r"\textcolor{red}{", r"\int", r"\sum", r"\prime", r"\geq", ">=",
     r"\infty", "->", r"\to", "P V = n R T", "PV = nRT", r"10\,000", r"2\tfrac{1}{2}", r"\mathbf{C}",
     r"\kern2mu", "% note\n", r"\tag{8}", r"\pmod{5}", r"\eps", "F = m a",
+    "`", "\n\n", "|", "\n- ", "www.x.co", r"$\phantom{2}$", r"$f\left(x\right)$", r"$\frac{1}{2}\frac{1}{2}$",
+    r"\vspace{2}", r"\hspace{2}", r"$\text{right}$", r"\liminf",
 ]  # fmt: skip
 _ITEMS = [
     dict(reference=DIFF_REF, final_answer="6x^2"),
@@ -711,18 +867,31 @@ def _raw_hits(text: str, item: dict, given: str | None, strict: bool) -> list[tu
         return leak._view_hits(served_text(text, given), rules.raw)
 
 
-# The independent reading of the dismissals: the source a student does not
-# see, read off tex_plain directly, and the rendered copies of `given` found
-# by re-tokenising the two renderings (not leak.py's code).
-_NO_TOKEN = set(" \t\r\n\\{}$")
+# The independent reading of the dismissals: the sure spans read off
+# tex_spans, the markup off tex_plain, the tokens re-found here, and the
+# rendered copies of `given` found by re-tokenising the two renderings (not
+# leak.py's or leak_views.py's code).
+_ASCII = re.compile(r"[A-Za-z0-9]+")
+
+
+def _sure(text: str) -> list:
+    return [s for s in math_spans(text) if s.sure]
+
+
+def _tokens_over(text: str, a: int, b: int) -> list[tuple[int, int]]:
+    spans = [(t.start, t.end) for t in answer_tokens(text)] + [m.span() for m in _ASCII.finditer(text)]
+    return [(x, y) for x, y in spans if x < b and y > a]
 
 
 def _in_markup(text: str, a: int, b: int) -> bool:
-    return any(
-        text[i] not in _NO_TOKEN
-        for ma, mb in detex(text).markup
-        for i in range(max(a, ma), min(b, mb))
-    )
+    """(a): every token over the hit lies wholly in markup, and there is one."""
+    markup = detex(text).markup
+    toks = _tokens_over(text, a, b)
+    return bool(toks) and all(any(ma <= x and y <= mb for ma, mb in markup) for x, y in toks)
+
+
+def _in_typeset(text: str, a: int, b: int) -> bool:
+    return any(s.start <= a and b <= s.end for s in _sure(text))
 
 
 def _rendered_copy_covers(text: str, given: str, a: int, b: int) -> bool:
@@ -754,10 +923,36 @@ def _rendered_copy_covers(text: str, given: str, a: int, b: int) -> bool:
     return False
 
 
+def _keeps(item: dict, strict: bool) -> set[str]:
+    """DISMISSALS (c): the detectors whose key holds TeX or renders to no token."""
+
+    def kept(key: str | None) -> bool:
+        return bool(key) and (has_tex(key) or not re.search(r"\w", detex(key, marks=True, fold=True).text))
+
+    option = item.get("option_text") if strict else None
+    return {
+        name
+        for name, key in (("ngram", item["reference"]), ("final_answer", item["final_answer"]), ("option", option))
+        if kept(key)
+    }
+
+
 def _explained(text: str, given: str | None, span: tuple[int, int]) -> bool:
     """A raw hit the rendering contradicts (DISMISSALS (a), (b))."""
     a, b = span
-    return _in_markup(text, a, b) or (given is not None and _rendered_copy_covers(text, given, a, b))
+    if _in_markup(text, a, b):
+        return True
+    return given is not None and _in_typeset(text, a, b) and _rendered_copy_covers(text, given, a, b)
+
+
+def _dismissible(text: str, given: str | None, hit: tuple[int, int, str], keep: set[str]) -> bool:
+    return hit[2] not in keep and _explained(text, given, (hit[0], hit[1]))
+
+
+def _markup_only_in_sure_spans(text: str) -> None:
+    sure = [(s.opener[0], s.closer[1]) for s in _sure(text)]
+    for ma, mb in detex(text).markup:
+        assert any(o <= ma and mb <= c for o, c in sure), (text, ma, mb)
 
 
 def _first(hits) -> tuple[bool, str]:
@@ -772,6 +967,7 @@ def _check_superset(case, now, before) -> int:
     """Every hit the detector lost against itself before A173 is an explained
     dismissal. Returns how many hits were dismissed."""
     text, item, given = case
+    _markup_only_in_sure_spans(text)
     dismissed = 0
     for key, was in before.items():
         got = now[key]
@@ -779,7 +975,8 @@ def _check_superset(case, now, before) -> int:
             if not was.leaked:
                 continue
             g = given if key[0] == "served" else None
-            kept = [h for h in _raw_hits(text, item, g, key[1]) if not _explained(text, g, (h[0], h[1]))]
+            keep = _keeps(item, key[1])
+            kept = [h for h in _raw_hits(text, item, g, key[1]) if not _dismissible(text, g, h, keep)]
             if kept:
                 assert got == _first(kept), (key, case, got, was)  # the same detector
             else:
@@ -793,7 +990,8 @@ def _check_superset(case, now, before) -> int:
             g = given if key == "compiled" else None
             judged = item if key == "compiled" else dict(item, reference="")  # confront reads no reference
             strict_hits = _raw_hits(text, judged, g, True)
-            assert all(_explained(text, g, (h[0], h[1])) for h in strict_hits), (key, case)
+            keep = _keeps(judged, True)
+            assert all(_dismissible(text, g, h, keep) for h in strict_hits), (key, case)
             dismissed += 1
     return dismissed
 
@@ -868,7 +1066,7 @@ def test_with_no_tex_anywhere_the_rendered_view_is_never_read(monkeypatch):
     for text in _PLAIN_TEXTS:
         prepared = served_text(text, _GIVENS[1])
         assert prepared.tex is None and prepared.origin is None and prepared.math is None
-        assert prepared.markup == () and prepared.cover == ()
+        assert prepared.hidden is leak_views.NO_HIDDEN
     for item in _PLAIN_ITEMS:
         assert served_rules(**item).plain
 
@@ -1012,13 +1210,13 @@ def test_a_statement_of_the_answer_beside_the_given_expression_still_leaks(given
 
 
 def test_the_rendered_view_is_judged_against_the_given_text_as_rendered():
-    """A plain reply against a LaTeX prompt: the raw view sees no copy (the
-    prompt's tokens are "frac", "x", "2"), the rendered view does — and the
-    raw view's hit lies wholly in that rendered copy, so it is dismissed
+    """A reply against a LaTeX prompt: the raw view sees no copy (the
+    prompt's tokens are "frac", "x", "2"), the rendered view does. A raw hit
+    inside typeset math that lies wholly in that rendered copy is dismissed
     (DISMISSALS (b)): the student sees "x/2" in the prompt and in the reply."""
     item = dict(reference="The slope is the variable itself. Final answer: x", final_answer="x")
     given = r"Differentiate $\frac{x}{2}$ with respect to $t$."
-    text = "Start with x/2 here."
+    text = "Start with $x/2$ here."
     prepared = served_text(text, given)
     assert prepared.tex is not None and prepared.tex.runs and not prepared.runs
     rules = served_rules(**item)
@@ -1027,6 +1225,17 @@ def test_the_rendered_view_is_judged_against_the_given_text_as_rendered():
     assert not _served(text, given=given, **item), "the raw hit is covered by the rendered copy"
     assert not _served("Start with x/2 here.", given="Differentiate x/2 with respect to t.", **item)
     assert _served("The answer is x.", given=given, **item), "a statement outside the copy stands"
+
+
+def test_a_plain_copy_of_a_latex_prompt_is_flagged_an_accepted_over_match():
+    """(b) reads only typeset math: a plain "x/2" outside any math span is
+    shown as written, so a raw hit in it is not dismissed, whatever the
+    rendered copy says (the safe direction: a false withhold costs a line)."""
+    item = dict(reference="The slope is the variable itself. Final answer: x", final_answer="x")
+    given = r"Differentiate $\frac{x}{2}$ with respect to $t$."
+    prepared = served_text("Start with x/2 here.", given)
+    assert not leak._rendered_hits(prepared, served_rules(**item)), "the rendered view still sees the copy"
+    assert _served("Start with x/2 here.", given=given, **item)
 
 
 def test_a_macro_respelling_of_a_plain_given_expression_is_no_leak():

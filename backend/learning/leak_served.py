@@ -137,7 +137,6 @@ class GivenText(NamedTuple):
     # view — its spans as math — and of the whole of it read as math (a plain
     # prompt's "PV = nRT" is "P V =n R T" there). None: not built.
     math: GivenText | None = None
-    holds_tex: bool = False  # `given` holds TeX: the rendered copies dismiss raw hits
 
 
 def _given_view(given: str) -> GivenText:
@@ -151,7 +150,7 @@ def given_text(given: str) -> GivenText:
     as_math = lv.math_seen(given) if lv.has_math(given) else rendered
     grams = _given_grams(as_math) | _given_grams(read_as_math(rendered))
     math = GivenText(grams, (tex or raw).words)
-    return raw._replace(tex=tex, math=math, holds_tex=lv.has_tex(given))
+    return raw._replace(tex=tex, math=math)
 
 
 class ServedText(NamedTuple):
@@ -180,10 +179,9 @@ class ServedText(NamedTuple):
     # The math view (A173): the text's math spans read as math, against
     # `given` read as math. None when the text opens no math span.
     math: ServedText | None = None
-    # The dismissals of the raw view's hits (DISMISSALS): the markup of the
-    # text, and the source its rendered copies of `given` cover.
-    markup: tuple[tuple[int, int], ...] = ()
-    cover: tuple[tuple[int, int], ...] = ()
+    # What the dismissals of the raw view's hits read (DISMISSALS): the text's
+    # markup and sure spans, and the source its rendered copies of `given` cover.
+    hidden: lv.Hidden = lv.NO_HIDDEN
 
 
 def _view_text(text: str, given: GivenText) -> ServedText:
@@ -225,6 +223,7 @@ def served_text(text: str, given: GivenText | str, *, views: lv.TextViews | None
     math = None
     if views.math is not None:
         math = _view_text(views.math.text, given.math or given)._replace(origin=views.math.spans)
-    # (b) on a text or a `given` that holds TeX: the source the rendered copies cover
-    cover = lv.coverage(tex.runs, tex.origin) if tex is not None and (views.tex or given.holds_tex) else ()
-    return raw._replace(tex=tex, math=math, markup=lv.markup_of(views), cover=cover)
+    # (b): the source the rendered copies of `given` cover (read in sure spans only)
+    cover = lv.coverage(tex.runs, tex.origin) if tex is not None and views.seen is not None else ()
+    hidden = lv.hidden_of(text, views, toks=raw.toks, ascii_spans=raw.ascii_spans, cover=cover)
+    return raw._replace(tex=tex, math=math, hidden=hidden)

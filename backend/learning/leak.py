@@ -120,30 +120,45 @@ carries the span of the source unit it came from (the whole "\\frac{…}{…}"
 for any character of a fraction), so the stream stops before the sentence
 holding it.
 
-DISMISSALS (to be confirmed in PR review). On a text that holds TeX, a RAW
-hit stands only if the rendering also shows it:
+DISMISSALS (to be confirmed in PR review; round 3 made them conservative).
+On a text that holds TeX, a RAW hit stands unless the rendering certainly
+hides it. The math spans are learning/tex_spans.py's — the frontend's pairing
+(remark-math: same-length dollar runs, never across a paragraph, never in
+code) — and a span is SURE only when nothing about it is in doubt: closed, on
+one line, in a paragraph with nothing that could move it (code, tables, links,
+URLs, HTML, "\\(" rewrites) and typeset by KaTeX by a conservative grammar
+whose tables tests/fixtures/katex_visibility.json pins to the frontend's KaTeX.
+Open math and anything in doubt are read as shown.
 
-(a) a raw hit any of whose tokens lies in MARKUP of the emitted text
-    (tex_plain's `Detexed.markup`: inside a math span, the delimiters and
-    braces, the name of a control word tex_plain knows and renders as
+(a) a raw hit EVERY one of whose tokens (answer tokens and the n-gram rule's
+    ASCII tokens alike) lies in MARKUP of the emitted text is dismissed.
+    Markup (tex_plain's `Detexed.markup`) exists only inside a sure span: its
+    delimiters and braces, the name of a control word that renders as
     something else, an argument that shows nothing — "\\right" read as
     "right", "\\times" as "time", the "2" of "\\\\[2pt]" or "\\hspace{2em}", the
-    "red" of "\\textcolor{red}{…}") is dismissed: the rendered and math views
-    judge what that markup shows. An unknown control word is never markup.
-(b) served mode: a raw hit is dismissed when the rendered view shows it
-    inside a copied run of the rendered `given` (the emitted text or `given`
-    holding TeX), with STRICT coverage — every source character of the hit
-    lies in the source span of a rendered character of that run, and the run
-    reaches past the hit ("isolating $\\frac{x}{2}$" for a prompt's "x/2" is
-    the copy the plain "isolating x/2" is).
-(c) a hit on a key whose rendered form has no token (a course about LaTeX
-    whose answer is "\\quad") keeps its raw reading: it is never dismissed.
+    "red" of "\\textcolor{red}{…}". The rendered and math views judge what that
+    markup shows. A token partly outside markup keeps the hit; an unknown
+    control word is never markup; "\\vspace" and "\\label" are shown by KaTeX.
+(b) served mode: a raw hit inside a sure span is dismissed when the rendered
+    view shows it inside a copied run of the rendered `given`, with STRICT
+    coverage — every source character of the hit lies in the source span of
+    a rendered character of that run, and the run reaches past the hit
+    ("isolating $\\frac{x}{2}$" for a prompt's "x/2" is the copy the plain
+    "isolating x/2" is). TeX outside a sure span is never covered.
+(c) a hit on a key that holds TeX (it is matched as written), or whose
+    rendered form has no token (a course about LaTeX whose answer is
+    "\\quad"), keeps its raw reading: it is never dismissed.
+
+Construct boundaries are token boundaries in the rendered views: adjacent
+constructs ("\\frac{1}{2}\\frac{1}{2}") and a construct and the run after it
+render apart, as KaTeX sets them.
 
 INVARIANTS.
 
 1. SUPERSET-EXCEPT-MARKUP. Every hit the detector made before A173 is still
-   made, except a raw hit dismissed by (a) or (b); where the raw view's
-   surviving hits name a detector, the verdict is that detector.
+   made, except a raw hit dismissed by (a) or (b) (each inside a sure span,
+   never on a key (c) keeps); where the raw view's surviving hits name a
+   detector, the verdict is that detector.
 2. IDENTITY. When no input — the emitted text, the reference, the final
    answer, the option text, `given` — holds TeX or an ASCII spelling the fold
    rewrites (leak_views.differs), no other view is read: verdicts and spans
@@ -312,7 +327,8 @@ class _ItemRules:
         # bounds), so on a text that is its own rendering it is not read.
         self.plain = plain
         # The detectors whose raw hits are never dismissed (DISMISSALS (c)):
-        # their key renders to no token, so its plain reading is all there is.
+        # their key holds TeX, or renders to no token, so its reading as
+        # written is all there is.
         self.keep = keep
         self._inputs = inputs
         self._math: _Rules | None | bool = False  # built on first use
@@ -350,9 +366,11 @@ def _rules(
     raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
     option = option_text if strict and option_text else None  # read in strict mode only
     inputs = (reference, final_answer, canonical_answer, strict, option)
+    # (c): a key that holds TeX is matched as written, never dismissed
+    keep = {name for name, key in _keys(reference, final_answer, option) if lv.has_tex(key)}
     if not (lv.differs(reference) or lv.differs(final_answer) or lv.differs(option)):
         tex = raw._replace(mixed=_mixed_target(raw.answer, raw.numeric), bounded=True)
-        return _ItemRules(raw, tex, True, frozenset(), inputs)
+        return _ItemRules(raw, tex, True, frozenset(keep), inputs)
     try:
         tex = _view_rules(
             _seen(reference),
@@ -365,8 +383,7 @@ def _rules(
         )
     except ValueError:
         tex = None
-    keep = set()
-    if tex is None:
+    if tex is None:  # (c): a key with no token as rendered
         keep.add("final_answer")
     if not tokens(_seen(reference)):
         keep.add("ngram")
@@ -375,23 +392,20 @@ def _rules(
     return _ItemRules(raw, tex, False, frozenset(keep), inputs)
 
 
+def _keys(reference: str, final_answer: str, option: str | None) -> tuple[tuple[str, str | None], ...]:
+    """Each detector with the key it matches."""
+    return (("ngram", reference), ("final_answer", final_answer), ("option", option))
+
+
 def _kept(
-    hits: list[tuple[int, int, Detector]],
-    text: str,
-    markup: tuple[tuple[int, int], ...],
-    cover: tuple[tuple[int, int], ...],
-    keep: frozenset[str],
+    hits: list[tuple[int, int, Detector]], hidden: lv.Hidden, keep: frozenset[str]
 ) -> list[tuple[int, int, Detector]]:
     """The raw view's hits the rendering does not contradict (DISMISSALS):
-    (a) none of its tokens lies in markup, (b) it is not wholly inside a
-    rendered copy of `given` — except a hit of a detector in `keep` (c)."""
-    if not markup and not cover:
+    all but those `leak_views.dismissed` names, except a hit of a detector in
+    `keep` (c)."""
+    if hidden is lv.NO_HIDDEN:
         return hits
-    return [
-        h
-        for h in hits
-        if h[2] in keep or not (lv.in_markup(text, h[0], h[1], markup) or lv.covered(h[0], h[1], cover))
-    ]
+    return [h for h in hits if h[2] in keep or not lv.dismissed(h[0], h[1], hidden)]
 
 
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
@@ -447,7 +461,7 @@ def confront_text_states_answer(
     rules = _rules("", final_answer, canonical_answer, correct_option, True, option_text)
     views = lv.views_of(text)
     raw = _states_hits(text, rules.raw)
-    if _kept(raw, text, lv.markup_of(views), (), rules.keep):
+    if _kept(raw, lv.hidden_of(text, views), rules.keep):
         return True
     return any(_states_hits(*view) for view in _other_views(text, views, rules))
 
@@ -496,7 +510,7 @@ def _math_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detect
 
 def _raw_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
     """The raw view's served-mode hits the rendering does not contradict."""
-    return _kept(_view_hits(st, rules.raw), st.text, st.markup, st.cover, rules.keep)
+    return _kept(_view_hits(st, rules.raw), st.hidden, rules.keep)
 
 
 def _served_hits_on(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
@@ -627,9 +641,9 @@ def detect_leak(
             or _CLEAN
         )
     views = lv.views_of(emitted)
-    markup = lv.markup_of(views)
-    if markup:  # (a): the raw view's hits, less those in markup
-        verdict = _first_detector(_kept(_hits(emitted, rules.raw), emitted, markup, (), rules.keep))
+    hidden = lv.hidden_of(emitted, views)
+    if hidden is not lv.NO_HIDDEN:  # (a): the raw view's hits, less those markup hides
+        verdict = _first_detector(_kept(_hits(emitted, rules.raw), hidden, rules.keep))
     else:
         verdict = _view_verdict(emitted, rules.raw)
     if verdict is not None and verdict.leaked:

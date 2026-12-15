@@ -18,13 +18,15 @@ source view the rendering contradicts:
                                  only when it looks like math
     looks_like_math(text)        the predicate behind that
     text_views(text) -> TextViews the emitted text's renderings, computed once
-    views_of(text) / markup_of(views)
-                                 the same, none for a text that is its own
-                                 rendering; the markup they carry
-    in_markup(text, a, b, markup) / covered(a, b, cover) / coverage(runs, origin)
-                                 the two dismissals (leak.py, DISMISSALS)
+    views_of(text)               the same, none for a text that is its own
+                                 rendering
+    hidden_of(text, views) / dismissed(a, b, hidden) / coverage(runs, origin)
+                                 the dismissals (leak.py, DISMISSALS)
 
-Stdlib and learning.tex_plain only, no I/O.
+Stdlib, learning.tex_plain and learning.checks (answer tokens) only, no I/O.
+Dismissal (a) reads markup only inside the spans tex_plain marks as sure
+(learning/tex_spans.py), and needs EVERY token of a hit to lie in markup;
+(b) reads only inside those spans (Hidden.typeset).
 
 LOOKS LIKE MATH. A key that holds no math span is read letters-apart only when
 it holds a digit or a math symbol (`_MATH_SYMBOLS`: "= + - * / ^ < > ≤ ≥ ≠ √ π
@@ -44,6 +46,7 @@ import re
 from bisect import bisect_left, bisect_right
 from typing import NamedTuple
 
+from learning.checks import answer_tokens
 from learning.tex_plain import Detexed, detex, folds, has_math, has_tex, read_as_math
 
 #: the symbols that make a key with no math span look like math (with a digit)
@@ -51,8 +54,6 @@ _MATH_SYMBOLS = frozenset("=+-*/^<>≤≥≠≈√∛∜π∞→←⇒⇔↔±�
 #: the longest letter run a key read as math may hold: "mod", "sin", "kJ"
 _MATH_LETTER_RUN = 3
 _LETTER_RUN = re.compile(r"[^\W\d_]+")
-#: characters in markup that are never part of an answer token
-_NO_TOKEN = frozenset(" \t\r\n\f\v\\{}$")
 #: past the end of any text (a bisect key)
 _FAR = 1 << 62
 
@@ -114,24 +115,67 @@ def views_of(text: str) -> TextViews:
     return text_views(text) if differs(text) else _NO_VIEWS
 
 
-def markup_of(views: TextViews) -> tuple[tuple[int, int], ...]:
-    """The markup of a text's renderings (none for a text with no rendering)."""
-    return views.seen.markup if views.seen is not None else ()
+class Hidden(NamedTuple):
+    """What the dismissals read off one text (leak.py DISMISSALS)."""
+
+    markup: tuple[tuple[int, int], ...]  # tex_plain's markup: only inside sure spans
+    typeset: tuple[tuple[int, int], ...]  # the sure spans' contents
+    cover: tuple[tuple[int, int], ...]  # the source the rendered copies of `given` cover
+    #: per tokenisation (answer tokens, the n-gram rule's ASCII tokens): the
+    #: tokens' starts and ends, each list sorted (the tokens are apart)
+    tokens: tuple[tuple[list[int], list[int]], ...]
 
 
-def in_markup(text: str, start: int, end: int, markup: tuple[tuple[int, int], ...]) -> bool:
-    """Dismissal (a): text[start:end] (a hit of the source view) holds a token
-    character that lies in markup — source the rendering does not show."""
-    if not markup:
+NO_HIDDEN = Hidden((), (), (), ())
+_ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
+
+
+def hidden_of(
+    text: str, views: TextViews, *, toks=None, ascii_spans=None, cover: tuple = ()
+) -> Hidden:
+    """The dismissals' reading of `text`, from its renderings. `toks` /
+    `ascii_spans`: its answer tokens and ASCII token spans, when the caller
+    has them."""
+    seen = views.seen
+    if seen is None or not (seen.markup or seen.typeset):
+        return NO_HIDDEN
+    toks = answer_tokens(text) if toks is None else toks
+    if ascii_spans is None:
+        ascii_spans = [m.span() for m in _ASCII_TOKEN.finditer(text)]
+    tokens = (
+        ([t.start for t in toks], [t.end for t in toks]),
+        ([a for a, _ in ascii_spans], [b for _, b in ascii_spans]),
+    )
+    return Hidden(seen.markup, seen.typeset, cover, tokens)
+
+
+def dismissed(start: int, end: int, hidden: Hidden) -> bool:
+    """A raw hit text[start:end] the rendering contradicts: (a) every token of
+    it lies in markup, or (b) it lies in a sure span and wholly inside a
+    rendered copy of `given` (leak.py DISMISSALS)."""
+    if hidden is NO_HIDDEN:
         return False
-    k = bisect_left(markup, (start + 1,)) - 1  # the last range starting at or before `start`
-    for a, b in markup[max(k, 0) :]:
-        if a >= end:
-            break
-        for i in range(max(a, start), min(b, end)):
-            if text[i] not in _NO_TOKEN:
-                return True
-    return False
+    if _all_tokens_hidden(start, end, hidden):
+        return True
+    return _within(start, end, hidden.typeset) and covered(start, end, hidden.cover)
+
+
+def _within(start: int, end: int, ranges: tuple[tuple[int, int], ...]) -> bool:
+    """text[start:end] lies inside one of `ranges` (sorted and apart)."""
+    k = bisect_right(ranges, (start, _FAR)) - 1
+    return k >= 0 and ranges[k][0] <= start and end <= ranges[k][1]
+
+
+def _all_tokens_hidden(start: int, end: int, hidden: Hidden) -> bool:
+    """Every token that overlaps text[start:end], in either tokenisation, lies
+    wholly in markup — and there is one."""
+    found = False
+    for starts, ends in hidden.tokens:
+        for k in range(bisect_right(ends, start), bisect_left(starts, end)):
+            if not _within(starts[k], ends[k], hidden.markup):
+                return False
+            found = True
+    return found
 
 
 def coverage(

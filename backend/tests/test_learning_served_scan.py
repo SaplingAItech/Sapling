@@ -791,7 +791,7 @@ def test_the_overlap_is_bound_by_the_longer_of_an_answers_two_spellings():
         (_POW, r"$(" + r"\mathrm{\mathbf{" * 60 + "x" + "}}" * 60 + r" - 3)^{2}$"),
         (_POW, r"$(x " + r"\text{} \displaystyle " * 80 + r"- 3)^{2}$"),
         (_POW, r"$(x " + r"\! \, " * 300 + r"- 3)^{2}$"),
-        (_POW, r"$(x " + r"\hspace{1em} \label{a b c} " * 60 + r"- 3)^{2}$"),
+        (_POW, r"$(x " + r"\hspace{1em} \vphantom{a b c} " * 60 + r"- 3)^{2}$"),  # KaTeX shows a \label
         (_HALF, r"$x = \frac{1" + r"\, " * 200 + r"}{2}$"),
         (_HALF, r"$x " + r"\textcolor{red}{} \mathrm{} {} " * 80 + r"= \tfrac{1}{2}$"),
         (_HALF, r"$x " + r"\begin{aligned} \end{aligned} " * 40 + r"= \frac{1}{2}$"),
