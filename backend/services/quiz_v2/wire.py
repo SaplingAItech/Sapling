@@ -92,6 +92,8 @@ def _commit_evidence(user_id: str, course_id: str | None):
 
         if not mapped.evidence:
             return None
+        # The shown numbers BEFORE the write: afterwards they are gone.
+        known = _concepts_before(user_id, [e.node_id for e in mapped.evidence])
         # A dict literal with exactly one key, and that key is `evidence`.
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
@@ -101,35 +103,59 @@ def _commit_evidence(user_id: str, course_id: str | None):
             {"evidence": list(mapped.evidence)},
             course_id,
         )
-        return _mastery_lines(user_id, [e.node_id for e in mapped.evidence], changes)
+        return _mastery_lines(user_id, known, changes)
 
     return commit
 
 
-def _mastery_lines(user_id: str, node_ids: list[str], changes: list | None) -> list[dict]:
+def _concepts_before(user_id: str, node_ids: list) -> list[dict]:
+    """Name and SHOWN mastery of an answer's concepts, before its write.
+
+    Only describes the change, so it never stops one: a failed read is
+    logged and answers nothing, and the evidence is written all the same.
+    """
+    try:
+        return _named_concepts(user_id, list(dict.fromkeys(str(n) for n in node_ids if n)))
+    except Exception:  # noqa: BLE001 - a read that only describes the change never blocks the write
+        logger.warning("quiz_v2: could not read mastery before an answer's evidence",
+                       exc_info=True)
+        return []
+
+
+def _mastery_lines(user_id: str, known: list[dict], changes: list | None) -> list[dict]:
     """The writer's changes as the answer's mastery lines (spec §7).
 
-    `apply_graph_update` names a change by the concept's NAME and returns one
-    per observation; the answer shows one line per CONCEPT, by id
-    (`QuizV2MasteryChange`: concept_id, name, before, after). A multi-part
-    item observes one concept several times, so its line runs from the first
-    observation's `before` to the last one's `after`.
+    `known` is `_concepts_before`: each concept's id, name and the mastery it
+    SHOWED before the write, in the item's own order. `before` and `after`
+    are both shown mastery (`learning.shown_mastery`: mastered is exactly
+    1.0, a concept with no graded answer of its own is 0.0), the number the
+    tiles draw, never the raw belief `apply_graph_update` reports.
 
-    Only the concepts this answer observed are named, in the item's own
-    order; a concept no longer on the student's graph has no line.
+    The writer's changes decide WHICH concepts have a line: it names a
+    change by the concept's NAME, one per observation, and a concept whose
+    evidence it skipped is not listed. One line per concept; a concept no
+    longer on the student's graph has none.
+
+    Runs after the evidence is committed, so it never raises: a failed read
+    is logged and the answer says mastery moved without listing concepts.
     """
-    by_name: dict[str, dict] = {}
-    for change in changes or []:
-        name = str(change.get("concept") or "")
-        line = by_name.setdefault(name, {"before": change.get("before")})
-        line["after"] = change.get("after")
-    if not by_name:
+    moved = {str(change.get("concept") or "") for change in changes or []}
+    kept = [k for k in known if k["name"] in moved]
+    if not kept:
         return []
-    return [
-        {"concept_id": known["concept_id"], "name": known["name"], **by_name[known["name"]]}
-        for known in _named_concepts(user_id, list(dict.fromkeys(node_ids)))
-        if known["name"] in by_name
-    ]
+    try:
+        from learning.shown_mastery import shown_mastery
+
+        states = _read_states(user_id, [k["concept_id"] for k in kept])
+        return [
+            {"concept_id": k["concept_id"], "name": k["name"], "before": k["mastery"],
+             "after": shown_mastery(states.get(k["concept_id"]))}
+            for k in kept
+        ]
+    except Exception:  # noqa: BLE001 - the evidence is already written; only its description is lost
+        logger.warning("quiz_v2: could not read mastery after an answer's evidence",
+                       exc_info=True)
+        return []
 
 
 def _void_evidence(user_id: str, course_id: str | None):

@@ -26,6 +26,8 @@
 -- Every row the loop writes leaves both NULL, so its envelopes are
 -- unchanged and no stored row is touched.
 
+SET LOCAL lock_timeout = '5s';
+
 CREATE OR REPLACE FUNCTION public.learning_evidence_commit(p_user_id text, p_course_id text, p_operation_id uuid, p_input_fingerprint text, p_plan jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql

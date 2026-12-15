@@ -20,7 +20,7 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw } from "./support/db";
+import { markQuizV2ItemsCourseMaterial, queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { openSetup, pickTypes } from "./support/quizV2";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
@@ -102,6 +102,10 @@ test.describe("quiz v2", () => {
       [USER_ACTIVE],
     );
     expect(beforeAnswer[0].n).toBe(0);
+
+    // The function-mode writer's items are "ungrounded" and rightly move
+    // nothing; store what a real generation over course material stores.
+    await markQuizV2ItemsCourseMaterial(USER_ACTIVE);
 
     // ── the session ─────────────────────────────────────────────────────
     await answerCorrectly(page);
