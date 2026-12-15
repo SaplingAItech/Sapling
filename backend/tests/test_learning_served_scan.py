@@ -1057,3 +1057,75 @@ def test_a_round_2_turn_streamed_over_200_items_stays_within_a_cpu_budget():
         spent = time.process_time() - t0
     assert spent < SCAN_CPU_BUDGET_S, f"{spent:.2f}s CPU"
     assert set(ScanSet.build(items, given="").stated(text)) <= set(turn.reveal_hashes)
+
+
+# ── a delta that closes a math span (CodeRabbit on #1099) ────────────────────
+#
+# Closing a span changes how the text BEFORE the window reads in the added
+# views: a "%" comment is one only in a closed span, so "$alpha % noise …\n
+# beta" reads "alpha beta" once its "$" arrives, and "$10%note\n00" reads
+# "1000". The scan rescans from the opener of every span whose pairing the
+# delta changed.
+
+
+def _relayed(deltas, items, given=""):
+    """What a stream finds, relaying `deltas` one by one (window_start); also
+    checks after each delta that it found all detect_leak finds so far."""
+    scan = ScanSet.build(items, given=given)
+    found, shown = set(), ""
+    for delta in deltas:
+        last, shown = shown, shown + delta
+        start = scan.window_start(shown, len(last)) if last else 0
+        found |= set(scan.stated(shown, start=start, skip=found))
+        assert set(_detect_all(shown, items, given)) <= found, (shown[-80:], found)
+    return found
+
+
+def test_a_delta_that_closes_a_math_span_rescans_from_its_opener():
+    item = _item("qh-ab", "alpha beta", reference="Two words of the alphabet.")
+    head = ["$alpha % " + "noise " * 30 + "\n beta ", *["filler word. "] * 200]
+    assert _detect_all("".join(head), [item]) == []
+    assert _detect_all("".join(head) + "$", [item]) == ["qh-ab"]
+    assert _relayed([*head, "$"], [item]) == {"qh-ab"}
+
+
+def test_a_closed_comment_joining_digits_is_caught_while_streaming():
+    item = _item("qh-k", "1000", reference="A thousand.", canonical="1000")
+    deltas = ["So $10%note\n", "00 ", *["tail word. "] * 200, "$"]
+    assert _detect_all("".join(deltas), [item]) == ["qh-k"]
+    assert _relayed(deltas, [item]) == {"qh-k"}
+
+
+def test_a_window_without_a_span_change_stays_bounded():
+    """Only a change of pairing rescans: a closed span long before the window
+    is not re-read."""
+    scan = ScanSet.build([_item("qh-x", "zeta potential")], given="")
+    text = "$x$ " + "filler word. " * 400
+    assert scan.window_start(text + "more", len(text)) > len(text) // 2
+
+
+def test_seeded_fuzz_closers_that_arrive_late_are_caught():
+    """An answer split by a comment (or by source the open span reads
+    otherwise), long filler, then the closer: every prefix's detect_leak hits
+    are found by the stream."""
+    rng = random.Random(1099)
+    splits = {
+        "qh-ab": ("alpha", "beta"),
+        "qh-k": ("10", "00"),
+        "qh-pv": ("P V", "= n R T"),
+    }
+    items = [
+        _item("qh-ab", "alpha beta", reference="Two words of the alphabet."),
+        _item("qh-k", "1000", reference="A thousand.", canonical="1000"),
+        _item("qh-pv", "PV = nRT", reference="The ideal gas law holds."),
+    ]
+    noise = ["% note", "%", " noise", r"\,", " ", "$$", "x"]
+    caught = 0
+    for _ in range(40):
+        first, second = splits[rng.choice(list(splits))]
+        middle = "".join(rng.choice(noise) for _ in range(rng.randint(0, 4)))
+        deltas = [f"So ${first}{middle}\n{second} "]
+        deltas += ["filler word. "] * rng.randint(30, 80)
+        deltas += [rng.choice(["$", "$ end.", "$$", " x$"])]
+        caught += bool(_relayed(deltas, items))
+    assert caught > 10, "the fuzz never reached a closer that changes the reading"

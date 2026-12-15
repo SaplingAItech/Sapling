@@ -84,7 +84,8 @@ from learning import leak, params
 from learning.checks import states_final_answer
 from learning import leak_views
 from learning.leak_views import TextViews
-from learning.tex_plain import Detexed
+from learning.tex_plain import Detexed, has_math
+from learning.tex_spans import math_spans
 
 _SENTENCE_END = re.compile(r"[.?!][\"'”’)\]]*\s+|\n+")
 
@@ -255,8 +256,14 @@ class ScanSet:
         its first character that comes from source past `upto`, and the
         window starts at the EARLIEST of the starts (a rendered one mapped to
         its source unit, then snapped as above). Source that renders to
-        nothing cannot outrun it."""
-        start = self._walk_back(text, upto)
+        nothing cannot outrun it.
+
+        A delta that changes the pairing of a math span opened before `upto`
+        (it closes an open span, or ends its paragraph) changes how the text
+        before the window reads in those views: a "%" comment is one only in
+        a closed span. The walk then also starts from that span's opener
+        (`_repaired`), so its whole reading is scanned again."""
+        start = min(self._walk_back(text, upto), self._repaired(text, upto))
         views = self._rendering(text)
         if views is None:
             return start
@@ -271,6 +278,21 @@ class ScanSet:
             if k < len(rendering.spans) and rendering.spans[k][0] < start:
                 start = self._snap(text, rendering.spans[k][0])
         return start
+
+    def _repaired(self, text: str, upto: int) -> int:
+        """Where a scan must start again because text[upto:] changed the
+        pairing of a math span opened before `upto`: the walk back from that
+        span's opener; `upto` when no such span changed (a bounded window)."""
+        if upto <= 0 or upto >= len(text) or not has_math(text):
+            return upto
+        before = [(s.opener, s.closer, s.closed) for s in math_spans(text[:upto])]
+        after = [(s.opener, s.closer, s.closed) for s in math_spans(text)]
+        k = 0
+        while k < len(before) and k < len(after) and before[k] == after[k]:
+            k += 1
+        openers = [spans[k][0][0] for spans in (before, after) if k < len(spans)]
+        first = min(openers, default=upto)
+        return self._walk_back(text, first) if first < upto else upto
 
     def _walk_back(self, text: str, upto: int) -> int:
         """`window_start` in one view: the reach, then the snap."""
