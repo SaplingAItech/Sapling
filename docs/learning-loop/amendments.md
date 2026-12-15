@@ -229,7 +229,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A105 | reveals | The served scan: a word-token window, a whole final pass, fail-closed errors | `backend/learning/served_scan.py::ScanSet` |
 | A125 | outside surfaces | AI surfaces outside the loop never see a posed item and never state its key | `backend/services/integrity_guard.py::open_guard` |
 | A151 | help ledger | Help asked after a locked quiz answer does not floor that answer (amends A99) | `backend/services/quiz/submission.py::_help_floor` |
-| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/tex_plain.py::detex` |
+| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered: three views (as written, as rendered, math spans as math), ASCII math folded to symbols, and a raw hit on markup or inside a rendered copy of `given` dismissed (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/leak_views.py`, `backend/learning/tex_plain.py::detex` |
 
 ### Cost and model routing (16)
 

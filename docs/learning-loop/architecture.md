@@ -153,7 +153,7 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/policy.py` | pure (listed) | Ceiling, evidence per rung, band control and verdicts, wheelspin, worked-example-first, prerequisite repair, model tier, context policy, isomorph choice. Typed state in, decisions out; never student text. |
 | `backend/learning/gates.py` | pure (listed) | Genuine attempt (standard and strict), rung unlock, the H6 gate, the hint offer. The only policy code that reads student text, through fixed phrase lists. |
 | `backend/learning/ladder.py` | pure (listed) | The rungs H0–H6, their intent text, the check pose and deterministic help content. |
-| `backend/learning/leak.py` | pure (listed) | Deterministic answer-leak detector (n-gram, final answer, stem rules) and the served path's span check (`leak_spans`). Every reader judges the text as written and as it renders (`tex_plain`, A173) and takes the union. It masks nothing in place: the unused stripper was removed (A142). |
+| `backend/learning/leak.py` | pure (listed) | Deterministic answer-leak detector (n-gram, final answer, stem rules) and the served path's span check (`leak_spans`). Every reader judges the text as written, as it renders and its math spans as math (`leak_views`, `tex_plain`, A173); a raw hit on markup the student never sees is dismissed. It masks nothing in place: the unused stripper was removed (A142). |
 | `backend/learning/turn_shape.py` | pure | The tutor's structured turn (`LoopTurnOut`, `LoopTurnOutV2`), its limits and rendering. |
 | `backend/learning/probe.py` | pure (listed) | The adaptive diagnostic: next item, stop rules, novice floor, summaries. |
 | `backend/learning/planner.py` | pure (listed) | Outer fringe, goal scope, the session plan. |
@@ -179,8 +179,9 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/answer_guard.py` | pure | The pre-grader guard: refuses text addressed to the grader, flags suspicion, detects disowned answers (A33, A97). |
 | `backend/learning/_confusables.py` | pure (generated) | Unicode look-alike table for the guard; regenerate with `backend/scripts/build_confusables.py`, never edit. |
 | `backend/learning/_number_words.py` | pure (data) | English number words for the strict leak mode. |
-| `backend/learning/served_scan.py` | pure | Compiles the per-turn scan of served text against open posed items (A101, A105); its window is measured in the source and in the rendering (A173). |
-| `backend/learning/tex_plain.py` | pure (listed) | LaTeX source read as the plain math a student sees rendered, with source spans (A173): what the leak detector's second view reads. Stdlib only; never raises. |
+| `backend/learning/served_scan.py` | pure | Compiles the per-turn scan of served text against open posed items (A101, A105); its window is measured in the source and in each rendering (A173). |
+| `backend/learning/tex_plain.py` | pure (listed) | LaTeX source read as the plain math a student sees rendered, with source spans and markup ranges (A173): what the leak detector's rendered and math views read. Stdlib only; never raises. |
+| `backend/learning/leak_views.py` | pure (listed) | How the leak detector's views read a text and a key (rendered, math, looks-like-math) and the dismissal tests (markup, rendered copies of `given`) (A173). |
 | `backend/learning/stem_match.py` | pure (listed) | Does a pasted text quote a posed item's stem (A125)? |
 | `backend/learning/help_ledger.py` | IO | Per-student help rows: what was served, the help floor, open poses (A93). |
 | `backend/learning/reveal_store.py` | IO | Durable reveals and fail-closed "unscanned" markers (A88). |
