@@ -3611,7 +3611,12 @@ def test_emit_helpers_reach_log_event_without_raising(monkeypatch):
     assert any(row["event_type"] == "zpd.offer" for _, batch in rows for row in batch)
 
 
-_PKG06_MODULES = ("policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events")
+# leak's parts (spec §13 A173: leak_views, leak_answer, leak_option, leak_served) are
+# the detector split by rule; reached through leak itself (and the served scan).
+_PKG06_MODULES = (
+    "policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events",
+    "leak_views", "leak_answer", "leak_option", "leak_served",
+)  # fmt: skip
 # PKG-06b (spec §14 row 06b; HANDOFF-06 "BudgetDecision.tier_ceiling reuses Tier"): the AI budget
 # imports policy's three type aliases, and nothing else from the PKG-06 layer. Matched per import
 # STATEMENT — `from learning.policy import <some of these names>`, absolute — so the bare module

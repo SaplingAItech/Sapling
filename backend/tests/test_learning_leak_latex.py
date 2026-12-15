@@ -76,7 +76,7 @@ def tex_reading_off():
     `given` is its own rendering — by IDENTITY, the detector before A173."""
     with pytest.MonkeyPatch.context() as mp:
         for name in ("differs", "has_tex", "has_math"):
-            mp.setattr(leak, name, _off)
+            mp.setattr(leak_views, name, _off)
         yield
 
 
@@ -855,7 +855,7 @@ def test_with_no_tex_anywhere_the_rendered_view_is_never_read(monkeypatch):
         for given in _GIVENS[:2]
     ]
     monkeypatch.setattr(leak_views, "detex", never)
-    monkeypatch.setattr(leak, "text_views", never)
+    monkeypatch.setattr(leak_views, "text_views", never)
     monkeypatch.setattr(leak, "_rendered_hits", lambda st, rules: never() if st.tex or not rules.plain else [])
     monkeypatch.setattr(leak, "_math_hits", lambda st, rules: never() if st.math else [])
     got = [
@@ -913,7 +913,7 @@ def test_a_seeded_fuzz_of_plain_text_is_the_raw_view():
 
 
 @pytest.mark.parametrize("final_answer", [r"\quad", r"\left", r"\displaystyle", r"\phantom{x}", r"\text"])
-def test_a_final_answer_that_renders_to_nothing_switches_the_rendered_view_off(final_answer, monkeypatch):
+def test_a_final_answer_that_renders_to_nothing_switches_the_rendered_view_off(final_answer):
     """The raw final answer has a token (the macro's name), the rendered one
     none: the rendered view finds nothing, and nothing new is raised."""
     item = dict(reference="x", final_answer=final_answer)
@@ -922,8 +922,12 @@ def test_a_final_answer_that_renders_to_nothing_switches_the_rendered_view_off(f
     name = final_answer.strip("\\").partition("{")[0]
     text = rf"Use ${final_answer} 6x^{{2}}$ and the word {name}."
     got = _all_readers(text, item, "")
-    monkeypatch.setattr(leak, "has_tex", lambda text: False)
-    assert got == _all_readers(text, item, "")  # the raw view alone
+    with tex_reading_off():
+        before = _all_readers(text, item, "")
+    # the raw view alone, but for a dismissed hit on the reference's "x" in
+    # "\\phantom{x}"; the key's own raw reading stands (DISMISSALS (c))
+    _check_superset((text, item, ""), got, before)
+    assert all(got["detect", strict].leaked for strict in (False, True))
 
 
 @pytest.mark.parametrize("final_answer", [None, "", "   ", "...", "$$", r"\(\)", "{}", "$ $"])

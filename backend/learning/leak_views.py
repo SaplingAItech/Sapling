@@ -18,6 +18,9 @@ source view the rendering contradicts:
                                  only when it looks like math
     looks_like_math(text)        the predicate behind that
     text_views(text) -> TextViews the emitted text's renderings, computed once
+    views_of(text) / markup_of(views)
+                                 the same, none for a text that is its own
+                                 rendering; the markup they carry
     in_markup(text, a, b, markup) / covered(a, b, cover) / coverage(runs, origin)
                                  the two dismissals (leak.py, DISMISSALS)
 
@@ -101,6 +104,19 @@ def text_views(text: str) -> TextViews:
     rendered = detex(text, marks=True, fold=True) if differs(text) else None
     math = detex(text, marks=True, math=True, fold=True) if has_math(text) else None
     return TextViews(rendered, math, has_tex(text))
+
+
+_NO_VIEWS = TextViews(None, None, False)
+
+
+def views_of(text: str) -> TextViews:
+    """The renderings of an emitted text (none for a text that is its own)."""
+    return text_views(text) if differs(text) else _NO_VIEWS
+
+
+def markup_of(views: TextViews) -> tuple[tuple[int, int], ...]:
+    """The markup of a text's renderings (none for a text with no rendering)."""
+    return views.seen.markup if views.seen is not None else ()
 
 
 def in_markup(text: str, start: int, end: int, markup: tuple[tuple[int, int], ...]) -> bool:

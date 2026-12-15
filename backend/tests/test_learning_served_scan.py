@@ -30,7 +30,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from learning import leak, params
+from learning import leak, leak_views, params
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from learning.ladder import Rung
 from learning.served_scan import ScanSet, form_chars, form_tokens
@@ -679,10 +679,9 @@ def _tex_reading_off():
     text, key and `given` is its own rendering (the detector before A173)."""
     off = lambda text: False  # noqa: E731
     with (
-        patch.object(leak, "differs", off),
-        patch.object(leak, "has_tex", off),
-        patch.object(leak, "has_math", off),
-        patch("learning.served_scan.differs", off),
+        patch.object(leak_views, "differs", off),
+        patch.object(leak_views, "has_tex", off),
+        patch.object(leak_views, "has_math", off),
     ):
         yield
 

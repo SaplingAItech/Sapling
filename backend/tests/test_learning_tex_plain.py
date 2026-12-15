@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from learning import tex_plain
+from learning import tex_plain, tex_tables
 from learning.checks import answer_run
 from learning.tex_plain import Detexed, detex, has_tex, plain
 
@@ -434,18 +434,24 @@ def test_a_latex_spelling_has_the_a34_tokens_of_its_plain_spelling(latex, plain_
 
 
 def test_the_module_is_pure_stdlib():
-    """No I/O and nothing of the app: the imports are `re`, `bisect` and
-    `typing` alone (learning.params would be allowed; it is not needed)."""
-    tree = ast.parse(Path(tex_plain.__file__).read_text())
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported |= {a.name for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            imported.add(node.module)
-    assert imported == {"__future__", "bisect", "re", "typing"}
-    calls = {getattr(n.func, "id", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-    assert not calls & {"open", "print", "eval", "exec", "__import__"}
+    """No I/O and nothing of the app: tex_plain imports `bisect`, `typing` and
+    its own tables (learning/tex_tables.py), which import `re` alone
+    (learning.params would be allowed; it is not needed)."""
+    allowed = {
+        tex_plain: {"__future__", "bisect", "typing", "learning.tex_tables"},
+        tex_tables: {"__future__", "re"},
+    }
+    for module, expected in allowed.items():
+        tree = ast.parse(Path(module.__file__).read_text())
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add(node.module)
+        assert imported == expected, module.__name__
+        calls = {getattr(n.func, "id", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        assert not calls & {"open", "print", "eval", "exec", "__import__"}
 
 
 # ── round 2: the rules the detector's math and folded views read ─────────────

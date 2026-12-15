@@ -82,7 +82,8 @@ from dataclasses import dataclass, field
 
 from learning import leak, params
 from learning.checks import states_final_answer
-from learning.leak_views import TextViews, differs, math_key, math_seen, seen, text_views
+from learning import leak_views
+from learning.leak_views import TextViews
 from learning.tex_plain import Detexed
 
 _SENTENCE_END = re.compile(r"[.?!][\"'”’)\]]*\s+|\n+")
@@ -120,12 +121,12 @@ def _spellings(text: str | None) -> tuple[str | None, ...]:
     """The spellings of a key (final answer, option text) the views of the
     rules are built from (spec §13 A173): as written, as rendered and as the
     math view reads it."""
-    return (text, seen(text), math_key(text)) if text is not None else (text,)
+    return (text, leak_views.seen(text), leak_views.math_key(text)) if text is not None else (text,)
 
 
 def _reference_spellings(text: str | None) -> tuple[str | None, ...]:
     """The same for a reference (the math view reads only its own spans as math)."""
-    return (text, seen(text), math_seen(text)) if differs(text) else (text,)
+    return (text, leak_views.seen(text), leak_views.math_seen(text)) if leak_views.differs(text) else (text,)
 
 
 def form_tokens(item) -> int:
@@ -224,11 +225,11 @@ class ScanSet:
         A173), None when it is its own (no TeX, no ASCII spelling the fold
         rewrites). Rendered whole — the rendering of a window is a slice of
         it, never a re-reading of a cut source — and once per text."""
-        if not differs(text):
+        if not leak_views.differs(text):
             return None
         cached = self._rendered
         if cached is None or cached[0] is not text and cached[0] != text:
-            cached = self._rendered = (text, text_views(text))
+            cached = self._rendered = (text, leak_views.text_views(text))
         return cached[1]
 
     def window_start(self, text: str, upto: int) -> int:

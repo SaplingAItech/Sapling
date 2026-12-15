@@ -181,6 +181,8 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/_number_words.py` | pure (data) | English number words for the strict leak mode. |
 | `backend/learning/served_scan.py` | pure | Compiles the per-turn scan of served text against open posed items (A101, A105); its window is measured in the source and in each rendering (A173). |
 | `backend/learning/tex_plain.py` | pure (listed) | LaTeX source read as the plain math a student sees rendered, with source spans and markup ranges (A173): what the leak detector's rendered and math views read. Stdlib only; never raises. |
+| `backend/learning/leak_option.py`, `leak_answer.py`, `leak_served.py` | pure (listed) | The leak detector's option rule, final-answer rule (numbers, inflections) and served-mode text preparation (provenance, answer position); `leak.py` re-exports their names (A173 split). |
+| `backend/learning/tex_tables.py` | pure (listed) | The tables `tex_plain` reads (control words, KaTeX macros, patterns, ASCII folds). |
 | `backend/learning/leak_views.py` | pure (listed) | How the leak detector's views read a text and a key (rendered, math, looks-like-math) and the dismissal tests (markup, rendered copies of `given`) (A173). |
 | `backend/learning/stem_match.py` | pure (listed) | Does a pasted text quote a posed item's stem (A125)? |
 | `backend/learning/help_ledger.py` | IO | Per-student help rows: what was served, the help floor, open poses (A93). |

@@ -40,6 +40,10 @@ PURE_MODULES = (
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
     "tex_plain.py",  # A173: LaTeX read as the plain math it renders as (text in, text + spans out)
     "leak_views.py",  # A173: how the leak detector's views read a text and a key (texts in, readings out)
+    "leak_answer.py",  # A34/A173: the leak detector's final-answer rule and its notations (text in, spans out)
+    "leak_option.py",  # A38: the leak detector's option rule (text in, spans out)
+    "leak_served.py",  # A101/A173: the leak detector's served-mode text preparation (texts in, tokens out)
+    "tex_tables.py",  # A173: the tables tex_plain reads (data only)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
     # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
