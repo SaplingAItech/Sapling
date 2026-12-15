@@ -157,6 +157,34 @@ describe.each(PROFILES)("dollar signs that are money (%s)", (profile) => {
   });
 });
 
+describe.each(PROFILES)("text that only looks like LaTeX math (%s)", (profile) => {
+  it("keeps an amount's $ a currency sign: a formula after it stays as written", () => {
+    const c = draw(R`It costs $5, so \(x\) is the price.`, profile);
+    expect(c.querySelector(".katex")).toBeNull();
+    expect(c.textContent).toBe("It costs $5, so (x) is the price.");
+  });
+
+  it("shows \\(5%\\) as (5%), where KaTeX would drop the percent as a TeX comment", () => {
+    const c = draw(R`Half is \(50%\), or \(50\%\).`, profile);
+    expect(sources(c)).toEqual([R`50\%`]);
+    expect(c.textContent).toContain("Half is (50%), or ");
+  });
+
+  it("keeps a fenced block after a list marker as code", () => {
+    const c = draw("- ~~~\n  \\(x\\)\n  ~~~", profile);
+    expect(c.querySelector(".katex")).toBeNull();
+    expect(c.querySelector("li pre code")?.textContent).toBe("\\(x\\)\n");
+  });
+});
+
+describe("a link whose destination holds an escaped parenthesis", () => {
+  it("links where Markdown says, with its label set as math", () => {
+    const c = draw(R`[\(f\)](https://example.com/wiki/F_\(m\))`, "rich");
+    expect(c.querySelector("a")?.getAttribute("href")).toBe("https://example.com/wiki/F_(m)");
+    expect(sources(c)).toEqual(["f"]);
+  });
+});
+
 describe.each(PROFILES)("a formula KaTeX cannot set (%s)", (profile) => {
   it("shows its source as text in the error token, and the rest of the message as usual", () => {
     const c = draw(R`Before $\frac{1}{$ and after, with $x^2$ still set.`, profile);

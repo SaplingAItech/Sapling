@@ -261,6 +261,107 @@ describe("normalizeMathDelimiters: a bracket Markdown escapes in prose is not ma
   });
 });
 
+describe("normalizeMathDelimiters: code, comments, links and dollars it must not cross", () => {
+  it("never closes math inside a fence: an opener whose closer lies in or past one stays", () => {
+    for (const src of [
+      "Prose \\(unclosed\n~~~\ncode \\) here\n~~~",
+      "Prose \\[unclosed\n```\ncode \\] here\n```",
+      "Prose $$unclosed\n~~~\ncode $$ here\n~~~",
+      "- item \\(x\n  ~~~\n  \\)\n  ~~~",
+      "> a \\(x\n> ```\n> \\)\n> ```",
+      "A `span\n~~~\n` \\(x\\)\n~~~",
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+    // the fence ends the paragraph: what follows it is read again
+    expect(norm("a \\(x\n~~~\nb\n~~~\n\\(y\\)")).toBe("a \\(x\n~~~\nb\n~~~\n$y$");
+    // math over several lines of one paragraph is still joined
+    expect(norm("\\[\nx = 1\n+ 2\n\\]")).toBe("$$x = 1 + 2$$");
+  });
+
+  it("a fence after a list marker or a block quote mark is code", () => {
+    for (const src of [
+      "- ~~~\n  \\(x\\)\n  ~~~",
+      "* ```\n  \\[ y \\]\n  ```",
+      "1. ~~~\n   \\(x\\)\n   ~~~",
+      "3) ```tex\n   \\(x\\)\n   ```",
+      "> - ~~~\n>   \\(x\\)\n>   ~~~",
+      "- > ~~~\n  > \\(x\\)\n  > ~~~",
+      "- - ~~~\n    \\(x\\)\n    ~~~",
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+    expect(norm("- ~~~\n  \\(x\\)\n  ~~~\n- \\(y\\)")).toBe("- ~~~\n  \\(x\\)\n  ~~~\n- $y$");
+    // a thematic break is not three list items: code under it is still code
+    expect(norm("* * *\n\n    \\(x\\)")).toBe("* * *\n\n    \\(x\\)");
+  });
+
+  it("a closer in a TeX comment does not close: KaTeX reads % as a comment, as TeX does", () => {
+    expect(norm("\\[\nx = 1 % hidden \\]\n+ 2\n\\]")).toBe("$$x = 1 + 2$$");
+    // `5%` is 5 to KaTeX: the closer is in the comment, so the source is kept
+    // and Markdown shows "(5%)", not a formula that drops the percent
+    expect(norm(R`Half is \(50%\), or \(50\%\).`)).toBe(R`Half is \(50%\), or $50\%$.`);
+    expect(norm("\\(5 %\n\\)")).toBe("$5$");
+  });
+
+  it("leaves a $$ that remark-math closes inside a TeX comment where remark-math closes it", () => {
+    const src = "So $$a % b $$ c\n+ d$$";
+    expect(norm(src)).toBe(src);
+  });
+
+  it("reads a whole character before an opener and in a reference: letters outside the BMP too", () => {
+    for (const src of [R`𝑓\(x\) and 𝑓\(x + 1\)`, R`𝐱\[i\]`, R`see \[𝑥\] and \[𝑥, 𝑦\]`, R`𝟙\(a\)`]) {
+      expect(norm(src)).toBe(src);
+    }
+    expect(norm(R`😀\(x\) and \[𝑥 + 𝑦\]`)).toBe(R`😀$x$ and $$𝑥 + 𝑦$$`);
+  });
+
+  it("leaves link destinations, titles, autolinks, bare URLs and HTML tags as written", () => {
+    for (const src of [
+      R`[open](https://example.com/\(foo\))`,
+      R`![plot](https://example.com/f\(x\).png)`,
+      R`[a](https://x/\(a\) "title \(b\)")`,
+      R`[a](<https://x/\(a\)>)`,
+      R`<https://example.com/\(foo\)>`,
+      R`See https://en.wikipedia.org/wiki/Function_\(mathematics\) for more.`,
+      R`See www.example.com/\(a\) too.`,
+      R`<a href="\(x\)">t</a>`,
+      R`[ref]: https://example.com/\(a\) "t \(b\)"`,
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+    // the label is text, and so is what follows the link
+    expect(norm(R`[\(x\)](https://x/\(a\)) and \(y\)`)).toBe(R`[$x$](https://x/\(a\)) and $y$`);
+    expect(norm(R`<https://x> \(y\)`)).toBe("<https://x> $y$");
+    // a footnote is prose, and a line that is not a definition is too
+    expect(norm(R`[^1]: See \(x\).`)).toBe("[^1]: See $x$.");
+    expect(norm(R`[a]: b \(x\) more`)).toBe("[a]: b $x$ more");
+    expect(norm(R`a < b and \(x\) > c`)).toBe("a < b and $x$ > c");
+  });
+
+  it("never writes a dollar that pairs with an unpaired one before it", () => {
+    for (const src of [
+      R`$\(x\)`,
+      R`\\$\(x\)`,
+      R`It costs $5, so \(x\) is the price.`,
+      R`$$ a and then \[ y + 1 \]`,
+      R`$a \(b\) c$`,
+    ]) {
+      expect(norm(src)).toBe(src);
+    }
+    // a pair closed before the opener is no danger
+    expect(norm(R`$a$\(b\)`)).toBe("$a$ $b$");
+    expect(norm(R`$a\\$\(b\)`)).toBe(R`$a\\$ $b$`);
+    expect(norm(R`$a\$\(b\)`)).toBe(R`$a\$ $b$`);
+    // an escaped dollar is not a delimiter at all
+    expect(norm(R`costs \$5, so \(x\)`)).toBe(R`costs \$5, so $x$`);
+    // a new list item is a new paragraph
+    expect(norm("- costs $5\n- \\(x\\)")).toBe("- costs $5\n- $x$");
+    // the closing $$ never touches a \$ at the end of the math
+    expect(norm(R`\[ x = \$ \]`)).toBe(R`$$x = \$ $$`);
+  });
+});
+
 /** A small deterministic generator (mulberry32), so a failure can be replayed. */
 function rng(seed: number): () => number {
   let a = seed;
@@ -276,6 +377,9 @@ const PIECES = [
   "\\(", "\\)", "\\[", "\\]", "\\\\", "\\", "$", "$$", "$$$", "\\$", "`", "``", "```", "~~~",
   "\n", "\n\n", "    ", "  ", " ", "> ", "- ", "1. ", "%", "x", "a = b", "\\frac{1}{2}", "&", "\t",
   "1", "S1", ", ", "-", "arr", "(", ")", "]", ":",
+  // fences after list markers and quotes, links, autolinks, HTML, URLs, comments, astral letters
+  "- ~~~", "1. ```", "> - ", "- > ", "* * *", "[a](", "](", "](<", "\"", "[r]: ", "[^1]: ", "[", "<",
+  "<https://", "<a ", ">", "https://x/", "www.", "\\%", "𝑓", "𝑥", "😀",
 ];
 
 describe("normalizeMathDelimiters: properties", () => {
@@ -290,6 +394,10 @@ describe("normalizeMathDelimiters: properties", () => {
       R`arr\[i\]\(a\)\[b + c\]`,
       "$$\\begin{bmatrix}\n1 & 2\n\\end{bmatrix}$$",
       "1. \\[\n   x\n   \\]\n\n    \\( y \\)",
+      R`$\(x\)`,
+      R`$a$\(b\)\[x = \$\]$c$`,
+      "- ~~~\n  \\(x\\)\n  ~~~\n\\(y\\)",
+      R`[\(x\)](https://x/\(a\)) 𝑓\(x\) \[𝑥\] <https://x/\(a\)> \(5%\)`,
     ]) {
       const once = norm(src);
       expect(norm(once)).toBe(once);
@@ -326,6 +434,21 @@ describe("normalizeMathDelimiters: properties", () => {
       " \\[1\\]".repeat(n), // references, each read and left
       "\\[" + "a".repeat(4 * n) + "\\]", // one long body that is not math
       "\\[" + "1, ".repeat(n) + "x = 1\\]", // a long list that turns out to be math
+      // (#1095 review) paths that read ahead for something other than a closer
+      "\\(x\\) " + "](<a ".repeat(n), // link destinations in <…> that never close
+      "\\(x\\) " + '[a](x "t '.repeat(n), // link titles that never close
+      "\\(x\\) " + "<a ".repeat(n), // tags that never close
+      "\\(x\\) " + "](".repeat(n), // destinations inside destinations
+      "\\(x\\) " + "https://x/\\( ".repeat(n), // bare URLs
+      "\\(x\\)\n" + ("[" + "a".repeat(60) + "\n").repeat(n / 15), // labels that are never definitions
+      "\\(x\\) " + "$ ".repeat(2 * n), // dollar math the source closes, each read past
+      "\\(x\\) " + "$$$ ".repeat(n), // dollar runs nothing closes
+      "$ " + "\\( x \\) ".repeat(n), // openers after an unpaired dollar
+      "\\[ a % \\]\n".repeat(n), // closers in TeX comments
+      ("\\( a\n" + "- ".repeat(50) + "b\n").repeat(n / 50), // list markers checked for a fence at each line
+      ("- ~~~\n  \\(x\\)\n  ~~~\n").repeat(n / 4), // fences after list markers
+      "𝑓\\(".repeat(n) + "x\\)", // astral letters before openers
+      "\\[" + "𝑥, ".repeat(n) + "\\]", // an astral reference list
     ];
     for (const src of hostile) {
       const started = performance.now();
