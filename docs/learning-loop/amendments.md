@@ -229,7 +229,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A105 | reveals | The served scan: a word-token window, a whole final pass, fail-closed errors | `backend/learning/served_scan.py::ScanSet` |
 | A125 | outside surfaces | AI surfaces outside the loop never see a posed item and never state its key | `backend/services/integrity_guard.py::open_guard` |
 | A151 | help ledger | Help asked after a locked quiz answer does not floor that answer (amends A99) | `backend/services/quiz/submission.py::_help_floor` |
-| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered: three views (as written, as rendered, math spans as math), ASCII math folded to symbols, and a raw hit on markup or inside a rendered copy of `given` dismissed (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/leak_views.py`, `backend/learning/tex_plain.py::detex` |
+| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered: three views (as written, as rendered, math spans as math), ASCII math folded to symbols, and a raw hit dismissed only inside a span the frontend certainly typesets (every token in markup, or inside a rendered copy of `given`), never on a key that holds TeX (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/leak_views.py`, `backend/learning/tex_plain.py::detex`, `backend/learning/tex_spans.py` |
 
 ### Cost and model routing (16)
 
@@ -677,5 +677,10 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
   LaTeX groups of #920's pinned gaps; the row lists the limits that remain
   (letter spacing, words for notation, the stem matcher and the drafting
   lints still read plain text). The tutor prompt's plain-text rule is not
-  changed by this row. Requested by Andres Lopez (2026-12-15), issue #920;
-  owner review in the PR.
+  changed by this row. A raw hit the rendering hides is dismissed only
+  where it certainly does: inside a math span the frontend pairs the same
+  way and KaTeX certainly typesets (`learning/tex_spans.py`, pinned to the
+  frontend's KaTeX by `tests/fixtures/katex_visibility.json`), every token in
+  markup, and never on a key that holds TeX; anything in doubt is read as
+  shown. Requested by Andres Lopez (2026-12-15), issue #920; owner review in
+  the PR.
