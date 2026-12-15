@@ -785,6 +785,24 @@ def test_letters_apart_in_math_never_spell_a_word_key(text, final_answer):
     assert v(text, final_answer) == ["none"] * 3
 
 
+@pytest.mark.parametrize(
+    "text, final_answer",
+    [
+        (r"The result is $\sin x y + z$.", "sin xy + z"),
+        (r"The result is $\cos x y + z$.", "cos xy + z"),
+        (r"So $\log x y = 3$ here.", "log xy = 3"),
+        (r"So $\max x y = 3$ here.", "max xy = 3"),
+        (r"So $x \equiv 3 \pmod{5}$.", "x ≡ 3 (mod 5)"),
+    ],
+)
+def test_an_operator_name_in_a_math_key_reads_as_the_emitted_math_does(text, final_answer):
+    """A key read as math keeps an operator name ("sin", "log", "mod") one
+    word, as the math view of the emitted text keeps "\\sin": letters apart
+    elsewhere ("xy" is "x y"), so the spaced letters are a leak."""
+    assert v(text, final_answer)[:2] == ["final_answer"] * 2, v(text, final_answer)
+    assert leak_views.math_key(final_answer).split()[0] in ("sin", "cos", "log", "max", "x")
+
+
 def test_two_letters_in_math_are_read_apart_an_accepted_over_match():
     """In a math span "2xy" is the product 2·x·y, so it holds the key "2x"
     as KaTeX sets it — the math view flags it (the plain "2xy" does not)."""

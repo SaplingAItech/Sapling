@@ -69,8 +69,9 @@ def looks_like_math(text: str | None) -> bool:
 
 def math_key(text: str | None) -> str:
     """A key (final answer, option text) read in the math view: its own math
-    spans as math; with none, as if it stood in one when it looks like math,
-    else as rendered."""
+    spans as math; with none, as if it stood in one when it looks like math
+    (tex_plain.read_as_math: an operator name such as "sin" stays one word,
+    as the emitted text's "\\sin" does), else as rendered."""
     if has_math(text):
         return math_seen(text)
     rendered = seen(text)

@@ -116,9 +116,11 @@ THREE OPTIONS, all off in `plain` (the leak detector sets them):
   "\\text{…}", "\\operatorname{…}", …) and outside the macro names kept as
   words ("\\sin"), source whitespace and the thin spaces ("\\,", "\\:",
   "\\;", "\\>", "\\!", "\\kern…") vanish and every letter stands apart (it is
-  followed by one space): "$PV=nRT$" and "$P V = n R T$" are both
-  "P V =n R T ", and "$10\\,000$" is "10000". "\\ ", "\\quad" and the other
-  wide spaces stay a space. Outside math spans nothing changes.
+  followed by one space) but an operator name, which KaTeX sets as one word
+  ("sin", "log", "mod": `_OPERATORS`, written "\\sin" or "sin"): "$PV=nRT$"
+  and "$P V = n R T$" are both "P V =n R T ", and "$10\\,000$" is "10000".
+  "\\ ", "\\quad" and the other wide spaces stay a space. Outside math spans
+  nothing changes.
 - `fold=True` writes the ASCII spellings of math as the symbols, on the
   rewritten text: a whole-word Greek name is its letter ("pi" → "π",
   "2pi" → "2π", "Delta" → "Δ"), ">=" "<=" "!=" "->" "=>" are "≥" "≤" "≠"
@@ -169,6 +171,7 @@ from learning.tex_spans import MathSpan, math_spans
 # KATEX_MACROS and _MAX_DEPTH are read through tex_plain (tests, the frontend twin)
 from learning.tex_tables import (  # noqa: F401
     _AFTER_WORD,
+    _APART_UNIT,
     _ARGUMENT,
     _ASCII_NAMES,
     _ASCII_SYMBOLS,
@@ -204,6 +207,7 @@ from learning.tex_tables import (  # noqa: F401
     _MAX_DEPTH,
     _MODULOS,
     _ONE_CAPITAL,
+    _OPERATORS,
     _ROOTS,
     _ROOT_INDEX,
     _SCRIPT_MARKS,
@@ -270,10 +274,24 @@ def _group(text: str) -> str:
     return text if not text or _SIMPLE.fullmatch(text) else f"({text})"
 
 
+def _apart_units(text: str, lo: int = 0, hi: int | None = None) -> list[tuple[int, int, str]]:
+    """`math=True`: text[lo:hi], characters no rule reads, as math sets them —
+    no whitespace, an operator name (`_OPERATORS`) one word, every other
+    letter apart; each unit is (its source start, its end, what it becomes),
+    a letter or a name followed by one space."""
+    units = []
+    for m in _APART_UNIT.finditer(text, lo, len(text) if hi is None else hi):
+        unit = m.group()
+        if unit in _OPERATORS:
+            units.append((m.start(), m.end(), unit + " "))
+            continue
+        units += [(m.start() + k, m.start() + k + 1, ch + " " if ch.isalpha() else ch) for k, ch in enumerate(unit)]
+    return units
+
+
 def _apart(text: str) -> str:
-    """`math=True`: characters no rule reads, as math sets them — no
-    whitespace, every letter followed by one space."""
-    return "".join(ch + " " if ch.isalpha() else ch for ch in text if not ch.isspace())
+    """`_apart_units`, as text."""
+    return "".join(piece for _, _, piece in _apart_units(text))
 
 
 class _Scan:
@@ -339,12 +357,10 @@ class _Scan:
             if spans is not None:
                 spans.extend((k, k + 1) for k in range(i, j))
             return
-        for k in range(i, j):
-            piece = _apart(self.src[k])
-            if piece:
-                out.append(piece)
-                if spans is not None:
-                    spans.extend([(k, k + 1)] * len(piece))
+        for a, b, piece in _apart_units(self.src, i, j):
+            out.append(piece)
+            if spans is not None:
+                spans.extend([(a, b)] * len(piece))
 
     def lexeme(self, i: int, hi: int, depth: int) -> tuple[str, int]:
         ch = self.src[i]
@@ -677,9 +693,11 @@ def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = Fa
 
 def read_as_math(text: str | None) -> str:
     """A plain text read as `math=True` reads a run inside a math span: no
-    whitespace, every letter followed by one space ("PV = nRT" is
-    "P V =n R T "). The leak detector reads a key that looks like math this
-    way (learning/leak_views.py); it holds no TeX to rewrite."""
+    whitespace, every letter followed by one space but an operator name kept
+    one word ("PV = nRT" is "P V =n R T ", "sin xy" is "sin x y "): the
+    one list, `_OPERATORS`, for a span's text and a key alike. The leak
+    detector reads a key that looks like math this way
+    (learning/leak_views.py); it holds no TeX to rewrite."""
     return _apart(text or "")
 
 

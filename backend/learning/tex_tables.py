@@ -48,6 +48,19 @@ _SYMBOLS = {
     "bmod": " mod ", "mod": " mod ", "limsup": " lim sup ", "liminf": " lim inf ",
     "lparen": "(", "rparen": ")", "surd": "√",
 }  # fmt: skip
+#: the operator names KaTeX sets upright as ONE word ("\sin x", "\log n",
+#: "\bmod"): the math reading (`math=True`) keeps such a name whole, written
+#: "\sin" or as a run of letters in a span, and so does a key read as math
+#: (tex_plain.read_as_math, learning/leak_views.math_key); every other letter
+#: stands apart
+_OPERATORS = frozenset(
+    {"sin", "cos", "tan", "sec", "csc", "cot", "arcsin", "arccos", "arctan", "sinh", "cosh",
+     "tanh", "coth", "log", "ln", "lg", "exp", "lim", "max", "min", "sup", "inf", "det", "dim",
+     "ker", "deg", "gcd", "arg", "hom", "mod"}
+)  # fmt: skip
+#: what `math=True` sets as a unit: a run of letters (one word if an operator
+#: name, else letters apart) or one other non-space character
+_APART_UNIT = re.compile(r"[^\W\d_]+|\S")
 _WIDE_SPACES = (
     "quad", "qquad", "enspace", "enskip", "space", "nobreakspace", "newline", "par",
     "operatorname",

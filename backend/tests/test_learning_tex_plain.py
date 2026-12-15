@@ -433,6 +433,24 @@ def test_a_latex_spelling_has_the_a34_tokens_of_its_plain_spelling(latex, plain_
     assert answer_run(plain(latex)) == answer_run(plain_spelling)
 
 
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        (r"$\sin x$", "sin x "),
+        ("$sin x$", "sin x "),  # a run spelling an operator name is one word too
+        (r"$\log xy$", "log x y "),
+        ("$xsin$", "x s i n "),  # a longer run is letters apart
+    ],
+)
+def test_math_keeps_an_operator_name_one_word(source, expected):
+    assert detex(source, math=True).text.split() == expected.split()
+
+
+def test_read_as_math_keeps_operator_names_whole():
+    assert tex_plain.read_as_math("sin xy + z") == "sin x y +z "
+    assert tex_plain.read_as_math("PV = nRT") == "P V =n R T "
+
+
 def test_the_module_is_pure_stdlib():
     """No I/O and nothing of the app: tex_plain imports `bisect`, `typing` and
     its own tables (learning/tex_tables.py), which import `re` alone
