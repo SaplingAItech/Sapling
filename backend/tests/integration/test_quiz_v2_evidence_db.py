@@ -59,6 +59,7 @@ def _serve_one_mc(*, key_source: str) -> str:
         },
         concept_node_id=NODE,
         question_hash=QUESTION_HASH,
+        recommended_ms=60_000,
         generation_meta={"gate": "verified", "key_source": key_source},
     )
     store.insert_items([store.item_row(item, key={"correct": [0]}, hints=[])])
