@@ -397,6 +397,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Keep uploaded originals: store each uploaded file encrypted (once "
             "per school), link it to the document, and reuse the text already "
             "read from identical files in the same school.", True),
+    # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
+    # originals, a step of the account purge pass. Deletes the R2 objects (and
+    # their document_blobs rows) that no document, live or in the Trash,
+    # links any more, past a 24 h grace. Global (user_id=None). Default off,
+    # no seed row: an admin turns it on once R2 is configured. Kill switch:
+    # SAPLING_FLAG_DOCUMENT_BLOB_GC=off. Server-only.
+    FlagDef("document_blob_gc", ("off", "on"),
+            "Daily job: delete uploaded originals (R2 objects) that no document, "
+            "live or in the Trash, links any more, after a 24 h grace. Global: "
+            "per-user rules and rollouts do not apply.", False),
     FlagDef("check_item_corroborated_keys", ("off", "on"),
             "Check items: a key counts as verified only when its cited passages "
             "come from two course-material documents by different uploaders; "
