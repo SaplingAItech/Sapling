@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from learning import tex_plain, tex_signatures, tex_spans, tex_tables
+from learning import tex_plain, tex_spans, tex_tables
 from learning.checks import answer_run
 from learning.tex_plain import Detexed, detex, has_tex, plain
 
@@ -440,8 +440,7 @@ def test_the_module_is_pure_stdlib():
     allowed = {
         tex_plain: {"__future__", "bisect", "typing", "learning.tex_spans", "learning.tex_tables"},
         tex_tables: {"__future__", "re"},
-        tex_spans: {"__future__", "bisect", "re", "typing", "learning.tex_signatures"},
-        tex_signatures: {"__future__", "re", "learning.tex_tables"},
+        tex_spans: {"__future__", "bisect", "re", "typing"},
     }
     for module, expected in allowed.items():
         tree = ast.parse(Path(module.__file__).read_text())
@@ -556,68 +555,6 @@ def test_fold_spans_cover_the_whole_ascii_spelling():
     assert out.spans[2] == (2, 4) and out.spans[4] == (5, 13)
 
 
-def _markup(source: str) -> list[str]:
-    return [source[a:b] for a, b in detex(source).markup]
-
-
-@pytest.mark.parametrize(
-    "source, expected",
-    [
-        # names of control words read as something else, with their backslash
-        (r"$\left(x\right)$", ["$\\left", "\\right", "$"]),
-        (r"$3 \times 4$", ["$", "\\times", "$"]),
-        (r"$\int \sum f\prime$", ["$\\int", "\\sum", "\\prime$"]),
-        (r"$\pi r$", ["$\\pi", "$"]),
-        (r"$\eps$", ["$\\eps$"]),
-        # math delimiters and braces
-        (r"$\frac{x}{2}$", ["$\\frac{", "}{", "}$"]),
-        (r"$${x}$$", ["$${", "}$$"]),
-        # arguments that render nothing, environment names, lengths, options, comments
-        (r"$\begin{aligned} a \end{aligned}$", ["$\\begin{aligned}", "\\end{aligned}$"]),
-        (r"$\begin{aligned} a \\[2pt] b \end{aligned}$", ["$\\begin{aligned}", "[2pt]", "\\end{aligned}$"]),
-        (r"$a \\[2pt] b$", ["$", "[2pt]", "$"]),  # a line break at the top of the span
-        (r"$a\hspace{2em}b$", ["$", "\\hspace{2em}", "$"]),
-        (r"$\textcolor{red}{x}$", ["$\\textcolor{red}{", "}$"]),
-        (r"$6\kern2mu x$", ["$", "\\kern2mu", "$"]),
-        ("$6 % note$", ["$", "% note$"]),
-        (r"$\left.x\right.$", ["$\\left.", "\\right.$"]),
-        # never: an unknown word, a macro that renders as its name, what shows
-        (r"$\sin x$", ["$", "$"]),
-        (r"$\Var x$", ["$", "$"]),
-        (r"$\R$", ["$", "$"]),
-        (r"$\{x\}$", ["$", "$"]),
-        # in doubt (module docstring, SURE): nothing is markup
-        (r"$x \tag{8}$", []),  # "\tag" needs display math: KaTeX shows the source
-        (r"$a {b \\[2pt] c}$", []),  # "\\" inside a group: the grammar does not vouch
-        (r"$x = \hspace{42} y$", []),  # a length with no unit
-        (r"$\left( x \phantom{42}$", []),  # an unbalanced "\left"
-        (r"$\textcolor{42}{x}$", []),  # no colour
-        (r"$x = \vspace{42} y$", []),  # a command KaTeX does not know
-        ("`$\\phantom{42}$` and $x$", []),  # a code span in the text
-        ("$x$ in | a table", []),
-        (r"\(x\) then $\phantom{42}$", []),  # the paragraph holds "\("
-        (r"\(x\)", []),  # "\(" is read as math, but never sure
-        ("$6% note\nx$", []),  # over two lines
-        (r"$\foo x$", []),  # an unknown word: KaTeX shows it in red
-        # outside math spans nothing is markup: the source is what is shown
-        (r"\frac{1}{2} and \left( \right)", []),
-        ("plain words, right and left", []),
-    ],
-)
-def test_markup_is_exactly_what_a_span_spells_and_does_not_show(source, expected):
-    assert _markup(source) == expected
-
-
-def test_markup_is_sorted_disjoint_and_inside_the_source():
-    rng = random.Random(1173)
-    for _ in range(3000):
-        source = "".join(rng.choice(_FRAGMENTS + ["\\pmod", "\\tag", "{red}", "\\textcolor", "\\kern"]) for _ in range(rng.randint(0, 24)))
-        last = -1
-        for a, b in detex(source).markup:
-            assert 0 <= a < b <= len(source) and a > last, (source, detex(source).markup)
-            last = b
-
-
 @pytest.mark.parametrize("options", [dict(), dict(marks=True), dict(math=True), dict(fold=True), dict(marks=True, math=True, fold=True)])
 def test_every_option_keeps_the_contract_on_fuzzed_input(options):
     rng = random.Random(2026)
@@ -631,7 +568,7 @@ def test_every_option_keeps_the_contract_on_fuzzed_input(options):
             assert 0 <= start < end <= len(source) and start >= prev[0] and end >= prev[1], (source, options)
             prev = (start, end)
         if not has_tex(source) and not (options.get("fold") and tex_plain.folds(source)):
-            assert out.text == source and out.markup == ()
+            assert out.text == source
         if not tex_plain.has_math(source):
             assert out == detex(source, marks=options.get("marks", False), fold=options.get("fold", False))
 

@@ -44,8 +44,7 @@ PURE_MODULES = (
     "leak_option.py",  # A38: the leak detector's option rule (text in, spans out)
     "leak_served.py",  # A101/A173: the leak detector's served-mode text preparation (texts in, tokens out)
     "tex_tables.py",  # A173: the tables tex_plain reads (data only)
-    "tex_spans.py",  # A173: a text's math spans and which the frontend typesets (text in, spans out)
-    "tex_signatures.py",  # A173: the KaTeX grammar's tables (data only)
+    "tex_spans.py",  # A173: a text's math spans, paired as remark-math pairs them (text in, spans out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
     # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner

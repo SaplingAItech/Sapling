@@ -8,11 +8,9 @@ writes rendered math (KaTeX, `$…$`) spells the same answers "$6 \\cdot x^{2}$"
 plain spellings the A34 tokenizer already understands; the detector then
 judges the source and this rewrite.
 
-    detex(text) -> Detexed(text, spans, markup, typeset)
-                                 the rewrite; per character of it, its
-                                 (start, end) in the source; the source
-                                 ranges that are markup only; the contents of
-                                 the sure math spans
+    detex(text) -> Detexed(text, spans)
+                                 the rewrite, and per character of it its
+                                 (start, end) in the source
     plain(text) -> str           detex(text or "").text
     has_tex(text) -> bool        False guarantees detex(text) is identity
     has_math(text) -> bool       the text opens a math span
@@ -79,7 +77,7 @@ stands, inside a math span or not, unless a rule names the span):
 - "\\begin{…}" and "\\end{…}" are dropped with their name (and the column
   spec of an array); between them "&" is a space. Elsewhere "&" is itself.
 - an argument that shows no text is dropped with its macro: "\\phantom{…}",
-  "\\label{…}", "\\color{…}", "\\hspace{…}" (`_HIDDEN_ARG`), the colour of
+  "\\color{…}", "\\hspace{…}" (`_HIDDEN_ARG`), the colour of
   "\\textcolor{…}{…}" and "\\colorbox{…}{…}", both colours of "\\fcolorbox"
   (`_COLOURED`) — only when its braces balance; an unclosed one stays.
 - in a CLOSED math span an unescaped "%" starts a comment: it and the rest of
@@ -136,24 +134,6 @@ cut never lands inside one. An unchanged character spans itself; "π" spans
 or a "^{…}" becomes spans that whole construct, nested ones included. Spans
 are monotone (starts and ends never decrease) and lie inside the source.
 
-MARKUP. `Detexed.markup` lists the source ranges of a SURE math span (one
-the frontend certainly typesets, learning/tex_spans.py) that are markup only — what the source spells and the rendering does not show:
-exactly (1) the delimiters that open and close the span, (2) its braces,
-(3) the name and backslash of a control word this module knows and renders as
-something other than that word ("\\frac", "\\times", "\\right", "\\text",
-"\\pi", "\\eps"; the "." of "\\left."), (4) an argument that shows no text
-(a "\\phantom{…}", a colour, a "\\kern" length, an environment's name, the
-"[2pt]" of a line break) and a comment. Never an unknown control word (its
-name stays readable: the rewrite fails toward matching), nor a macro that
-renders as its own name ("\\Var", "\\R"), nor anything that shows ("\\{",
-the "8" of "\\tag{8}"). Control symbols that render a space or nothing
-("\\,", "\\!", "\\\\") are not listed: they hold no letter or digit, so
-no token can lie in them. Outside math spans nothing is markup: TeX that is
-not in a span is not rendered, so the student reads its source; nor in a
-span in doubt (KaTeX may show it as source) or the open span at the end of a
-streamed text. The leak detector dismisses a hit of its source view only
-when every token of it lies in markup (learning/leak.py, DISMISSALS).
-
 KNOWN LIMITS (each is a miss or an over-read of the rewrite; the detector
 also reads the source):
 
@@ -167,8 +147,8 @@ also reads the source):
 - nesting deeper than _MAX_DEPTH constructs is kept as written (source text),
   not rewritten — a bound on the stack, never reached by real math.
 - "~" is itself (in math read as math, nothing). The pairing reads Markdown
-  only as far as learning/tex_spans.py says (paragraphs; code makes a span
-  in doubt, not literal).
+  only as far as learning/tex_spans.py says (paragraphs, not code, tables,
+  lists or links).
 - "\\not\\in", "\\not\\equiv" drop the "\\not" (only "\\not=" is negated).
 - environments are read as their cells in order; a matrix is not laid out.
 - definitions are not expanded: the body of a "\\def" / "\\gdef" /
@@ -246,10 +226,6 @@ from learning.tex_tables import (  # noqa: F401
 class Detexed(NamedTuple):
     text: str  # the plain-math rewrite of the source
     spans: list[tuple[int, int]]  # per character of `text`, its (start, end) in the SOURCE
-    # the source ranges, sorted and apart, that are markup only (module docstring, MARKUP)
-    markup: tuple[tuple[int, int], ...] = ()
-    # the content ranges of the SURE math spans (learning/tex_spans.py), in order
-    typeset: tuple[tuple[int, int], ...] = ()
 
 
 def has_tex(text: str | None) -> bool:
@@ -305,7 +281,7 @@ class _Scan:
     becomes, where the next one starts), the end always past its start."""
 
     __slots__ = ("src", "pairs", "environments", "marks", "apart", "math", "starts", "text_until",
-                 "markup", "expanding")  # fmt: skip
+                 "expanding")  # fmt: skip
 
     def __init__(self, src: str, marks: bool, apart: bool, math=None):
         self.src = src
@@ -316,10 +292,6 @@ class _Scan:
         self.math = math_spans(src) if math is None else math
         self.starts = [span.start for span in self.math]
         self.text_until = 0  # the end of the text wrapper being read, if any
-        # a sure span's delimiters are markup (module docstring, MARKUP)
-        self.markup: list[tuple[int, int]] = [
-            d for span in self.math if span.sure for d in (span.opener, span.closer) if d
-        ]
         self.expanding = math is not None  # the expansion of a frontend macro: it uses none
 
     # ── where the scan stands ────────────────────────────────────────────────
@@ -332,12 +304,6 @@ class _Scan:
     def as_math(self, i: int) -> bool:
         """`math=True`, and position `i` is set as math: in a span, outside a text wrapper."""
         return self.apart and i >= self.text_until and self.span_at(i) is not None
-
-    def mark_up(self, start: int, end: int) -> None:
-        """source[start:end] is markup only (module docstring) — inside a SURE math span."""
-        span = self.span_at(start) if end > start else None
-        if span is not None and span.sure:
-            self.markup.append((start, end))
 
     def thin(self, i: int) -> str:
         """A thin space at `i`: nothing where math is read as math, else one space."""
@@ -393,10 +359,7 @@ class _Scan:
     # ── one-character lexemes ────────────────────────────────────────────────
 
     def _dropped(self, i: int, hi: int, depth: int) -> tuple[str, int]:
-        """A brace or a dollar: it shows nothing (a dollar that delimits a
-        span is markup already; a brace is markup in a span)."""
-        if self.src[i] != "$":
-            self.mark_up(i, i + 1)
+        """A brace or a dollar: it shows nothing."""
         return "", i + 1
 
     def _tilde(self, i: int, hi: int, depth: int) -> tuple[str, int]:
@@ -416,7 +379,6 @@ class _Scan:
         limit = min(span.end, hi)
         m = _COMMENT_END.search(self.src, i, limit)
         end = max(m.end() if m else limit, i + 1)
-        self.mark_up(i, end)
         return "", end
 
     def _script(self, i: int, hi: int, depth: int) -> tuple[str, int]:
@@ -445,9 +407,7 @@ class _Scan:
             return "\\", i + 1  # a lone backslash at the end stays
         ch = src[i + 1]
         if ch == "\\":  # a line break, with its "*" and "[2pt]"
-            end = _LINE_BREAK_OPTION.match(src, i + 2, hi).end()
-            self.mark_up(i + 2, end)
-            return " ", end
+            return " ", _LINE_BREAK_OPTION.match(src, i + 2, hi).end()
         if ch in _THIN_SYMBOLS or ch == " ":  # KaTeX sets "1\\ 000" as 1000 reads
             return self.thin(i), i + 2
         return _CONTROL_SYMBOLS.get(ch, ch), i + 2
@@ -464,24 +424,17 @@ class _Scan:
 
     def word(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         """The control word `name`, spelled src[start:end]."""
-        named = end
         end = _AFTER_WORD.match(self.src, end, hi).end()
         if name in _TEXTUAL:
             self._text_scope(end, hi)
         if name in _MACROS and not self.expanding:
-            piece, end = self._macro(name, start, end, hi, depth)
-            if "".join(piece.split()) != name:  # "\Var" renders as its own name
-                self.mark_up(start, named)
-            return piece, end
+            return self._macro(name, start, end, hi, depth)
         reader = _WORD_READERS.get(name)
         if reader is not None:
-            self.mark_up(start, named)
             return reader(self, name, start, end, hi, depth)
         piece = _WORDS.get(name)
         if piece is None:
             return f" {name} ", end  # unknown: its name stays readable
-        if name not in "".join(piece.split()):  # "\mod" and "\limsup" show their names
-            self.mark_up(start, named)
         return (self.thin(start) if name in _THIN_SPACES else piece), end
 
     def _text_scope(self, i: int, hi: int) -> None:
@@ -501,9 +454,6 @@ class _Scan:
         if src[i] != "{":
             return (src[i], i + 1) if deep else self.lexeme(i, hi, depth + 1)
         close = min(self.pairs.get(i, hi), hi)
-        self.mark_up(i, i + 1)
-        if close < hi:
-            self.mark_up(close, close + 1)
         inner = src[i + 1 : close] if deep else self.convert(i + 1, close, depth + 1, None)
         return inner, min(close + 1, hi)
 
@@ -514,7 +464,6 @@ class _Scan:
         close = self.pairs.get(start) if start < hi and self.src[start] == "{" else None
         if close is None or close >= hi:
             return i
-        self.mark_up(start, close + 1)
         return close + 1
 
     def _space_before(self, i: int) -> str:
@@ -556,7 +505,6 @@ class _Scan:
         m = _ENVIRONMENT_NAME.match(self.src, end, hi)
         environment = ""
         if m:
-            self.mark_up(end, m.end())
             environment, end = m.group(1), m.end()
         if name == "begin":
             self.environments += 1
@@ -582,9 +530,7 @@ class _Scan:
         return self._marked(_BOX, end, hi, depth) or (" ", end)
 
     def _length(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
-        after = _LENGTH.match(self.src, end, hi).end()
-        self.mark_up(end, after)
-        return self.thin(start), after
+        return self.thin(start), _LENGTH.match(self.src, end, hi).end()
 
     def _modulo(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         body, end = self.arg(end, hi, depth)
@@ -596,7 +542,6 @@ class _Scan:
 
     def _delimiter_size(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         if end < hi and self.src[end] == ".":  # "\left." / "\right.": the null delimiter
-            self.mark_up(end, end + 1)
             end += 1
         return "", end
 
@@ -657,7 +602,7 @@ def _expansion(source: str, apart: bool) -> str:
     the table is read inside it). Cached: the table is small and fixed."""
     key = (source, apart)
     if key not in _EXPANSIONS:
-        scan = _Scan(source, False, apart, math=[MathSpan(0, len(source), True, False, (0, 0), None)])
+        scan = _Scan(source, False, apart, math=[MathSpan(0, len(source), True, (0, 0), None)])
         _EXPANSIONS[key] = scan.convert(0, len(source), 0, None)
     return _EXPANSIONS[key]
 
@@ -692,17 +637,6 @@ _WORD_READERS = {
 }
 
 
-def _merged(ranges: list[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
-    """`ranges` sorted, with touching and overlapping ones joined."""
-    out: list[tuple[int, int]] = []
-    for start, end in sorted(ranges):
-        if out and start <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], end))
-        else:
-            out.append((start, end))
-    return tuple(out)
-
-
 def _folded(seen: Detexed) -> Detexed:
     """`fold`: the ASCII spellings of math in `seen.text` written as the
     symbols, each symbol carrying the span of the whole spelling."""
@@ -727,7 +661,7 @@ def _folded(seen: Detexed) -> Detexed:
 
 def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = False) -> Detexed:
     """`text` read as the plain math it renders as (module docstring), with
-    the source span of every character and the source's markup ranges.
+    the source span of every character.
     Identity when `has_tex(text)` is False (and, with `fold`, `folds(text)`
     too). Never raises on a str. `marks`, `math`, `fold`: the leak detector's
     three options (module docstring, THREE OPTIONS)."""
@@ -735,8 +669,7 @@ def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = Fa
     if has_tex(text):
         spans: list[tuple[int, int]] = []
         scan = _Scan(text, marks, math)
-        typeset = tuple((span.start, span.end) for span in scan.math if span.sure)
-        seen = Detexed(scan.convert(0, len(text), 0, spans), spans, _merged(scan.markup), typeset)
+        seen = Detexed(scan.convert(0, len(text), 0, spans), spans)
     else:
         seen = Detexed(text, [(i, i + 1) for i in range(len(text))])
     return _folded(seen) if fold else seen

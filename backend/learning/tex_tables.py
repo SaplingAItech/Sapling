@@ -84,8 +84,8 @@ _WORDS: dict[str, str] = {
 _FRACTIONS = ("frac", "dfrac", "tfrac", "cfrac", "genfrac")
 _BINOMIALS = ("binom", "dbinom", "tbinom")
 _DELIMITER_SIZES = ("left", "right", "middle")
-# ("\label" and "\vspace" are not here: KaTeX does not support them and shows
-# them with their argument — tests/fixtures/katex_visibility.json)
+# ("\label" and "\vspace" are not here: the frontend's KaTeX does not support
+# them and shows them with their argument)
 _HIDDEN_ARG = ("phantom", "hphantom", "vphantom", "color", "hspace")
 #: a macro whose first argument(s) name a colour: how many, and whether what
 #: it colours is set as text
