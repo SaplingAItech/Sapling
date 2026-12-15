@@ -61,7 +61,9 @@ the fold rewrites, `leak_views.differs`):
   those renderings the window covers (`_window`), with the markup that lies
   there — never a re-reading of a cut source, which would read the tail of a
   cut "\\frac{x}{2}" as "x2". The dismissals (leak.py DISMISSALS) read the
-  window's markup and its rendered copies of `given`, so the scan stays
+  window's markup, its sure spans and its rendered copies of `given` (the
+  spans are paired over the WHOLE text, so a window never re-pairs them),
+  so the scan stays
   `detect_leak(strict=True, given=…)`'s twin.
 
 A text with no rendering takes none of these steps: its window and its scan
@@ -355,4 +357,5 @@ def _slice(rendering: Detexed | None, start: int) -> Detexed | None:
         k -= 1
     spans = [(max(a - start, 0), max(b - start, 0)) for a, b in rendering.spans[k:]]
     markup = tuple((max(a, start) - start, b - start) for a, b in rendering.markup if b > start)
-    return Detexed(rendering.text[k:], spans, markup)
+    typeset = tuple((max(a, start) - start, b - start) for a, b in rendering.typeset if b > start)
+    return Detexed(rendering.text[k:], spans, markup, typeset)

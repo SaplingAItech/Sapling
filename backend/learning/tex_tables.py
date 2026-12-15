@@ -46,6 +46,7 @@ _SYMBOLS = {
     "vert": "|", "lvert": "|", "rvert": "|", "mid": "|", "Vert": "‖", "lVert": "‖", "rVert": "‖",
     "lbrace": "{", "rbrace": "}", "lbrack": "[", "rbrack": "]", "backslash": "\\",
     "bmod": " mod ", "mod": " mod ", "limsup": " lim sup ", "liminf": " lim inf ",
+    "lparen": "(", "rparen": ")", "surd": "√",
 }  # fmt: skip
 _WIDE_SPACES = (
     "quad", "qquad", "enspace", "enskip", "space", "nobreakspace", "newline", "par",
@@ -80,10 +81,12 @@ _WORDS: dict[str, str] = {
     **dict.fromkeys(_DROPPED, ""),
     **dict.fromkeys(_WRAPPERS, ""),
 }
-_FRACTIONS = ("frac", "dfrac", "tfrac", "cfrac")
+_FRACTIONS = ("frac", "dfrac", "tfrac", "cfrac", "genfrac")
 _BINOMIALS = ("binom", "dbinom", "tbinom")
 _DELIMITER_SIZES = ("left", "right", "middle")
-_HIDDEN_ARG = ("phantom", "hphantom", "vphantom", "label", "color", "hspace", "vspace")
+# ("\label" and "\vspace" are not here: KaTeX does not support them and shows
+# them with their argument — tests/fixtures/katex_visibility.json)
+_HIDDEN_ARG = ("phantom", "hphantom", "vphantom", "color", "hspace")
 #: a macro whose first argument(s) name a colour: how many, and whether what
 #: it colours is set as text
 _COLOURED = {"textcolor": (1, False), "colorbox": (1, True), "fcolorbox": (2, True)}
@@ -158,11 +161,15 @@ _NUMBER = r"(?:[0-9]+\.?[0-9]*|\.[0-9]+)"
 _LINE_BREAK_OPTION = re.compile(rf"\*?(?:\[[ \t]*[-+]?{_NUMBER}[ \t]*[a-z]{{2}}[ \t]*\])?")
 # the length after "\kern" and its kin: "2pt", "-3mu", " 1em"
 _LENGTH = re.compile(rf"(?:[ \t]*[-+]?[ \t]*{_NUMBER}[ \t]*(?:[a-z]{{2}})?)?")
-_DIGIT_BEFORE = re.compile(r"[0-9](?:\s|\\[,!:;>])*\Z")
-_DIGIT_AFTER = re.compile(r"(?:\s|\\[,!:;>])*[0-9]")
+# A construct (a fraction, a root, a binomial, a braced script) is set off by a
+# space from a letter, a digit or another construct beside it (thin spaces and
+# a math delimiter between), so the rendering never glues two of them into one
+# token: "\frac{1}{2}\frac{1}{2}" is "1/2 1/2", "x^{3}\frac12" is "x^3 1/2".
+_CONSTRUCT_BEFORE = re.compile(r"[A-Za-z0-9}\])](?:\s|\\[,!:;> ]|\$)*\Z")
+_CONSTRUCT_AFTER = re.compile(r"(?:\s|\\[,!:;> ]|\$)*[A-Za-z0-9\\{]")
 _COMMENT_END = re.compile(r"\n[ \t]*")
 # Every character a rule reads; a run of anything else is copied as it stands.
-_SPECIAL = re.compile(r"[\\${}^_&%\x08\x0c\t\r\n]")
+_SPECIAL = re.compile(r"[\\${}^_&%~\x08\x0c\t\r\n]")
 
 # JSON-eaten escapes: the letter each control character was, and the tails that
 # complete a control word this module knows after TAB / CR / LF.
@@ -207,7 +214,7 @@ _ASCII_NAMES = {
     **{name: symbol for name, symbol in _ASCII_SYMBOLS.items() if name.isalpha()},
 }
 _FOLD = re.compile(
-    r"(?<![^\W\d_])(?:"
+    r"(?<![^\W\d_])(?<!lim )(?:"
     + "|".join(sorted(_ASCII_NAMES, key=len, reverse=True))
     + r")(?![^\W\d_])|>=|<=|!=|->|=>"
 )

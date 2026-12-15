@@ -8,17 +8,19 @@ writes rendered math (KaTeX, `$…$`) spells the same answers "$6 \\cdot x^{2}$"
 plain spellings the A34 tokenizer already understands; the detector then
 judges the source and this rewrite.
 
-    detex(text) -> Detexed(text, spans, markup)
+    detex(text) -> Detexed(text, spans, markup, typeset)
                                  the rewrite; per character of it, its
-                                 (start, end) in the source; and the source
-                                 ranges that are markup only
+                                 (start, end) in the source; the source
+                                 ranges that are markup only; the contents of
+                                 the sure math spans
     plain(text) -> str           detex(text or "").text
     has_tex(text) -> bool        False guarantees detex(text) is identity
     has_math(text) -> bool       the text opens a math span
     folds(text) -> bool          `fold=True` would change the text as it stands
     read_as_math(text) -> str    a plain text as `math=True` reads it in a span
 
-Stdlib only (its tables are learning/tex_tables.py), no I/O, one pass. It never raises on any str: an unbalanced
+Stdlib only (its tables are learning/tex_tables.py, its math spans
+learning/tex_spans.py), no I/O, one pass. It never raises on any str: an unbalanced
 brace, a lone backslash, a half-streamed macro ("\\fra"), control characters
 and nesting of any depth are all read as far as the rules below reach.
 
@@ -134,8 +136,8 @@ cut never lands inside one. An unchanged character spans itself; "π" spans
 or a "^{…}" becomes spans that whole construct, nested ones included. Spans
 are monotone (starts and ends never decrease) and lie inside the source.
 
-MARKUP. `Detexed.markup` lists the source ranges of a MATH SPAN that are
-markup only — what the source spells and the rendering does not show:
+MARKUP. `Detexed.markup` lists the source ranges of a SURE math span (one
+the frontend certainly typesets, learning/tex_spans.py) that are markup only — what the source spells and the rendering does not show:
 exactly (1) the delimiters that open and close the span, (2) its braces,
 (3) the name and backslash of a control word this module knows and renders as
 something other than that word ("\\frac", "\\times", "\\right", "\\text",
@@ -147,10 +149,10 @@ renders as its own name ("\\Var", "\\R"), nor anything that shows ("\\{",
 the "8" of "\\tag{8}"). Control symbols that render a space or nothing
 ("\\,", "\\!", "\\\\") are not listed: they hold no letter or digit, so
 no token can lie in them. Outside math spans nothing is markup: TeX that is
-not in a span is not rendered, so the student reads its source. A comment is
-one only in a closed span (the rule above); the rest is markup in the open
-span at the end of a streamed text too. The leak detector dismisses a hit of
-its source view whose token lies in markup (learning/leak.py).
+not in a span is not rendered, so the student reads its source; nor in a
+span in doubt (KaTeX may show it as source) or the open span at the end of a
+streamed text. The leak detector dismisses a hit of its source view only
+when every token of it lies in markup (learning/leak.py, DISMISSALS).
 
 KNOWN LIMITS (each is a miss or an over-read of the rewrite; the detector
 also reads the source):
@@ -164,7 +166,9 @@ also reads the source):
   the rewrite's to state.
 - nesting deeper than _MAX_DEPTH constructs is kept as written (source text),
   not rewritten — a bound on the stack, never reached by real math.
-- "~" is itself. Markdown is not read: a "$" inside a code span opens math.
+- "~" is itself (in math read as math, nothing). The pairing reads Markdown
+  only as far as learning/tex_spans.py says (paragraphs; code makes a span
+  in doubt, not literal).
 - "\\not\\in", "\\not\\equiv" drop the "\\not" (only "\\not=" is negated).
 - environments are read as their cells in order; a matrix is not laid out.
 - definitions are not expanded: the body of a "\\def" / "\\gdef" /
@@ -181,6 +185,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from typing import NamedTuple
 
+from learning.tex_spans import MathSpan, math_spans
 # KATEX_MACROS and _MAX_DEPTH are read through tex_plain (tests, the frontend twin)
 from learning.tex_tables import (  # noqa: F401
     _AFTER_WORD,
@@ -198,8 +203,8 @@ from learning.tex_tables import (  # noqa: F401
     _COMMENT_END,
     _CONTROL_SYMBOLS,
     _DELIMITER_SIZES,
-    _DIGIT_AFTER,
-    _DIGIT_BEFORE,
+    _CONSTRUCT_AFTER,
+    _CONSTRUCT_BEFORE,
     _DIGIT_LOOKBACK_CHARS,
     _DROPPED,
     _EATEN_KNOWN,
@@ -216,7 +221,6 @@ from learning.tex_tables import (  # noqa: F401
     _MACROS,
     _MARKED,
     _MARK_GROUP_MAX_CHARS,
-    _MATH_DELIMITER,
     _MAX_DEPTH,
     _MODULOS,
     _ONE_CAPITAL,
@@ -244,6 +248,8 @@ class Detexed(NamedTuple):
     spans: list[tuple[int, int]]  # per character of `text`, its (start, end) in the SOURCE
     # the source ranges, sorted and apart, that are markup only (module docstring, MARKUP)
     markup: tuple[tuple[int, int], ...] = ()
+    # the content ranges of the SURE math spans (learning/tex_spans.py), in order
+    typeset: tuple[tuple[int, int], ...] = ()
 
 
 def has_tex(text: str | None) -> bool:
@@ -281,36 +287,6 @@ def _brace_pairs(src: str) -> dict[int, int]:
     return pairs
 
 
-_CLOSERS = {"\\(": "\\)", "\\[": "\\]"}
-
-
-def _math_spans(src: str) -> tuple[list[tuple[int, int, bool]], list[tuple[int, int]]]:
-    """The math spans of `src`, each (content start, content end, closed),
-    paired as remark-math pairs dollars: a run of dollars opens a span that
-    the next run of the same length closes; "\\(" and "\\[" are closed by
-    their own closer. The last span may be unclosed: it reaches the end.
-    Second: the source ranges of the delimiters that open and close them."""
-    spans: list[tuple[int, int, bool]] = []
-    delimiters: list[tuple[int, int]] = []
-    closer, start = "", 0
-    for m in _MATH_DELIMITER.finditer(src):
-        token = m.group()
-        if not closer:
-            if token[0] == "$":
-                closer, start = token, m.end()
-            elif token in _CLOSERS:
-                closer, start = _CLOSERS[token], m.end()
-            if closer:
-                delimiters.append(m.span())
-        elif token == closer:
-            spans.append((start, m.start(), True))
-            delimiters.append(m.span())
-            closer = ""
-    if closer:
-        spans.append((start, len(src), False))
-    return spans, delimiters
-
-
 def _group(text: str) -> str:
     """An argument as it is written after "/", "√", "^" or "_": bare when it
     is one simple run, else in parentheses."""
@@ -337,26 +313,30 @@ class _Scan:
         self.environments = 0  # how many \begin are open: "&" is a cell break
         self.marks = marks
         self.apart = apart  # `math=True`: letters apart, no source whitespace, in math
-        self.math, delimiters = _math_spans(src) if math is None else (math, [])
-        self.starts = [span[0] for span in self.math]
+        self.math = math_spans(src) if math is None else math
+        self.starts = [span.start for span in self.math]
         self.text_until = 0  # the end of the text wrapper being read, if any
-        self.markup: list[tuple[int, int]] = delimiters
+        # a sure span's delimiters are markup (module docstring, MARKUP)
+        self.markup: list[tuple[int, int]] = [
+            d for span in self.math if span.sure for d in (span.opener, span.closer) if d
+        ]
         self.expanding = math is not None  # the expansion of a frontend macro: it uses none
 
     # ── where the scan stands ────────────────────────────────────────────────
 
-    def span_at(self, i: int) -> tuple[int, int, bool] | None:
+    def span_at(self, i: int) -> MathSpan | None:
         """The math span position `i` lies in, if any."""
         k = bisect_right(self.starts, i) - 1
-        return self.math[k] if k >= 0 and i < self.math[k][1] else None
+        return self.math[k] if k >= 0 and i < self.math[k].end else None
 
     def as_math(self, i: int) -> bool:
         """`math=True`, and position `i` is set as math: in a span, outside a text wrapper."""
         return self.apart and i >= self.text_until and self.span_at(i) is not None
 
     def mark_up(self, start: int, end: int) -> None:
-        """source[start:end] is markup only (module docstring) — inside a math span."""
-        if end > start and self.span_at(start) is not None:
+        """source[start:end] is markup only (module docstring) — inside a SURE math span."""
+        span = self.span_at(start) if end > start else None
+        if span is not None and span.sure:
             self.markup.append((start, end))
 
     def thin(self, i: int) -> str:
@@ -419,6 +399,11 @@ class _Scan:
             self.mark_up(i, i + 1)
         return "", i + 1
 
+    def _tilde(self, i: int, hi: int, depth: int) -> tuple[str, int]:
+        """"~" is a tie: in math read as math, a thin space (KaTeX sets
+        "1~000" as 1000 reads); anywhere else itself."""
+        return ("" if self.as_math(i) else "~"), i + 1
+
     def _cell(self, i: int, hi: int, depth: int) -> tuple[str, int]:
         return (" " if self.environments else "&"), i + 1
 
@@ -426,9 +411,9 @@ class _Scan:
         """In a CLOSED math span "%" starts a comment, to the end of its line
         or of the span; anywhere else it is itself."""
         span = self.span_at(i)
-        if span is None or not span[2]:
+        if span is None or not span.closed:
             return "%", i + 1
-        limit = min(span[1], hi)
+        limit = min(span.end, hi)
         m = _COMMENT_END.search(self.src, i, limit)
         end = max(m.end() if m else limit, i + 1)
         self.mark_up(i, end)
@@ -447,7 +432,7 @@ class _Scan:
         body = body.strip()
         if ch == "^" and body in _SCRIPT_MARKS:
             return _SCRIPT_MARKS[body], end
-        return (ch + _group(body) + self._digit_after(end, hi) if body else ""), end
+        return (ch + _group(body) + self._space_after(end, hi) if body else ""), end
 
     # ── control sequences ────────────────────────────────────────────────────
 
@@ -463,7 +448,7 @@ class _Scan:
             end = _LINE_BREAK_OPTION.match(src, i + 2, hi).end()
             self.mark_up(i + 2, end)
             return " ", end
-        if ch in _THIN_SYMBOLS:
+        if ch in _THIN_SYMBOLS or ch == " ":  # KaTeX sets "1\\ 000" as 1000 reads
             return self.thin(i), i + 2
         return _CONTROL_SYMBOLS.get(ch, ch), i + 2
 
@@ -495,7 +480,8 @@ class _Scan:
         piece = _WORDS.get(name)
         if piece is None:
             return f" {name} ", end  # unknown: its name stays readable
-        self.mark_up(start, named)
+        if name not in "".join(piece.split()):  # "\mod" and "\limsup" show their names
+            self.mark_up(start, named)
         return (self.thin(start) if name in _THIN_SPACES else piece), end
 
     def _text_scope(self, i: int, hi: int) -> None:
@@ -531,25 +517,31 @@ class _Scan:
         self.mark_up(start, close + 1)
         return close + 1
 
-    def _digit_before(self, i: int) -> str:
-        """A space when a digit stands right before the lexeme at `i` (thin
-        spaces between): the whole part of a mixed number is its own number."""
+    def _space_before(self, i: int) -> str:
+        """A space when a letter, a digit or a construct stands right before
+        the construct at `i` (thin spaces between): "2\\tfrac12" is the mixed
+        number "2 1/2", "\\frac12\\frac12" two fractions."""
         before = self.src[max(0, i - _DIGIT_LOOKBACK_CHARS) : i]
-        return " " if _DIGIT_BEFORE.search(before) else ""
+        return " " if _CONSTRUCT_BEFORE.search(before) else ""
 
-    def _digit_after(self, end: int, hi: int) -> str:
-        return " " if _DIGIT_AFTER.match(self.src, end, hi) else ""
+    def _space_after(self, end: int, hi: int) -> str:
+        """A space when a letter, a digit or another construct follows."""
+        return " " if _CONSTRUCT_AFTER.match(self.src, end, hi) else ""
 
     def _fraction(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
+        if name == "genfrac":  # its delimiters, rule thickness and style show no text
+            for _ in range(4):
+                end = self._skip_group(end, hi)
         top, end = self.arg(end, hi, depth)
         bottom, end = self.arg(end, hi, depth)
-        before, after = self._digit_before(start), self._digit_after(end, hi)
+        before, after = self._space_before(start), self._space_after(end, hi)
         return f"{before}{_group(top)}/{_group(bottom)}{after}", end
 
     def _binomial(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         top, end = self.arg(end, hi, depth)
         bottom, end = self.arg(end, hi, depth)
-        return f"({top.strip()} choose {bottom.strip()})", end
+        before, after = self._space_before(start), self._space_after(end, hi)
+        return f"{before}({top.strip()} choose {bottom.strip()}){after}", end
 
     def _root(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         index = ""
@@ -557,7 +549,8 @@ class _Scan:
         if m:
             index, end = m.group(1), m.end()
         body, end = self.arg(end, hi, depth)
-        return _ROOTS.get(index, f"({index})√") + _group(body) + self._digit_after(end, hi), end
+        piece = _ROOTS.get(index, f"({index})√") + _group(body)
+        return self._space_before(start) + piece + self._space_after(end, hi), end
 
     def _environment(self, name: str, start: int, end: int, hi: int, depth: int) -> tuple[str, int]:
         m = _ENVIRONMENT_NAME.match(self.src, end, hi)
@@ -664,7 +657,7 @@ def _expansion(source: str, apart: bool) -> str:
     the table is read inside it). Cached: the table is small and fixed."""
     key = (source, apart)
     if key not in _EXPANSIONS:
-        scan = _Scan(source, False, apart, math=[(0, len(source), True)])
+        scan = _Scan(source, False, apart, math=[MathSpan(0, len(source), True, False, (0, 0), None)])
         _EXPANSIONS[key] = scan.convert(0, len(source), 0, None)
     return _EXPANSIONS[key]
 
@@ -677,6 +670,7 @@ _READERS = {
     "^": _Scan._script,
     "_": _Scan._script,
     "&": _Scan._cell,
+    "~": _Scan._tilde,
     "%": _Scan._percent,
     **dict.fromkeys(_EATEN_LETTER, _Scan._eaten),
 }
@@ -728,7 +722,7 @@ def _folded(seen: Detexed) -> Detexed:
         return seen
     out.append(text[last:])
     new_spans.extend(spans[last:])
-    return Detexed("".join(out), new_spans, seen.markup)
+    return seen._replace(text="".join(out), spans=new_spans)
 
 
 def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = False) -> Detexed:
@@ -741,7 +735,8 @@ def detex(text: str, *, marks: bool = False, math: bool = False, fold: bool = Fa
     if has_tex(text):
         spans: list[tuple[int, int]] = []
         scan = _Scan(text, marks, math)
-        seen = Detexed(scan.convert(0, len(text), 0, spans), spans, _merged(scan.markup))
+        typeset = tuple((span.start, span.end) for span in scan.math if span.sure)
+        seen = Detexed(scan.convert(0, len(text), 0, spans), spans, _merged(scan.markup), typeset)
     else:
         seen = Detexed(text, [(i, i + 1) for i in range(len(text))])
     return _folded(seen) if fold else seen

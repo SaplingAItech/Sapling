@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from learning import tex_plain, tex_tables
+from learning import tex_plain, tex_signatures, tex_spans, tex_tables
 from learning.checks import answer_run
 from learning.tex_plain import Detexed, detex, has_tex, plain
 
@@ -102,7 +102,7 @@ from learning.tex_plain import Detexed, detex, has_tex, plain
         (r"\Bigl[ x \Bigr]", "[ x ]"),
         (r"\displaystyle x", "x"),
         (r"\textstyle x", "x"),
-        (r"\sum\limits_{i} x \nolimits", "∑_i x "),
+        (r"\sum\limits_{i} x \nolimits", "∑_i  x "),
         (r"\left. y \right|_{0}", " y |_0"),
         (r"\left\{ x \right\}", "{ x }"),
         # wrappers reduced to their contents
@@ -125,7 +125,7 @@ from learning.tex_plain import Detexed, detex, has_tex, plain
         # arguments that show no text
         (r"a\phantom{xyz}b", "a b"),
         (r"\textcolor{red}{x}", " x"),
-        (r"\label{eq:1} x", "  x"),
+        (r"\label{eq:1} x", " label eq:1 x"),  # KaTeX shows "\label" and its argument
         (r"\phantom{unclosed", " unclosed"),
         # an unknown control word keeps its name as a word
         (r"\sin x", " sin x"),
@@ -292,8 +292,8 @@ def test_spans_follow_checks_normalised_convention():
     """An unchanged character spans itself; every character a rewritten unit
     becomes spans the whole unit, so a cut never lands inside one."""
     out = detex(r"a\frac{1}{2}b")
-    assert out.text == "a1/2b"
-    assert out.spans == [(0, 1), (1, 12), (1, 12), (1, 12), (12, 13)]
+    assert out.text == "a 1/2 b"  # a construct is set off from a letter beside it
+    assert out.spans == [(0, 1), *[(1, 12)] * 5, (12, 13)]
     out = detex(r"2\pi r")
     assert out.text == "2πr" and out.spans == [(0, 1), (1, 5), (5, 6)]  # "\pi " with its space
     out = detex(r"x^{n-1}")
@@ -438,8 +438,10 @@ def test_the_module_is_pure_stdlib():
     its own tables (learning/tex_tables.py), which import `re` alone
     (learning.params would be allowed; it is not needed)."""
     allowed = {
-        tex_plain: {"__future__", "bisect", "typing", "learning.tex_tables"},
+        tex_plain: {"__future__", "bisect", "typing", "learning.tex_spans", "learning.tex_tables"},
         tex_tables: {"__future__", "re"},
+        tex_spans: {"__future__", "bisect", "re", "typing", "learning.tex_signatures"},
+        tex_signatures: {"__future__", "re", "learning.tex_tables"},
     }
     for module, expected in allowed.items():
         tree = ast.parse(Path(module.__file__).read_text())
@@ -503,7 +505,7 @@ def test_the_round_2_rewrite_rules(source, expected):
         (r"$F = m a$", "F =m a "),
         (r"$2 x y$", "2x y "),
         (r"$2xy$", "2x y "),
-        (r"$\frac{1}{2} m v^{2}$", "1/2m v ^2"),
+        (r"$\frac{1}{2} m v^{2}$", "1/2 m v ^2"),
         (r"$10\,000$", "10000"),
         (r"$10\!000$", "10000"),
         (r"$2\pi\,r$", "2π r "),
@@ -511,7 +513,8 @@ def test_the_round_2_rewrite_rules(source, expected):
         (r"$6\kern2mu x^2$", "6x ^2"),
         (r"$\sin x$", " sin x "),  # a kept macro name stays a word
         (r"$\text{is an}$ x", "is an x"),  # a text wrapper is text; outside spans nothing changes
-        (r"$x\ y$", "x  y "),  # a wide space stays a space
+        (r"$x\ y$", "x y "),  # a control space is thin in math ("1\ 000" is 1000)
+        (r"$1\ 000 + 1~000$", "1000+1000"),
         (r"$x\quad y$", "x  y "),
         ("no math here, PV = nRT", "no math here, PV = nRT"),
         (r"So $a_n$ and $i s$.", "So a _n  and i s ."),
@@ -568,23 +571,34 @@ def _markup(source: str) -> list[str]:
         (r"$\eps$", ["$\\eps$"]),
         # math delimiters and braces
         (r"$\frac{x}{2}$", ["$\\frac{", "}{", "}$"]),
-        (r"\(x\)", ["\\(", "\\)"]),
         (r"$${x}$$", ["$${", "}$$"]),
         # arguments that render nothing, environment names, lengths, options, comments
         (r"$\begin{aligned} a \end{aligned}$", ["$\\begin{aligned}", "\\end{aligned}$"]),
-        (r"$a \\[2pt] b$", ["$", "[2pt]", "$"]),
+        (r"$\begin{aligned} a \\[2pt] b \end{aligned}$", ["$\\begin{aligned}", "[2pt]", "\\end{aligned}$"]),
+        (r"$a \\[2pt] b$", ["$", "[2pt]", "$"]),  # a line break at the top of the span
         (r"$a\hspace{2em}b$", ["$", "\\hspace{2em}", "$"]),
         (r"$\textcolor{red}{x}$", ["$\\textcolor{red}{", "}$"]),
         (r"$6\kern2mu x$", ["$", "\\kern2mu", "$"]),
-        ("$6% note\nx$", ["$", "% note\n", "$"]),
+        ("$6 % note$", ["$", "% note$"]),
         (r"$\left.x\right.$", ["$\\left.", "\\right.$"]),
         # never: an unknown word, a macro that renders as its name, what shows
-        (r"$\foo x$", ["$", "$"]),
         (r"$\sin x$", ["$", "$"]),
         (r"$\Var x$", ["$", "$"]),
         (r"$\R$", ["$", "$"]),
         (r"$\{x\}$", ["$", "$"]),
-        (r"$x \tag{8}$", ["$", "\\tag{", "}$"]),  # the 8 shows
+        # in doubt (module docstring, SURE): nothing is markup
+        (r"$x \tag{8}$", []),  # "\tag" needs display math: KaTeX shows the source
+        (r"$a {b \\[2pt] c}$", []),  # "\\" inside a group: the grammar does not vouch
+        (r"$x = \hspace{42} y$", []),  # a length with no unit
+        (r"$\left( x \phantom{42}$", []),  # an unbalanced "\left"
+        (r"$\textcolor{42}{x}$", []),  # no colour
+        (r"$x = \vspace{42} y$", []),  # a command KaTeX does not know
+        ("`$\\phantom{42}$` and $x$", []),  # a code span in the text
+        ("$x$ in | a table", []),
+        (r"\(x\) then $\phantom{42}$", []),  # the paragraph holds "\("
+        (r"\(x\)", []),  # "\(" is read as math, but never sure
+        ("$6% note\nx$", []),  # over two lines
+        (r"$\foo x$", []),  # an unknown word: KaTeX shows it in red
         # outside math spans nothing is markup: the source is what is shown
         (r"\frac{1}{2} and \left( \right)", []),
         ("plain words, right and left", []),
