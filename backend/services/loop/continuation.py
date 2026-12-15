@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from typing import Any
 from pydantic_ai.messages import ModelRequest, ToolReturnPart
 from pydantic_ai.usage import RunUsage
 from agents import CONTINUATION_LIMITS
@@ -59,12 +60,14 @@ class ContinuationPlan:
     """What the tool-less continuation run is: its prompt, its `agent.run`
     kwargs (tools are removed by the caller's override) and its usage feature."""
 
-    prompt: str
+    #: The user prompt: the assembled text, or a sequence of image blocks
+    #: then the text when the turn carries screenshots.
+    prompt: Any
     run_kwargs: dict
     feature: str
 
 
-def continuation_plan(*, assembled: str, run_kwargs: dict, messages: list) -> ContinuationPlan:
+def continuation_plan(*, assembled, run_kwargs: dict, messages: list) -> ContinuationPlan:
     """The #646 continuation of a loop run that ended without a structured turn,
     as data (the route runs it; tests/evals/loop_tutor.py replays through it).
     It continues from the failed run's last tool results with the nudge under
@@ -123,7 +126,10 @@ async def _loop_continuation_text(turn, messages: list) -> str | None:
         # lowered its allowance. Replanning/rerouting would be a different turn.
         return None
     plan = continuation_plan(
-        assembled=turn.assembled, run_kwargs=turn.run_kwargs, messages=messages
+        # `turn.prompt`, not `turn.assembled`: a continuation with no tool
+        # results re-runs the turn, and re-running it without the screenshots
+        # would answer a different question than the student asked.
+        assembled=turn.prompt, run_kwargs=turn.run_kwargs, messages=messages
     )
     try:
         await asyncio.to_thread(_count_tutor_call, turn.user_id)  # #117

@@ -18,7 +18,7 @@ target the module that LOOKS UP the name now (``patch_loop`` in
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from models import (
     ActionBody,
     ChatBody,
@@ -219,6 +219,26 @@ async def chat(body: ChatBody, request: Request):
 @same_doc(loop_service.chat_stream)
 async def chat_stream(body: ChatBody, request: Request):
     return await loop_service.chat_stream(body, request)
+
+
+# The composer's screenshots (services/tutor_screenshots.py). The upload runs a
+# vision model to write the image's record, so it is a model route: its own
+# hourly budget, then the A20 rate limit. The read runs no model and writes
+# nothing, so it carries neither. Neither takes student-written text, so
+# neither is crisis-screened — what a student photographs is screened as the
+# material it is, by the turn that carries it.
+@router.post("/screenshot", dependencies=_rate_limited(abuse_limits.TUTOR_SCREENSHOT_UPLOAD))
+@same_doc(loop_service.upload_screenshot)
+async def upload_screenshot(
+    request: Request, user_id: str = Form(...), file: UploadFile = File(...),
+):
+    return await loop_service.upload_screenshot(user_id, file, request)
+
+
+@router.get("/screenshot/{image_id}")
+@same_doc(loop_service.read_screenshot)
+async def read_screenshot(request: Request, image_id: str, user_id: str = Query(...)):
+    return await loop_service.read_screenshot(user_id, image_id, request)
 
 
 # crisis support: a crisis answer leaves the item posed and ungraded (no claim, no evidence)

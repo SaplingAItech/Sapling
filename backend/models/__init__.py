@@ -29,6 +29,10 @@ SESSION_NAME_MAX = 120
 #: Library files one tutor message carries (the composer's "+",
 #: services/tutor_attachments.py).
 ATTACHED_DOCUMENTS_MAX = 5
+#: Screenshots one tutor message may carry (services/tutor_screenshots.py).
+#: Lower than the file cap on purpose: each image costs about `w * h / 750`
+#: tokens — four at the stored 1568 px ceiling is already ~6k of one turn.
+ATTACHED_SCREENSHOTS_MAX = 4
 #: One study-room message.
 ROOM_MESSAGE_MAX = 4000
 #: A profile bio.
@@ -101,6 +105,8 @@ class StartSessionBody(BaseModel):
     message: Optional[str] = Field(default=None, max_length=CHAT_MESSAGE_MAX)
     # The Library files that first message carries (ChatBody.document_ids).
     document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+    # The screenshots that first message carries (ChatBody.image_ids).
+    image_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_SCREENSHOTS_MAX)
 
     @model_validator(mode="after")
     def _quiz_ask_names_its_question(self) -> "StartSessionBody":
@@ -108,7 +114,7 @@ class StartSessionBody(BaseModel):
             raise ValueError("a quiz_ask session names its quiz_attempt_id and quiz_question_index")
         if self.message is not None and self.origin != "just_ask":
             raise ValueError("only a just_ask chat starts on the student's message")
-        if self.document_ids and self.message is None:
+        if (self.document_ids or self.image_ids) and self.message is None:
             raise ValueError("files are attached to a just_ask chat's first message")
         return self
 
@@ -139,6 +145,12 @@ class ChatBody(BaseModel):
     # composer's "+"): ids only. The server reads each as the student's own
     # live document or refuses the turn (services/tutor_attachments.py).
     document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+    # Screenshots the student attached to this message: ids of their own
+    # `tutor_screenshots` rows, uploaded a moment earlier. The server reads
+    # each as the student's own live row or refuses the turn
+    # (services/tutor_screenshots.py); the image rides THIS turn as a content
+    # block, and later turns read its text record instead.
+    image_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_SCREENSHOTS_MAX)
 
     @model_validator(mode="after")
     def _quotes_a_whole_question(self) -> "ChatBody":
