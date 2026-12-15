@@ -35,17 +35,17 @@
     "scripts/learning_release_verify.py": 959,
     "scripts/security/clov_injection_suite.py": 1059,
     "services/academics.py": 830,
-    "services/account_bundle.py": 1314,
+    "services/account_bundle.py": 1285,
     "services/admin/analytics/learning_loop.py": 803,
     "services/ai_budget.py": 899,
     "services/check_item_service.py": 4634,
     "services/crisis_support.py": 850,
     "services/decisions.py": 1166,
     "services/document_indexing.py": 884,
-    "services/document_jobs.py": 1080,
+    "services/document_jobs.py": 1035,
     "services/email_service.py": 802,
     "services/events_service.py": 1235,
-    "services/feature_flags.py": 1299,
+    "services/feature_flags.py": 1183,
     "services/flashcards/importing.py": 842,
     "services/gradescope/client.py": 869,
     "services/graph_service.py": 2034,
@@ -60,6 +60,6 @@
     "services/quiz_v2/sessions.py": 1300,
     "services/quiz_v2/store.py": 947,
     "services/quiz_v2/wire.py": 2466,
-    "services/rag_service.py": 1370
+    "services/rag_service.py": 1345
   }
 }
