@@ -69,6 +69,7 @@ from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
+from services.documents.errors import OriginalBlocked
 from db.scope import (
     ScopeUnavailable,
     ScopedAccessDenied,
@@ -553,6 +554,23 @@ async def llm_budget_exceeded_handler(request: Request, exc: LLMBudgetExceeded):
     if rid:
         headers["X-Request-ID"] = rid
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
+
+
+# #1087: an upload of bytes on the takedown blocklist (document_blob_blocks),
+# raised before anything is stored or extracted, by either upload route
+# (services/documents/intake.py). 451 Unavailable For Legal Reasons.
+class _CodedHTTPException(StarletteHTTPException):
+    """An HTTP answer with a typed `error.code` in its body (error_content)."""
+
+    def __init__(self, status_code: int, detail: str, code: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(OriginalBlocked)
+async def original_blocked_handler(request: Request, exc: OriginalBlocked):
+    return await http_exception_handler(
+        request, _CodedHTTPException(OriginalBlocked.STATUS, exc.detail, OriginalBlocked.CODE))
 
 
 @app.exception_handler(Exception)

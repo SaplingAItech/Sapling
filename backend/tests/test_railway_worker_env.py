@@ -57,6 +57,8 @@ WORKER_PATH_MODULES = (
     "services/concept_prereqs.py",
     "services/ai_budget.py",
     "agents/check_items*.py",
+    # #1087: document.process keeps the upload's original (R2)
+    "services/blob_store.py",
 )
 
 #: Read in those modules but not on a worker's path, or not the API's to share.

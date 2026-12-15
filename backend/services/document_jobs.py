@@ -80,6 +80,8 @@ from db.connection import table
 from db.scope import runs_as_service
 from services import jobs, llm_budget, staged_jobs
 from services.agent_events import SaplingEvent
+from services.documents.errors import OriginalBlocked
+from services.documents.intake import NOTHING, OriginalIntake, take_original_sync
 from services.documents.page_count import page_count_of
 from services.documents_read import saved_document
 from services.encryption import bind, decrypt_bytes, decrypt_json, encrypt_bytes, encrypt_json
@@ -152,6 +154,9 @@ ERR_ABANDONED = "abandoned"
 #: #119: the per-user LLM budget refused the upload's model work (agents or
 #: vision OCR). The stream says when it resets; /upload/sync answers 429.
 ERR_BUDGET = "llm_budget"
+#: #1087: the bytes are on the takedown blocklist (document_blob_blocks);
+#: /upload/sync answers 451, the stream says why.
+ERR_BLOCKED = "blocked"
 
 _STATUS_COLUMNS = "id,user_id,request_id,stage,progress,error_code,document_id,job_id,updated_at"
 #: The staged-job machinery (services/staged_jobs.py): the owner tokens live
@@ -624,6 +629,7 @@ def _error_message(code: str | None) -> str:
     if code == ERR_BUDGET:
         return llm_budget.user_message(llm_budget.next_reset())
     return {
+        ERR_BLOCKED: OriginalBlocked.DETAIL,
         ERR_UNREADABLE: docs.UNREADABLE_DOCUMENT_DETAIL,
         ERR_EXTRACT: "Could not read this document. Please try a different file.",
         ERR_PERSIST: "The document was processed but could not be saved. "
@@ -899,27 +905,11 @@ def _process(row: dict, run: _Run) -> None:
             concept_count=len(notes) if isinstance(notes, list) else 0)
         return
 
-    if not row.get("file_data"):
-        _finish_failed(run, ERR_NO_FILE)
-        return
+    read = _read_text(row, run, docs)
+    if read is None:
+        return  # recorded failed
+    file_bytes, text, original = read
     filename = row.get("file_name") or ""
-    try:
-        file_bytes = decrypt_bytes(
-            row["file_data"], bind=bind("document_uploads", "file_data", upload_id))
-        text = docs.extract_text_from_file(file_bytes, filename, row.get("content_type") or "")
-    except Exception as exc:
-        if budget_error_in(exc) is not None:
-            logger.warning("document.process: LLM budget refused OCR for upload %s", upload_id)
-            _finish_failed(run, ERR_BUDGET)
-            return
-        logger.exception("document.process: extraction failed for upload %s", upload_id)
-        _finish_failed(run, ERR_EXTRACT)
-        return
-    if not docs._has_usable_text(text):
-        logger.warning("document.process: %d usable chars for upload %s - unreadable",
-                       len((text or "").strip()), upload_id)
-        _finish_failed(run, ERR_UNREADABLE)
-        return
     run.advance(CLASSIFYING, char_count=len(text))
 
     from agents._run import run_agent_sync
@@ -958,6 +948,7 @@ def _process(row: dict, run: _Run) -> None:
                 char_count=len(text), extracted_text=text,
                 page_count=page_count_of(
                     file_bytes, filename, row.get("content_type") or ""),
+                blob_sha256=original.sha256,
             )
             fresh = True
         except Exception:
@@ -982,6 +973,44 @@ def _process(row: dict, run: _Run) -> None:
         _post_roll(docs, user_id=user_id, offering_id=offering_id, doc_id=doc_id,
                    course_id=course_id,
                    concept_names=[c.name for c in result.concepts.concepts])
+
+
+def _read_text(row: dict, run: _Run, docs) -> tuple[bytes, str, OriginalIntake] | None:
+    """The staged bytes, their text and the upload's original (#1087:
+    services/documents/intake.py keeps it and may hand back text already
+    extracted from the same bytes in the same school, which skips OCR). None
+    once the row has been recorded failed (no file, blocklisted bytes, an
+    extraction failure or nothing readable)."""
+    upload_id = row["id"]
+    if not row.get("file_data"):
+        _finish_failed(run, ERR_NO_FILE)
+        return None
+    filename = row.get("file_name") or ""
+    content_type = row.get("content_type") or ""
+    original: OriginalIntake = NOTHING
+    try:
+        file_bytes = decrypt_bytes(
+            row["file_data"], bind=bind("document_uploads", "file_data", upload_id))
+        original = take_original_sync(user_id=row["user_id"], offering_id=row.get("offering_id"),
+                                      data=file_bytes, mime_type=content_type)
+        text = original.text or docs.extract_text_from_file(file_bytes, filename, content_type)
+    except OriginalBlocked:
+        _finish_failed(run, ERR_BLOCKED)
+        return None
+    except Exception as exc:
+        if budget_error_in(exc) is not None:
+            logger.warning("document.process: LLM budget refused OCR for upload %s", upload_id)
+            _finish_failed(run, ERR_BUDGET)
+            return None
+        logger.exception("document.process: extraction failed for upload %s", upload_id)
+        _finish_failed(run, ERR_EXTRACT)
+        return None
+    if not docs._has_usable_text(text):
+        logger.warning("document.process: %d usable chars for upload %s - unreadable",
+                       len((text or "").strip()), upload_id)
+        _finish_failed(run, ERR_UNREADABLE)
+        return None
+    return file_bytes, text, original
 
 
 def _done(run: _Run, doc_id: str, stored: dict, **progress: Any) -> None:
@@ -1077,4 +1106,6 @@ async def sync_via_queue(**stage_kwargs: Any) -> dict | None:
         )
     if code in (ERR_UNREADABLE, ERR_EXTRACT):
         raise HTTPException(status_code=422, detail=_error_message(code))
+    if code == ERR_BLOCKED:  # #1087: the inline route's answer (main.py)
+        raise OriginalBlocked(OriginalBlocked.DETAIL)
     raise HTTPException(status_code=502, detail=docs.UPLOAD_FAILED_DETAIL)
