@@ -333,7 +333,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "(not granted to authenticated); caller checked ownership",
     ("services/documents/persistence.py", "_persist_document", "service_scope"):
         "the upload's documents insert carries the server's share decision (shareability, its "
-        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
+        "confidence, share_block_reason), the index_* queue columns and the kept original's "
+        "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/originals.py", "_svc", "service_scope"):
+        "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
+        "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
+        "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",

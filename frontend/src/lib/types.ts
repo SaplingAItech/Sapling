@@ -183,6 +183,12 @@ export interface Document {
   check_items_status?: CheckItemsStatus | null;
   /** Set only on the Trash read. */
   deleted_at?: string | null;
+  /**
+   * Sapling kept the uploaded file (flag `document_originals`, #1087), so the
+   * owner can open it again (`documentOriginalUrl`). Absent = false: older
+   * documents and uploads made while the flag was off have no original.
+   */
+  has_original?: boolean;
 }
 
 /** A named box inside a course that holds documents. */

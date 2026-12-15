@@ -47,6 +47,7 @@ from routes.flags import router as flags_router
 from routes.admin import router as admin_router
 from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
+from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_passkeys import router as admin_passkeys_router
@@ -70,6 +71,7 @@ from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
+from services.documents.errors import OriginalBlocked
 from db.scope import (
     ScopeUnavailable,
     ScopedAccessDenied,
@@ -556,6 +558,23 @@ async def llm_budget_exceeded_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
+# #1087: an upload of bytes on the takedown blocklist (document_blob_blocks),
+# raised before anything is stored or extracted, by either upload route
+# (services/documents/intake.py). 451 Unavailable For Legal Reasons.
+class _CodedHTTPException(StarletteHTTPException):
+    """An HTTP answer with a typed `error.code` in its body (error_content)."""
+
+    def __init__(self, status_code: int, detail: str, code: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(OriginalBlocked)
+async def original_blocked_handler(request: Request, exc: OriginalBlocked):
+    return await http_exception_handler(
+        request, _CodedHTTPException(OriginalBlocked.STATUS, exc.detail, OriginalBlocked.CODE))
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logging.getLogger("main").exception("Unhandled exception")
@@ -649,6 +668,8 @@ app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
 # checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
 app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
+# #1087: a student's own uploaded original (documents.py is at its line cap).
+app.include_router(document_originals_router, prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
