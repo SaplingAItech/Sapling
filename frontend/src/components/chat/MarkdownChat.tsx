@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -20,6 +20,8 @@ import {
 import { MermaidBlock } from "./MermaidBlock";
 import { FunctionPlot } from "./FunctionPlot";
 import { INERT_COMPONENTS, type MarkdownProfile } from "./inertMarkdown";
+import { normalizeMathDelimiters } from "./mathDelimiters";
+import { remarkDollarDisplayMath } from "./displayMath";
 import { GEOGEBRA_ORIGIN } from "@/lib/securityHeaders";
 import styles from "./MarkdownChat.module.css";
 
@@ -345,13 +347,20 @@ export const MarkdownChat = React.memo(function MarkdownChat({
   profile?: MarkdownProfile;
 }) {
   const inert = profile === "inert";
+  // `\(…\)` and `\[…\]` as the `$` delimiters remark-math reads (both
+  // profiles). A row whose text is missing at runtime is passed on as it came:
+  // react-markdown draws nothing for it.
+  const markdown = useMemo(
+    () => (typeof children === "string" ? normalizeMathDelimiters(children) : children),
+    [children],
+  );
   return (
     <div className="leading-[1.55]">
       <ReactMarkdown
         remarkPlugins={
           inert
-            ? [remarkGfm, remarkMath] // a "::geogebra{…}" line stays text
-            : [remarkGfm, remarkMath, remarkDirective, remarkSaplingDirectives]
+            ? [remarkGfm, remarkMath, remarkDollarDisplayMath] // a "::geogebra{…}" line stays text
+            : [remarkGfm, remarkMath, remarkDollarDisplayMath, remarkDirective, remarkSaplingDirectives]
         }
         rehypePlugins={[
           // Z32: inert, a fresh copy of the pristine table per render
@@ -365,7 +374,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
             : { ...COMPONENTS, ...(components || {}) }
         }
       >
-        {children}
+        {markdown}
       </ReactMarkdown>
     </div>
   );
