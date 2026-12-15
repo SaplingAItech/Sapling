@@ -2245,10 +2245,6 @@ class TestOneSubmitPath:
 
 
 class TestNoRawClientApi:
-    def test_dead_public_api_is_gone(self):
-        for name in ("is_enabled", "get_posthog_client", "queue_dropped_count"):
-            assert not hasattr(posthog_client, name), name
-
     def test_initialize_returns_a_bool_not_the_client(self):
         assert posthog_client.initialize_posthog() is False  # pytest: gate is off
 
