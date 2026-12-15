@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import copy
 import io
+import random
 
 import pytest
 from fastapi import HTTPException
-from PIL import Image
+from PIL import Image, ImageDraw
 from pydantic import ValidationError
 from pydantic_ai import BinaryContent
 
@@ -119,9 +120,9 @@ def test_the_request_bodies_cap_and_place_the_ids():
 # ── normalise: the bounds an image block is sent under ──────────────────────
 
 
-def test_a_big_screenshot_is_scaled_to_the_long_edge_and_stored_as_png():
+def test_a_big_screenshot_is_scaled_to_the_long_edge_and_stored_as_webp():
     data, media_type, width, height = tutor_screenshots.normalise(_png(4000, 1000), "image/png")
-    assert media_type == "image/png"
+    assert media_type == "image/webp"  # whatever came in
     assert max(width, height) == tutor_screenshots.MAX_EDGE
     assert (width, height) == (1568, 392)  # the aspect ratio is kept
     assert Image.open(io.BytesIO(data)).size == (width, height)
@@ -157,6 +158,60 @@ def test_an_empty_upload_is_a_400():
     with pytest.raises(HTTPException) as err:
         tutor_screenshots.normalise(b"", "image/png")
     assert err.value.status_code == 400
+
+
+def test_flat_screen_content_is_stored_lossless_so_small_print_survives():
+    """The guarantee behind storing WebP: a screenshot of TEXT is kept
+    pixel-for-pixel, because flat content compresses smaller lossless than
+    lossy and `_encode` keeps whichever is smaller. Nothing is quantised near
+    a glyph, so the model reads exactly what the student saw."""
+    source = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(source)
+    for y in range(20, 280, 24):  # hard edges: the shape of rendered text
+        draw.text((12, y), "w_new = 2.40 - 0.1 * 1.75 = 2.225", fill="black")
+        draw.rectangle([300, y, 380, y + 10], outline="black")
+    raw = io.BytesIO()
+    source.save(raw, format="PNG")
+
+    data, media_type, _w, _h = tutor_screenshots.normalise(raw.getvalue(), "image/png")
+
+    assert media_type == "image/webp"
+    stored = Image.open(io.BytesIO(data)).convert("RGB")
+    assert stored.tobytes() == source.tobytes(), "text was re-quantised"
+
+
+def test_a_photograph_is_stored_far_smaller_than_the_png_it_arrived_as():
+    """The other side of the same choice: a photograph has no fine text to
+    lose and compresses far better lossy, which is where the storage saving
+    is. No content heuristic decides this — the encoder's output size does."""
+    rng = random.Random(7)
+    photo = Image.new("RGB", (320, 240))
+    photo.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256))
+                   for _ in range(320 * 240)])
+    raw = io.BytesIO()
+    photo.save(raw, format="PNG")
+
+    data, media_type, _w, _h = tutor_screenshots.normalise(raw.getvalue(), "image/png")
+
+    assert media_type == "image/webp"
+    assert len(data) < len(raw.getvalue()) / 2
+
+
+def test_the_record_is_told_the_type_the_bytes_really_are(monkeypatch):
+    """A mislabelled image block is a 400 from the API. The record call takes
+    the media type `normalise` returned, never a constant."""
+    seen: dict = {}
+
+    monkeypatch.setattr(tutor_screenshots.ai_budget, "check", lambda *a, **k: _Decision("soft"))
+    monkeypatch.setattr(tutor_screenshots, "record_agent_usage", lambda result, **_kw: result)
+
+    async def run(prompt):
+        seen["media_type"] = prompt[0].media_type
+        return _Output("a record")
+
+    monkeypatch.setattr(tutor_screenshots.screenshot_note_agent, "run", run)
+    _sync(tutor_screenshots._write_note("u1", b"BYTES", "image/webp"))
+    assert seen["media_type"] == "image/webp"
 
 
 def test_the_image_is_re_encoded_so_metadata_does_not_travel():
@@ -322,7 +377,7 @@ def test_an_empty_image_writes_no_record(monkeypatch):
         return _Output(NOTHING_SENTINEL)
 
     monkeypatch.setattr(tutor_screenshots.screenshot_note_agent, "run", run)
-    assert _sync(tutor_screenshots._write_note("u1", b"PNG")) == ""
+    assert _sync(tutor_screenshots._write_note("u1", b"PNG", "image/webp")) == ""
 
 
 def test_a_model_failure_does_not_cost_the_student_the_upload(monkeypatch):
@@ -332,7 +387,7 @@ def test_a_model_failure_does_not_cost_the_student_the_upload(monkeypatch):
         raise RuntimeError("the provider is down")
 
     monkeypatch.setattr(tutor_screenshots.screenshot_note_agent, "run", boom)
-    assert _sync(tutor_screenshots._write_note("u1", b"PNG")) == ""
+    assert _sync(tutor_screenshots._write_note("u1", b"PNG", "image/webp")) == ""
 
 
 def test_a_budget_at_its_cap_writes_no_record_and_runs_no_model(monkeypatch):
@@ -341,7 +396,7 @@ def test_a_budget_at_its_cap_writes_no_record_and_runs_no_model(monkeypatch):
 
     monkeypatch.setattr(tutor_screenshots.ai_budget, "check", lambda *a, **k: _Decision("hard"))
     monkeypatch.setattr(tutor_screenshots.screenshot_note_agent, "run", never)
-    assert _sync(tutor_screenshots._write_note("u1", b"PNG")) == ""
+    assert _sync(tutor_screenshots._write_note("u1", b"PNG", "image/webp")) == ""
 
 
 def test_a_long_record_is_cut_to_its_ceiling(monkeypatch):
@@ -354,7 +409,7 @@ def test_a_long_record_is_cut_to_its_ceiling(monkeypatch):
         return _Output("x" * (NOTE_MAX_CHARS * 2))
 
     monkeypatch.setattr(tutor_screenshots.screenshot_note_agent, "run", run)
-    assert len(_sync(tutor_screenshots._write_note("u1", b"PNG"))) == NOTE_MAX_CHARS
+    assert len(_sync(tutor_screenshots._write_note("u1", b"PNG", "image/webp"))) == NOTE_MAX_CHARS
 
 
 class _Decision:

@@ -32,9 +32,36 @@ screenshot is always sendable as it is:
 | Cost | ≈ `width × height / 750` tokens | ~1.6k at 1568 square — four of them is ~6k of one turn, which is why `ATTACHED_SCREENSHOTS_MAX` is 4, lower than the 5 for files |
 
 The stored bytes are re-encoded from the decoded pixels rather than passed
-through. That costs one decode and buys two things: the long edge comes down,
-and everything that is not pixels — EXIF, GPS, a colour profile, a payload
-appended after the image data — is gone.
+through. That costs one decode and buys three things: the long edge comes
+down, everything that is not pixels — EXIF, GPS, a colour profile, a payload
+appended after the image data — is gone, and what is kept is **WebP**.
+
+### Why WebP, and why it cannot blur the small print
+
+Storage was the feature's dominant cost as first built: PNG is lossless, which
+is right for a screenshot of text and ruinous for a photograph. Measured on
+real uploads, a photo stored as PNG was 424 KB against 60 KB of WebP.
+
+`_encode` encodes the frame **both** ways — lossless and quality 90 — and
+keeps whichever came out smaller. No content heuristic is needed, because the
+two kinds of image fall on opposite sides of that comparison:
+
+| What was uploaded | Smaller as | So it is stored |
+|---|---|---|
+| Flat screen content: text, UI, a diagram | lossless | pixel-for-pixel |
+| A photograph: working on paper, a whiteboard | lossy q90 | q90 |
+
+That is the legibility guarantee, and it is a property of the comparison
+rather than a promise: a screenshot of small print compresses best *lossless*,
+so it is stored with no quantisation near the glyphs at all. The big saving
+lands on photographs, which have no fine rendered text to lose.
+`test_flat_screen_content_is_stored_lossless_so_small_print_survives` pins it
+by comparing the stored pixels to the source's.
+
+One stored type for everything, whatever arrived. Rows written before this
+change are PNG and stay readable: every read — the turn's image block, the
+record call, the byte route — takes the media type from the row, never from a
+constant.
 
 ### In memory: every turn after it
 

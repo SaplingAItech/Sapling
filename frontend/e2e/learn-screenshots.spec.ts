@@ -71,7 +71,8 @@ test.describe("a screenshot in a tutor message", () => {
       [USER_LOOP],
     );
     expect(row, "the upload wrote one row").toBeTruthy();
-    expect(row.media_type).toBe("image/png");
+    // stored as WebP whatever arrived: a PNG went up (services/tutor_screenshots._encode)
+    expect(row.media_type).toBe("image/webp");
     expect(row.used_at, "nothing has carried it yet").toBeNull();
     // 🔒 note binds to its own row id (encryption.ENCRYPTED_COLUMNS)
     const note = await decryptText({
@@ -137,7 +138,7 @@ test.describe("a screenshot in a tutor message", () => {
       `${BACKEND_URL}/api/learn/loop/screenshot/${row.id}?user_id=${USER_LOOP}`,
     );
     expect(mine.status()).toBe(200);
-    expect(mine.headers()["content-type"]).toContain("image/png");
+    expect(mine.headers()["content-type"]).toContain("image/webp");
     // never a public or signed bucket URL
     expect(mine.headers()["cache-control"]).toContain("private");
 

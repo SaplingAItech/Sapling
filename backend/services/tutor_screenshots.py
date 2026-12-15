@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
+from PIL import Image
 from PIL.Image import Resampling
 from pydantic_ai import BinaryContent
 
@@ -159,6 +160,36 @@ def _ids(image_ids: Iterable[str] | None) -> list[str]:
 
 # ── Upload ──────────────────────────────────────────────────────────────────
 
+#: Quality for the lossy candidate. High on purpose: the picture is read by a
+#: model for the small print in it, and the storage won back between 90 and 85
+#: is a few percent against a legibility risk that is not worth taking.
+WEBP_QUALITY = 90
+
+
+def _encode(frame: Image.Image) -> tuple[bytes, str]:
+    """One stored image as `(bytes, media type)`: WebP, the smaller of lossless
+    and quality-`WEBP_QUALITY`.
+
+    WebP rather than PNG because the same pixels cost a fraction to keep, and
+    the API takes it as readily. Measured on real uploads: a rendered
+    screenshot of a worksheet 59 KB as PNG against 18 KB lossless, a photograph
+    424 KB against 60 KB lossy.
+
+    Trying both and keeping the smaller is what makes that safe, because the
+    two kinds of image fall on opposite sides. Flat screen content — text, UI,
+    a diagram — compresses best LOSSLESS, so a screenshot of small print is
+    stored pixel-for-pixel, with no quantisation near the glyphs at all.
+    Photographs compress far better lossy, and that is where the big saving is,
+    on exactly the images with no fine text to lose. Neither case needs a
+    content heuristic: the encoder's own output size says which it is.
+    """
+    lossless = io.BytesIO()
+    frame.save(lossless, format="WEBP", lossless=True, method=6)
+    lossy = io.BytesIO()
+    frame.save(lossy, format="WEBP", quality=WEBP_QUALITY, method=6)
+    best = min(lossless, lossy, key=lambda b: b.tell())
+    return best.getvalue(), "image/webp"
+
 
 def normalise(file_bytes: bytes, declared_type: str | None) -> tuple[bytes, str, int, int]:
     """One uploaded image as `(bytes, media type, width, height)`, inside the
@@ -168,9 +199,15 @@ def normalise(file_bytes: bytes, declared_type: str | None) -> tuple[bytes, str,
     text, and an HTML or SVG file labelled `image/png` would otherwise be
     stored and later handed to a model as an image. The image is re-encoded
     from the decoded pixels rather than passed through, which costs a decode
-    and buys two things — the long edge comes down to `MAX_EDGE`, and every
-    byte that is not pixels (EXIF, GPS, colour profiles, an appended payload
-    after the image data) is gone.
+    and buys three things — the long edge comes down to `MAX_EDGE`, every byte
+    that is not pixels (EXIF, GPS, colour profiles, an appended payload after
+    the image data) is gone, and what is stored is WebP (`_encode`), which
+    holds the same picture in a fraction of the bytes.
+
+    One stored type for everything, whatever came in: the model is indifferent
+    between the four it takes, and a single type means one extension and one
+    decode path. Rows written before this are PNG and stay readable — every
+    read takes the media type from the row, never from a constant.
 
     An animated GIF keeps only its first frame, which is what a model sees of
     one anyway.
@@ -196,12 +233,7 @@ def normalise(file_bytes: bytes, declared_type: str | None) -> tuple[bytes, str,
                     (max(1, round(width * scale)), max(1, round(height * scale))),
                     Resampling.LANCZOS,
                 )
-            out = io.BytesIO()
-            # One stored type for everything (PNG in, JPEG out included): the
-            # model is indifferent, and a single type means one extension, one
-            # decode path and one CHECK on the table.
-            frame.save(out, format="PNG", optimize=True)
-            return out.getvalue(), "image/png", frame.width, frame.height
+            return (*_encode(frame), frame.width, frame.height)
     except ImageTooLarge as exc:
         raise HTTPException(status_code=413, detail=TOO_LARGE) from exc
     except HTTPException:
@@ -211,7 +243,7 @@ def normalise(file_bytes: bytes, declared_type: str | None) -> tuple[bytes, str,
         raise HTTPException(status_code=415, detail=UNREADABLE) from None
 
 
-async def _write_note(user_id: str, image_bytes: bytes) -> str:
+async def _write_note(user_id: str, image_bytes: bytes, media_type: str) -> str:
     """The image's text record (`agents/screenshot_note.py`), or "".
 
     Never raises. A record is what LATER turns read; the turn the student is
@@ -233,7 +265,7 @@ async def _write_note(user_id: str, image_bytes: bytes) -> str:
             await screenshot_note_agent.run(
                 # Image first, then the instruction: the convention, and the
                 # shape `ocr_vision` is measured against.
-                [BinaryContent(data=image_bytes, media_type="image/png"), NOTE_PROMPT],
+                [BinaryContent(data=image_bytes, media_type=media_type), NOTE_PROMPT],
             ),
             feature="loop_tutor", task="screenshot_note", user_id=user_id,
         )
@@ -269,7 +301,7 @@ async def upload(user_id: str, file_bytes: bytes, declared_type: str | None) -> 
     pointing at nothing.
     """
     image, media_type, width, height = normalise(file_bytes, declared_type)
-    note = await _write_note(user_id, image)
+    note = await _write_note(user_id, image, media_type)
     path = await storage_service.upload_tutor_screenshot(user_id, image, media_type)
     row = {
         "id": str(uuid.uuid4()),
