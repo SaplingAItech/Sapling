@@ -40,7 +40,6 @@
     "services/academics.py": 830,
     "services/account_bundle.py": 1314,
     "services/account_seed/packs/biology.py": 1395,
-    "services/account_seed/packs/biology_quiz_v2.py": 2219,
     "services/account_seed/packs/business.py": 1239,
     "services/account_seed/packs/computer_engineering.py": 2478,
     "services/account_seed/packs/cs.py": 1269,
