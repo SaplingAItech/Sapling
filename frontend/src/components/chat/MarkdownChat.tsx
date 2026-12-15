@@ -22,6 +22,7 @@ import { FunctionPlot } from "./FunctionPlot";
 import { INERT_COMPONENTS, type MarkdownProfile } from "./inertMarkdown";
 import { normalizeMathDelimiters } from "./mathDelimiters";
 import { rehypeFocusableDisplayMath, remarkDollarDisplayMath } from "./displayMath";
+import { cn } from "@/lib/cn";
 import { GEOGEBRA_ORIGIN } from "@/lib/securityHeaders";
 import styles from "./MarkdownChat.module.css";
 
@@ -362,7 +363,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
     [children],
   );
   return (
-    <div className={`leading-[1.55] ${styles.root}`}>
+    <div className={cn("leading-[1.55]", styles.root)}>
       <ReactMarkdown
         remarkPlugins={
           inert
