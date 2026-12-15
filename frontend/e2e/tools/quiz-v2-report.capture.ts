@@ -3,7 +3,10 @@
  * look at. Not a test: it asserts nothing about the design, and it is
  * skipped unless it is asked for.
  *
- *   QUIZ_V2_REPORT=1 npx playwright test e2e/quiz-v2-report.spec.ts
+ *   QUIZ_V2_REPORT=1 npx playwright test -c playwright.tools.config.ts quiz-v2-report
+ *
+ * It lives in e2e/tools/, outside the browser lane: `playwright.config.ts`
+ * never collects it, so it is not counted or sharded as a journey.
  *
  * It writes full-page PNGs to `e2e/results/quiz-v2-report/<viewport>/`
  * (git-ignored; `QUIZ_V2_REPORT_DIR` moves it) at two sizes, a desktop
@@ -32,9 +35,9 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import fixtures from "../src/components/quizV2/types/houseContract.fixtures.json";
+import fixtures from "../../src/components/quizV2/types/houseContract.fixtures.json";
 
-import { expect, test } from "./support/fixtures";
+import { expect, test } from "../support/fixtures";
 import {
   COURSE_ID,
   DIAGRAM_SUBJECT,
@@ -48,11 +51,11 @@ import {
   pickTypes,
   startSession,
   typeOnScreen,
-} from "./support/quizV2";
-import { answerQuestion } from "./support/quizV2Answers";
-import { FRONTEND_URL } from "./support/stack";
+} from "../support/quizV2";
+import { answerQuestion } from "../support/quizV2Answers";
+import { FRONTEND_URL } from "../support/stack";
 
-const OUT = path.resolve(process.env.QUIZ_V2_REPORT_DIR ?? path.join(__dirname, "results/quiz-v2-report"));
+const OUT = path.resolve(process.env.QUIZ_V2_REPORT_DIR ?? path.join(__dirname, "../results/quiz-v2-report"));
 
 type Viewport = { name: string; width: number; height: number };
 
