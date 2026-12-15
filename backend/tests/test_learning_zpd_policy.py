@@ -3610,11 +3610,12 @@ _PKG06_SANCTIONED_IMPORTS = {
     "agents/grader.py": ("learning.leak", frozenset({"detect_leak"})),
     # PKG-10 fix round F3 (spec §13 A75): validate_draft refuses a drafted wrong reason
     # that states the final answer (strict detect_leak) — a lazy import inside
-    # checks._wrong_text_answer_reasons (check-item drafting).
+    # check_validate._wrong_text_answer_reasons (check-item drafting; the code
+    # moved out of learning/checks.py, now a facade).
     # Fix round 4 (spec §13 A77): the lint is the serve-time confrontation check —
     # confront_text_states_answer alone (rounds 2–3's detect_leak / leak_spans /
     # in_answer_position / quantifies_given imports are gone with their heuristic).
-    "learning/checks.py": (
+    "learning/check_validate.py": (
         "learning.leak",
         frozenset({"confront_text_states_answer"}),
     ),
