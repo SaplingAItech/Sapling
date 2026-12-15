@@ -337,8 +337,10 @@ async def build(
         # and the frontend maps the stable machine string.
         code = getattr(exc.code, "value", exc.code)
         await progress.fail(code, retryable=exc.retryable)
+        detail = getattr(exc, "machine_detail", None)
         telemetry.generation_failed(
-            user_id=user_id, session_id=session_id, code=code)
+            user_id=user_id, session_id=session_id, code=code,
+            dropped=detail.get("dropped") if isinstance(detail, dict) else None)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
@@ -794,7 +796,7 @@ async def _finish(round_: _Round, *, session_id: str, user_id: str, wanted: int,
                 # Nothing came back because the writer was unreachable, not
                 # because this mix cannot be written: worth trying again.
                 raise errors.generation_failed()
-            raise errors.not_enough_items(len(served))
+            raise errors.not_enough_items(len(served), outcome.counts)
 
     await asyncio.to_thread(
         store.update_session, session_id, user_id=user_id,

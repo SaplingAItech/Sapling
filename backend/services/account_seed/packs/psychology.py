@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -26,6 +27,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -92,19 +94,19 @@ PS101 = Course(
     ],
     assignments=[
         Assignment(title="Reading Quiz: Ch. 2 Research Methods", category="Reading Quizzes", type="quiz",
-                   due_offset_days=10, points_possible=10, points_earned=10),
+                   due_in_days=-26, points_possible=10, points_earned=10),
         Assignment(title="Reading Quiz: Ch. 6 Learning", category="Reading Quizzes", type="quiz",
-                   due_offset_days=31, points_possible=10, points_earned=9),
+                   due_in_days=-5, points_possible=10, points_earned=9),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=42, points_possible=100, points_earned=89, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="Reading Quiz: Ch. 7 Memory", category="Reading Quizzes", type="quiz",
-                   due_offset_days=52, points_possible=10, points_earned=8),
+                   due_in_days=16, points_possible=10),
         Assignment(title="SONA Research Participation (4 credits)", category="Research Participation",
-                   type="other", due_offset_days=98, points_possible=4),
+                   type="other", due_in_days=62, points_possible=4),
         Assignment(title="Reading Quiz: Ch. 14 Psychological Disorders", category="Reading Quizzes", type="quiz",
-                   due_offset_days=87, points_possible=10),
+                   due_in_days=51, points_possible=10),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=110, points_possible=120),
+                   due_in_days=74, points_possible=120),
     ],
     notes=[
         Note(
@@ -224,16 +226,28 @@ PS101 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Negative reinforcement", back="Removing an aversive stimulus to INCREASE a behavior (e.g. a seatbelt chime stops when you buckle up)."),
-        Flashcard(front="Which reinforcement schedule is most resistant to extinction?", back="Variable ratio."),
-        Flashcard(front="Spontaneous recovery", back="Reappearance of an extinguished conditioned response after a rest period."),
-        Flashcard(front="Encoding specificity principle", back="Memory retrieval is best when retrieval cues match the context at encoding (Godden & Baddeley's divers)."),
-        Flashcard(front="Percent of Milgram's participants who reached 450 V", back="65% in the original 1963 study."),
-        Flashcard(front="Big Five personality traits (OCEAN)", back="Openness, Conscientiousness, Extraversion, Agreeableness, Neuroticism."),
-        Flashcard(front="Weber's law", back="The just-noticeable difference is a constant proportion of the original stimulus intensity."),
-        Flashcard(front="Independent vs dependent variable", back="IV is manipulated by the experimenter; DV is measured to see the effect."),
+        Flashcard(concept="Operant Conditioning", front="Negative reinforcement", back="Removing an aversive stimulus to INCREASE a behavior (e.g. a seatbelt chime stops when you buckle up)."),
+        Flashcard(concept="Operant Conditioning", front="Which reinforcement schedule is most resistant to extinction?", back="Variable ratio."),
+        Flashcard(concept="Classical Conditioning", front="Spontaneous recovery", back="Reappearance of an extinguished conditioned response after a rest period."),
+        Flashcard(concept="Memory Encoding and Retrieval", front="Encoding specificity principle", back="Memory retrieval is best when retrieval cues match the context at encoding (Godden & Baddeley's divers)."),
+        Flashcard(concept="Social Influence", front="Percent of Milgram's participants who reached 450 V", back="65% in the original 1963 study."),
+        Flashcard(concept="Personality Theories", front="Big Five personality traits (OCEAN)", back="Openness, Conscientiousness, Extraversion, Agreeableness, Neuroticism."),
+        Flashcard(concept="Sensation and Perception", front="Weber's law", back="The just-noticeable difference is a constant proportion of the original stimulus intensity."),
+        Flashcard(concept="Research Methods in Psychology", front="Independent vs dependent variable", back="IV is manipulated by the experimenter; DV is measured to see the effect."),
+    ],
+    card_sets=[
+        CardSet(name="Midterm Exam review", concepts=["Personality Theories", "Sensation and Perception", "Memory Encoding and Retrieval", "Social Influence", "Research Methods in Psychology"],
+                exam="Midterm Exam", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Personality Theories", "Sensation and Perception"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="Foundations of psychology", concepts=["Research Methods in Psychology", "Neurons and Neurotransmission", "Sensation and Perception", "States of Consciousness"]),
+        Unit(name="Learning and memory", concepts=["Classical Conditioning", "Operant Conditioning", "Memory Encoding and Retrieval"]),
+        Unit(name="The person in society", concepts=["Social Influence", "Personality Theories", "Psychological Disorders"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview=(
             "The midterm covers chapters 1-7: research methods, biology of behavior, sensation and "
             "perception, learning and memory. Questions are mostly applied multiple choice, so practice "
@@ -315,7 +329,7 @@ PS101 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Personality Theories", difficulty="medium", days_ago=5, correct=[1, 2],
+            concept="Personality Theories", difficulty="medium", days_ago=0, state="open", correct=[1, 2],
             questions=[
                 QuizQuestion(
                     question="In Freud's theory, the part of personality operating on the reality principle is the:",
@@ -342,6 +356,7 @@ PS101 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="Why deep processing works",
         topic="Memory Encoding and Retrieval",
         mode="socratic",
@@ -438,21 +453,21 @@ PS211 = Course(
     ],
     assignments=[
         Assignment(title="SPSS Lab 1: Frequency Distributions and Descriptives", category="SPSS Labs",
-                   type="homework", due_offset_days=13, points_possible=20, points_earned=19),
+                   type="homework", due_in_days=-57, points_possible=20, points_earned=19),
         Assignment(title="SPSS Lab 2: z-Scores and Percentiles", category="SPSS Labs",
-                   type="homework", due_offset_days=27, points_possible=20, points_earned=16),
+                   type="homework", due_in_days=-43, points_possible=20, points_earned=16),
         Assignment(title="Research Proposal Draft: Hypothesis and Design", category="Research Proposal",
-                   type="project", due_offset_days=38, points_possible=30, points_earned=24),
+                   type="project", due_in_days=-32, points_possible=30, points_earned=24),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=49, points_possible=100, points_earned=68, is_midterm=True),
+                   due_in_days=-21, points_possible=100, points_earned=68, is_midterm=True),
         Assignment(title="SPSS Lab 3: Independent-Samples t-Test", category="SPSS Labs",
-                   type="homework", due_offset_days=62, points_possible=20, points_earned=14),
+                   type="homework", due_in_days=-8, points_possible=20, points_earned=14),
         Assignment(title="SPSS Lab 4: Correlation and Regression", category="SPSS Labs",
-                   type="homework", due_offset_days=79, points_possible=20),
+                   type="homework", due_in_days=9, points_possible=20),
         Assignment(title="Final Research Proposal", category="Research Proposal",
-                   type="project", due_offset_days=98, points_possible=70),
+                   type="project", due_in_days=28, points_possible=70),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=112, points_possible=100),
+                   due_in_days=42, points_possible=100),
     ],
     notes=[
         Note(
@@ -577,16 +592,26 @@ PS211 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Formula for the standard error of the mean", back="SE = sigma / sqrt(n)."),
-        Flashcard(front="Type I error", back="Rejecting H0 when it is actually true (a false positive); probability = alpha."),
-        Flashcard(front="Type II error", back="Failing to reject H0 when it is false (a miss); probability = beta."),
-        Flashcard(front="df for an independent-samples t-test", back="n1 + n2 - 2."),
-        Flashcard(front="Critical z for alpha = .05, two-tailed", back="+/- 1.96."),
-        Flashcard(front="What does r-squared tell you?", back="The proportion of variance in Y explained by its linear relationship with X."),
-        Flashcard(front="Which scale of measurement has a true zero?", back="Ratio (e.g. reaction time in ms)."),
-        Flashcard(front="What is a p-value?", back="The probability of obtaining results at least this extreme if the null hypothesis is true."),
+        Flashcard(concept="Sampling Distributions", front="Formula for the standard error of the mean", back="SE = sigma / sqrt(n)."),
+        Flashcard(concept="Type I and Type II Errors", front="Type I error", back="Rejecting H0 when it is actually true (a false positive); probability = alpha."),
+        Flashcard(concept="Type I and Type II Errors", front="Type II error", back="Failing to reject H0 when it is false (a miss); probability = beta."),
+        Flashcard(concept="Independent-Samples t-Test", front="df for an independent-samples t-test", back="n1 + n2 - 2."),
+        Flashcard(concept="Normal Distribution and z-Scores", front="Critical z for alpha = .05, two-tailed", back="+/- 1.96."),
+        Flashcard(concept="Correlation and Regression", front="What does r-squared tell you?", back="The proportion of variance in Y explained by its linear relationship with X."),
+        Flashcard(concept="Scales of Measurement", front="Which scale of measurement has a true zero?", back="Ratio (e.g. reaction time in ms)."),
+        Flashcard(concept="Hypothesis Testing", front="What is a p-value?", back="The probability of obtaining results at least this extreme if the null hypothesis is true."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Correlation and Regression", "Independent-Samples t-Test", "Type I and Type II Errors", "Sampling Distributions", "Hypothesis Testing"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Describing data", concepts=["Scales of Measurement", "Descriptive Statistics", "Normal Distribution and z-Scores"]),
+        Unit(name="Statistical inference", concepts=["Sampling Distributions", "Hypothesis Testing", "Type I and Type II Errors", "Statistical Power"]),
+        Unit(name="Comparing groups and variables", concepts=["Independent-Samples t-Test", "One-Way ANOVA", "Correlation and Regression"]),
     ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview=(
             "The midterm covers descriptive statistics through the logic of hypothesis testing with "
             "z-scores. Every computation question also asks for an interpretation sentence, so practice "
@@ -668,7 +693,7 @@ PS211 = Course(
             ],
         ),
         QuizAttempt(
-            concept="Independent-Samples t-Test", difficulty="hard", days_ago=8, correct=[1],
+            concept="Independent-Samples t-Test", difficulty="hard", days_ago=8, state="abandoned", correct=[1],
             questions=[
                 QuizQuestion(
                     question="A study compares 20 participants in a control group with 20 in a treatment group. The df for an independent-samples t-test is:",
@@ -696,6 +721,7 @@ PS211 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Alpha, beta and power",
         topic="Type I and Type II Errors",
         mode="socratic",
@@ -793,21 +819,21 @@ PS231 = Course(
     ],
     assignments=[
         Assignment(title="Quiz 1: Neurons and Glia", category="Quizzes", type="quiz",
-                   due_offset_days=11, points_possible=15, points_earned=14),
+                   due_in_days=-62, points_possible=15, points_earned=14),
         Assignment(title="Quiz 2: Membrane and Action Potentials", category="Quizzes", type="quiz",
-                   due_offset_days=25, points_possible=15, points_earned=12),
+                   due_in_days=-48, points_possible=15, points_earned=12),
         Assignment(title="Case Write-up: Phineas Gage and the Frontal Lobes", category="Case Write-ups",
-                   type="homework", due_offset_days=35, points_possible=25, points_earned=22),
+                   type="homework", due_in_days=-38, points_possible=25, points_earned=22),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=46, points_possible=100, points_earned=81, is_midterm=True),
+                   due_in_days=-27, points_possible=100, points_earned=81, is_midterm=True),
         Assignment(title="Quiz 3: Neurotransmitter Systems", category="Quizzes", type="quiz",
-                   due_offset_days=60, points_possible=15, points_earned=10),
+                   due_in_days=-13, points_possible=15, points_earned=10),
         Assignment(title="Case Write-up: Patient H.M. and Memory", category="Case Write-ups",
-                   type="homework", due_offset_days=82, points_possible=25),
+                   type="homework", due_in_days=9, points_possible=25),
         Assignment(title="Quiz 4: Visual Pathways", category="Quizzes", type="quiz",
-                   due_offset_days=94, points_possible=15),
+                   due_in_days=21, points_possible=15),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=113, points_possible=150),
+                   due_in_days=40, points_possible=150),
     ],
     notes=[
         Note(
@@ -931,16 +957,26 @@ PS231 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Approximate resting membrane potential of a neuron", back="About -70 mV."),
-        Flashcard(front="What triggers neurotransmitter release?", back="Ca2+ entry through voltage-gated calcium channels at the terminal."),
-        Flashcard(front="Ionotropic vs metabotropic receptors", back="Ionotropic: ligand-gated ion channel, fast. Metabotropic: G-protein coupled, slower and longer-lasting."),
-        Flashcard(front="Which pathway degenerates in Parkinson's disease?", back="The nigrostriatal dopamine pathway (substantia nigra to striatum)."),
-        Flashcard(front="Where do optic nerve fibers cross?", back="At the optic chiasm; fibers from the nasal half of each retina cross to the opposite side."),
-        Flashcard(front="What did H.M. lose after his surgery?", back="The ability to form new declarative memories (anterograde amnesia); procedural learning like mirror tracing was spared."),
-        Flashcard(front="Master circadian clock", back="The suprachiasmatic nucleus (SCN) of the hypothalamus."),
-        Flashcard(front="Why is the NMDA receptor a coincidence detector?", back="It needs glutamate binding AND postsynaptic depolarization to expel its Mg2+ block."),
+        Flashcard(concept="Resting Membrane Potential", front="Approximate resting membrane potential of a neuron", back="About -70 mV."),
+        Flashcard(concept="Synaptic Transmission", front="What triggers neurotransmitter release?", back="Ca2+ entry through voltage-gated calcium channels at the terminal."),
+        Flashcard(concept="Synaptic Transmission", front="Ionotropic vs metabotropic receptors", back="Ionotropic: ligand-gated ion channel, fast. Metabotropic: G-protein coupled, slower and longer-lasting."),
+        Flashcard(concept="Neurotransmitter Systems", front="Which pathway degenerates in Parkinson's disease?", back="The nigrostriatal dopamine pathway (substantia nigra to striatum)."),
+        Flashcard(concept="Visual System", front="Where do optic nerve fibers cross?", back="At the optic chiasm; fibers from the nasal half of each retina cross to the opposite side."),
+        Flashcard(concept="Synaptic Plasticity and LTP", front="What did H.M. lose after his surgery?", back="The ability to form new declarative memories (anterograde amnesia); procedural learning like mirror tracing was spared."),
+        Flashcard(concept="Sleep and Circadian Rhythms", front="Master circadian clock", back="The suprachiasmatic nucleus (SCN) of the hypothalamus."),
+        Flashcard(concept="Synaptic Plasticity and LTP", front="Why is the NMDA receptor a coincidence detector?", back="It needs glutamate binding AND postsynaptic depolarization to expel its Mg2+ block."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Synaptic Plasticity and LTP", "Sleep and Circadian Rhythms", "Visual System", "Neurotransmitter Systems", "Synaptic Transmission"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Electrical signaling", concepts=["Neuron Structure", "Resting Membrane Potential", "Action Potential"]),
+        Unit(name="Chemical signaling", concepts=["Synaptic Transmission", "Neurotransmitter Systems", "Synaptic Plasticity and LTP"]),
+        Unit(name="Brain and behavior", concepts=["Neuroanatomy: Brain Regions", "Visual System", "Hypothalamus and Motivated Behavior", "Sleep and Circadian Rhythms"]),
     ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview=(
             "The midterm covers cellular neuroscience and neuroanatomy: neurons and glia, membrane and "
             "action potentials, synaptic transmission, neurotransmitters and drugs, and major brain "
@@ -1026,6 +1062,7 @@ PS231 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Dopamine and serotonin pathways",
         topic="Neurotransmitter Systems",
         mode="expository",
@@ -1127,19 +1164,19 @@ PS241 = Course(
     ],
     assignments=[
         Assignment(title="Response Paper 1: Harlow's Monkeys and Contact Comfort", category="Response Papers",
-                   type="homework", due_offset_days=16, points_possible=20, points_earned=19),
+                   type="homework", due_in_days=-67, points_possible=20, points_earned=19),
         Assignment(title="Response Paper 2: The Strange Situation Across Cultures", category="Response Papers",
-                   type="homework", due_offset_days=30, points_possible=20, points_earned=18),
+                   type="homework", due_in_days=-53, points_possible=20, points_earned=18),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=45, points_possible=100, points_earned=88, is_midterm=True),
+                   due_in_days=-38, points_possible=100, points_earned=88, is_midterm=True),
         Assignment(title="Child Observation Proposal", category="Observation Project",
-                   type="project", due_offset_days=55, points_possible=15, points_earned=14),
+                   type="project", due_in_days=-28, points_possible=15, points_earned=14),
         Assignment(title="Response Paper 3: False-Belief and Theory of Mind", category="Response Papers",
-                   type="homework", due_offset_days=64, points_possible=20, points_earned=17),
+                   type="homework", due_in_days=-19, points_possible=20, points_earned=17),
         Assignment(title="Child Observation Final Report", category="Observation Project",
-                   type="project", due_offset_days=92, points_possible=50),
+                   type="project", due_in_days=9, points_possible=50),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=110, points_possible=100),
+                   due_in_days=27, points_possible=100),
     ],
     notes=[
         Note(
@@ -1266,16 +1303,26 @@ PS241 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="A-not-B error", back="An 8-12 month old keeps searching at location A after watching a toy hidden at B."),
-        Flashcard(front="Four Strange Situation classifications", back="Secure, insecure-avoidant, insecure-resistant (ambivalent), disorganized."),
-        Flashcard(front="Zone of proximal development", back="The gap between what a child can do alone and what they can do with guidance (Vygotsky)."),
-        Flashcard(front="Most vulnerable period for major structural birth defects", back="The embryonic period, about weeks 3-8, when organs form."),
-        Flashcard(front="Age most children pass the Sally-Anne false-belief task", back="Around 4 years old."),
-        Flashcard(front="Erikson's adolescent crisis", back="Identity vs role confusion."),
-        Flashcard(front="Perceptual narrowing in speech", back="Infants discriminate non-native phonemes at 6-8 months but mostly lose this by 10-12 months (Werker & Tees)."),
-        Flashcard(front="Conservation", back="Understanding that quantity stays the same despite changes in shape; typically achieved in the concrete operational stage."),
+        Flashcard(concept="Piaget's Stages of Cognitive Development", front="A-not-B error", back="An 8-12 month old keeps searching at location A after watching a toy hidden at B."),
+        Flashcard(concept="Attachment Theory", front="Four Strange Situation classifications", back="Secure, insecure-avoidant, insecure-resistant (ambivalent), disorganized."),
+        Flashcard(concept="Vygotsky's Sociocultural Theory", front="Zone of proximal development", back="The gap between what a child can do alone and what they can do with guidance (Vygotsky)."),
+        Flashcard(concept="Prenatal Development and Teratogens", front="Most vulnerable period for major structural birth defects", back="The embryonic period, about weeks 3-8, when organs form."),
+        Flashcard(concept="Theory of Mind", front="Age most children pass the Sally-Anne false-belief task", back="Around 4 years old."),
+        Flashcard(concept="Erikson's Psychosocial Stages", front="Erikson's adolescent crisis", back="Identity vs role confusion."),
+        Flashcard(concept="Language Acquisition", front="Perceptual narrowing in speech", back="Infants discriminate non-native phonemes at 6-8 months but mostly lose this by 10-12 months (Werker & Tees)."),
+        Flashcard(concept="Piaget's Stages of Cognitive Development", front="Conservation", back="Understanding that quantity stays the same despite changes in shape; typically achieved in the concrete operational stage."),
+    ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Prenatal Development and Teratogens", "Language Acquisition", "Vygotsky's Sociocultural Theory", "Theory of Mind", "Erikson's Psychosocial Stages"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Beginnings", concepts=["Prenatal Development and Teratogens", "Infant Research Methods", "Attachment Theory", "Language Acquisition"]),
+        Unit(name="Cognitive development", concepts=["Piaget's Stages of Cognitive Development", "Vygotsky's Sociocultural Theory", "Theory of Mind"]),
+        Unit(name="Social and moral development", concepts=["Erikson's Psychosocial Stages", "Moral Development", "Adolescent Development"]),
     ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview=(
             "The midterm covers prenatal development, infant perception and research methods, and the "
             "major theories of cognitive development. Expect to compare Piaget and Vygotsky and to "
@@ -1387,6 +1434,7 @@ PS241 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="How do we know what babies know?",
         topic="Infant Research Methods",
         mode="socratic",
@@ -1425,6 +1473,9 @@ PS241 = Course(
 PACK = MajorPack(
     key="psychology",
     label="Psychology",
+    blurb=(
+        "A psychology sophomore across intro psych, research methods, the brain and development, with statistics the weak spot."
+    ),
     courses=[PS101, PS211, PS231, PS241],
     total_xp=1120,
     streak_days=4,
