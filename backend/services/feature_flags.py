@@ -361,6 +361,17 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # #1087 step 4: the embedding cache (services/embedding_cache.py,
+    # table `embedding_cache`). On: indexing looks every chunk's plaintext
+    # sha256 up first and embeds only the misses; shared-visibility passes
+    # store what they embedded. Real model mode only (function mode never
+    # reads it). Global (user_id=None). A cache failure is a miss, never a
+    # failed index. Off = every chunk embedded, as before. Server-only. Kill
+    # switch: SAPLING_FLAG_EMBEDDING_CACHE=off.
+    FlagDef("embedding_cache", ("off", "on"),
+            "Indexing reuses the stored embedding of identical chunk text "
+            "(any course, any upload) instead of embedding it again. Global: "
+            "per-user rules and rollouts do not apply.", False),
     # Trov #174 (F2): the blind key solve confirms a check item's key agrees
     # with its passages, not that the passages are right. On, a key counts as
     # verified only when two independent course-material documents (from
