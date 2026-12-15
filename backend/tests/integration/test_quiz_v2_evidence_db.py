@@ -38,10 +38,10 @@ def _serve_one_mc(*, key_source: str) -> str:
         session_id=session_id,
         user_id=USER_ACTIVE,
         course_id=COURSE_CS,
-        entry="direct",
+        entry="builder",
         plan={},
         length="quick",
-        preset="mixed",
+        preset="custom",
         types=["mc"],
         budget_ms=0,
     )
