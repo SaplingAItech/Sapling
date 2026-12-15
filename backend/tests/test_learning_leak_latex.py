@@ -220,7 +220,8 @@ def test_an_emphasised_key_letter_is_a_pick_in_default_mode_only_as_rendered():
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(leak, "has_tex", lambda text: False)
             assert not _leak(text, **item).leaked, "the raw view alone misses it"
-    assert not _leak(r"The matrix $\mathbf{C}$ here is square.", **item).leaked  # a math font is no emphasis
+    # bold math is emphasis too: an accepted over-match (a bold matrix C reads as a pick)
+    assert _leak(r"The matrix $\mathbf{C}$ here is square.", **item).leaked
 
 
 def test_the_option_text_in_latex_is_matched_against_a_plain_statement():
@@ -333,8 +334,8 @@ def test_strict_mode_stays_clean_on_latex_without_the_answer(text):
         ),
         (
             dict(reference="The frequency is ν.", final_answer="ν"),
-            "Substitute.\nu = 3 is the next line.",
-            "a newline before a lone 'u' is read as a JSON-eaten \\nu",
+            "Substitute $x$.\nu = 3 is the next line.",
+            "in a text that holds TeX, a newline before a lone 'u' is read as a JSON-eaten \\nu",
         ),
         (
             dict(reference="x", final_answer="unrelated words here", correct_option="C"),
@@ -372,11 +373,6 @@ def test_known_over_matches_of_the_latex_reading_are_pinned(item, text, why):
             dict(reference="It is the cube root of 8.", final_answer="cube root of 8"),
             r"So it is $\sqrt[3]{8}$.",
             "a notation and its reading in words (the '(g)' group of the known gaps)",
-        ),
-        (
-            dict(reference="The matrix is C.", final_answer="unrelated words here", correct_option="C"),
-            r"I would lean $\mathbf{C}$ here.",
-            "a math font is not read as emphasis (a bold matrix is no pick)",
         ),
         (
             dict(reference="It takes 1250 J.", final_answer="1250 J", canonical_answer="1250"),

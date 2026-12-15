@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import random
+import re
 import time
 from pathlib import Path
 
@@ -149,50 +150,56 @@ def test_the_rewrite_rules(source, expected):
         ("\x08oxed{4}", "4"),
         ("\x08ar{x}", "x"),
         ("\x0coo", " foo "),  # an unknown word keeps its name, the eaten letter restored
-        ("3 \times 4", "3 *4"),  # \t eaten: TAB + "imes"
-        ("5 \text{m}", "5 m"),
-        ("x \to 0", "x →0"),
-        ("\theta", "θ"),
-        ("\tau", "τ"),
-        ("\tfrac{1}{2}", "1/2"),
-        ("\rho", "ρ"),  # \r eaten: CR + "ho"
-        ("\right)", ")"),
-        ("\rightarrow", "→"),
-        ("x \neq 2", "x ≠2"),  # \n eaten: LF + "eq"
-        ("\nu", "ν"),
-        ("x \ne 2", "x ≠2"),
-        ("\nabla f", "∇f"),
     ],
 )
-def test_json_eaten_escapes_are_read_as_the_control_word(source, expected):
+def test_json_eaten_form_feed_and_backspace_are_read_anywhere(source, expected):
+    """U+000C and U+0008 are no prose character: each is a TeX signal of its own."""
     assert has_tex(source)
     assert plain(source) == expected
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "one\ttwo",
-        "a line\nanother line",
-        "windows\r\nline",
-        "\tan apple",  # a function name is not in the known list
-        "tab\text me",  # \text needs its brace
-        "line\nuse this",  # "use" is not "u"
-        "line\nnot this",
-        "the\ttimes table",  # TAB + "times" is no tail of a known word
-        "a\rhome",
-    ],
-)
-def test_ordinary_control_characters_are_no_tex(source):
-    assert not has_tex(source)
-    assert plain(source) == source
+_EATEN_WHITESPACE = [
+    ("3 \times 4", "3 *4"),  # \t eaten: TAB + "imes"
+    ("5 \text{m}", "5 m"),
+    ("x \to 0", "x →0"),
+    ("\theta", "θ"),
+    ("\tau", "τ"),
+    ("\tfrac{1}{2}", "1/2"),
+    ("\rho", "ρ"),  # \r eaten: CR + "ho"
+    ("\right)", ")"),
+    ("\rightarrow", "→"),
+    ("x \neq 2", "x ≠2"),  # \n eaten: LF + "eq"
+    ("\nu", "ν"),
+    ("x \ne 2", "x ≠2"),
+    ("\nabla f", "∇f"),
+]
+
+
+@pytest.mark.parametrize("source, expected", _EATEN_WHITESPACE)
+def test_json_eaten_whitespace_escapes_are_read_in_a_text_that_holds_tex(source, expected):
+    """TAB, CR and LF are read as an eaten escape only where the text holds
+    another TeX signal: inside "$…$" they are."""
+    assert has_tex(f"${source}$")
+    assert plain(f"${source}$") == expected
+
+
+@pytest.mark.parametrize("source, expected", _EATEN_WHITESPACE)
+def test_json_eaten_whitespace_alone_is_no_tex(source, expected):
+    """…and a text with no other TeX signal is plain prose: "3<TAB>imes 4" is
+    left as it is (TAB, CR and LF are no TeX signal of their own). A brace is
+    one: "<TAB>ext{m}" is read wherever it stands."""
+    if "{" in source:
+        assert has_tex(source) and plain(source) == expected
+    else:
+        assert not has_tex(source) and plain(source) == source
 
 
 def test_a_newline_before_a_lone_tail_is_read_as_the_control_word():
     """The known limit of the JSON rule, pinned: an eaten escape and a line
     that starts with the same letters are one string."""
-    assert plain("so\nu = 3") == "soν= 3"
-    assert plain("then\ne = 2.718") == "then≠= 2.718"
+    assert plain("so $x$\nu = 3") == "so xν= 3"
+    assert plain("then $x$\ne = 2.718") == "then x≠= 2.718"
+    assert plain("so\nu = 3") == "so\nu = 3"  # no other TeX signal: prose
 
 
 @pytest.mark.parametrize(
@@ -209,10 +216,17 @@ def test_a_newline_before_a_lone_tail_is_read_as_the_control_word():
         (r"\boxed{\textbf{C}}", "_C_"),
         (r"\textbf{Carbon}", "Carbon"),
         (r"\boxed{42}", "42"),
-        (r"\mathbf{A}", "A"),  # a math font is no emphasis (a matrix)
-        (r"\boldsymbol{A}", "A"),
+        (r"\mathbf{A}", "_A_"),  # bold math is emphasis too (an accepted over-read: a matrix)
+        (r"\boldsymbol{A}", "_A_"),
+        (r"\bm{C}", "_C_"),
+        (r"{\bf C}", "_C_"),
+        (r"\colorbox{yellow}{C}", "[C]"),
+        (r"\fcolorbox{red}{yellow}{C}", "[C]"),
+        (r"\textcolor{red}{C}", "[C]"),
+        (r"\boxed C", "[C]"),
         (r"\textbf{C", "C"),  # unclosed: the bare wrapper
-        (r"\textbf C", "C"),
+        (r"\textbf C", "_C_"),
+        (r"\mathbf{AB}", "AB"),
     ],
 )
 def test_marks_keep_one_emphasised_letter(source, expected):
@@ -232,7 +246,7 @@ def test_marks_keep_one_emphasised_letter(source, expected):
         (r"\frac{1}{2", "1/2"),
         (r"\frac{1", "1/"),
         (r"\sqrt", "√"),
-        (r"\sqrt[3", "√([)3"),
+        (r"\sqrt[3", "√([) 3"),
         (r"x^{", "x"),
         (r"x^{2", "x^2"),
         (r"\begin", " "),
@@ -348,7 +362,7 @@ def test_a_lone_surrogate_and_every_control_character_are_read():
         "$" * 100_000,
         "\\phantom{" * 20_000,
         "\x0c" * 50_000 + "rac",
-        "\n" * 50_000 + "u",
+        "$" + "\n" * 50_000 + "u",
         "x^{2}+\\frac{1}{2} " * 10_000,
         "word " * 40_000 + "\\pi",
     ],
@@ -420,8 +434,8 @@ def test_a_latex_spelling_has_the_a34_tokens_of_its_plain_spelling(latex, plain_
 
 
 def test_the_module_is_pure_stdlib():
-    """No I/O and nothing of the app: the imports are `re` and `typing` alone
-    (learning.params would be allowed; it is not needed)."""
+    """No I/O and nothing of the app: the imports are `re`, `bisect` and
+    `typing` alone (learning.params would be allowed; it is not needed)."""
     tree = ast.parse(Path(tex_plain.__file__).read_text())
     imported = set()
     for node in ast.walk(tree):
@@ -429,6 +443,199 @@ def test_the_module_is_pure_stdlib():
             imported |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module)
-    assert imported == {"__future__", "re", "typing"}
+    assert imported == {"__future__", "bisect", "re", "typing"}
     calls = {getattr(n.func, "id", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     assert not calls & {"open", "print", "eval", "exec", "__import__"}
+
+
+# ── round 2: the rules the detector's math and folded views read ─────────────
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        (r"$x \equiv 3 \pmod{5}$", "x ≡3  (mod 5)"),
+        (r"$x \equiv 3 \bmod 5$", "x ≡3  mod 5"),
+        (r"$a \mod b$", "a  mod b"),
+        (r"$\pod{5}$", " (5)"),
+        (r"$\limsup x$", " lim sup x"),
+        (r"$2\tfrac{1}{2}$", "2 1/2"),  # a mixed number: the whole part stands apart
+        (r"$2\,\tfrac{1}{2}$", "2  1/2"),
+        (r"$\tfrac{1}{2}3$", "1/2 3"),
+        (r"$6\>x$", "6 x"),
+        (r"$6\kern2mu x$", "6  x"),
+        (r"$6\mkern-3mu x$", "6  x"),
+        (r"$6\hskip2pt x$", "6  x"),
+        (r"$6\mskip 1.5mu x$", "6  x"),
+        (r"$a \\[2pt] b$", "a   b"),  # a line break with its option
+        (r"$a \\* b$", "a   b"),
+        (r"$x = 3 \tag{8}$", "x = 3  (8)"),
+        (r"$\colorbox{yellow}{x}$", " x"),
+        (r"$\fcolorbox{red}{yellow}{x}$", " x"),
+        ("$6% note\nx^2$", "6x^2"),  # a comment in a closed span
+        ("$6% note$", "6"),
+        ("$6% note", "6% note"),  # an open span: "%" is a percent sign (a stream may be cut there)
+        ("6% of it", "6% of it"),
+        (r"$\R$", "R"),  # the frontend's macros, as they render
+        (r"$\eps$", "ε"),
+        (r"$\norm{x}$", "‖x ‖"),
+        (r"$\abs{x}$", "|x |"),
+        (r"$\set{1, 2}$", "{ 1, 2 }"),
+        (r"$f(x)\dx$", "f(x) dx"),
+        (r"$\Var X$", " VarX"),
+    ],
+)
+def test_the_round_2_rewrite_rules(source, expected):
+    assert plain(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        (r"$PV=nRT$", "P V =n R T "),
+        (r"$P V = n R T$", "P V =n R T "),
+        (r"$F = m a$", "F =m a "),
+        (r"$2 x y$", "2x y "),
+        (r"$2xy$", "2x y "),
+        (r"$\frac{1}{2} m v^{2}$", "1/2m v ^2"),
+        (r"$10\,000$", "10000"),
+        (r"$10\!000$", "10000"),
+        (r"$2\pi\,r$", "2π r "),
+        (r"$2\pi r$", "2π r "),
+        (r"$6\kern2mu x^2$", "6x ^2"),
+        (r"$\sin x$", " sin x "),  # a kept macro name stays a word
+        (r"$\text{is an}$ x", "is an x"),  # a text wrapper is text; outside spans nothing changes
+        (r"$x\ y$", "x  y "),  # a wide space stays a space
+        (r"$x\quad y$", "x  y "),
+        ("no math here, PV = nRT", "no math here, PV = nRT"),
+        (r"So $a_n$ and $i s$.", "So a _n  and i s ."),
+    ],
+)
+def test_math_mode_reads_a_span_as_math(source, expected):
+    """KaTeX sets "$P V = n R T$" exactly as "$PV=nRT$": source whitespace and
+    thin spaces vanish in a span and every letter stands apart."""
+    out = detex(source, math=True)
+    assert out.text == expected
+    assert len(out.spans) == len(out.text)
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("pi/2", "π/2"),
+        ("2pi", "2π"),
+        ("Delta H", "Δ H"),
+        ("x >= 3, x <= 3, x != 3", "x ≥ 3, x ≤ 3, x ≠ 3"),
+        ("x -> infinity", "x → ∞"),
+        ("p => q", "p ⇒ q"),
+        ("sup is inf", "sup is ∞"),  # the known limit: an infimum reads as ∞
+        ("sqrt(2)", "√(2)"),
+        ("sum and int and prod and lim", "sum and int and prod and lim"),  # operator words stay
+        ("spinach, pine, alphabet, betamax", "spinach, pine, alphabet, betamax"),  # whole words only
+        (r"$\frac{pi}{2}$", "π/2"),
+    ],
+)
+def test_fold_writes_the_ascii_spellings_of_math_as_symbols(source, expected):
+    out = detex(source, fold=True)
+    assert out.text == expected
+    assert tex_plain.folds(source) is (out.text != detex(source).text)
+
+
+def test_fold_spans_cover_the_whole_ascii_spelling():
+    out = detex("x -> infinity", fold=True)
+    assert out.text == "x → ∞"
+    assert out.spans[2] == (2, 4) and out.spans[4] == (5, 13)
+
+
+def _markup(source: str) -> list[str]:
+    return [source[a:b] for a, b in detex(source).markup]
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        # names of control words read as something else, with their backslash
+        (r"$\left(x\right)$", ["$\\left", "\\right", "$"]),
+        (r"$3 \times 4$", ["$", "\\times", "$"]),
+        (r"$\int \sum f\prime$", ["$\\int", "\\sum", "\\prime$"]),
+        (r"$\pi r$", ["$\\pi", "$"]),
+        (r"$\eps$", ["$\\eps$"]),
+        # math delimiters and braces
+        (r"$\frac{x}{2}$", ["$\\frac{", "}{", "}$"]),
+        (r"\(x\)", ["\\(", "\\)"]),
+        (r"$${x}$$", ["$${", "}$$"]),
+        # arguments that render nothing, environment names, lengths, options, comments
+        (r"$\begin{aligned} a \end{aligned}$", ["$\\begin{aligned}", "\\end{aligned}$"]),
+        (r"$a \\[2pt] b$", ["$", "[2pt]", "$"]),
+        (r"$a\hspace{2em}b$", ["$", "\\hspace{2em}", "$"]),
+        (r"$\textcolor{red}{x}$", ["$\\textcolor{red}{", "}$"]),
+        (r"$6\kern2mu x$", ["$", "\\kern2mu", "$"]),
+        ("$6% note\nx$", ["$", "% note\n", "$"]),
+        (r"$\left.x\right.$", ["$\\left.", "\\right.$"]),
+        # never: an unknown word, a macro that renders as its name, what shows
+        (r"$\foo x$", ["$", "$"]),
+        (r"$\sin x$", ["$", "$"]),
+        (r"$\Var x$", ["$", "$"]),
+        (r"$\R$", ["$", "$"]),
+        (r"$\{x\}$", ["$", "$"]),
+        (r"$x \tag{8}$", ["$", "\\tag{", "}$"]),  # the 8 shows
+        # outside math spans nothing is markup: the source is what is shown
+        (r"\frac{1}{2} and \left( \right)", []),
+        ("plain words, right and left", []),
+    ],
+)
+def test_markup_is_exactly_what_a_span_spells_and_does_not_show(source, expected):
+    assert _markup(source) == expected
+
+
+def test_markup_is_sorted_disjoint_and_inside_the_source():
+    rng = random.Random(1173)
+    for _ in range(3000):
+        source = "".join(rng.choice(_FRAGMENTS + ["\\pmod", "\\tag", "{red}", "\\textcolor", "\\kern"]) for _ in range(rng.randint(0, 24)))
+        last = -1
+        for a, b in detex(source).markup:
+            assert 0 <= a < b <= len(source) and a > last, (source, detex(source).markup)
+            last = b
+
+
+@pytest.mark.parametrize("options", [dict(), dict(marks=True), dict(math=True), dict(fold=True), dict(marks=True, math=True, fold=True)])
+def test_every_option_keeps_the_contract_on_fuzzed_input(options):
+    rng = random.Random(2026)
+    extra = ["pi", ">=", "infinity", "\\pmod", "\\tfrac", "\\kern", "2mu", "\\tag", "\\colorbox", "{y}", "% c\n", "\\eps", "PV", " "]
+    for _ in range(2000):
+        source = "".join(rng.choice(_FRAGMENTS + extra) for _ in range(rng.randint(0, 24)))
+        out = detex(source, **options)
+        assert len(out.spans) == len(out.text)
+        prev = (0, 0)
+        for start, end in out.spans:
+            assert 0 <= start < end <= len(source) and start >= prev[0] and end >= prev[1], (source, options)
+            prev = (start, end)
+        if not has_tex(source) and not (options.get("fold") and tex_plain.folds(source)):
+            assert out.text == source and out.markup == ()
+        if not tex_plain.has_math(source):
+            assert out == detex(source, marks=options.get("marks", False), fold=options.get("fold", False))
+
+
+@pytest.mark.parametrize("source", ["$" + "1" * 100_000 + "$", "$" + "a " * 50_000, "pi " * 30_000, "$" + "% c\n" * 25_000 + "$", "$" + "\\kern" * 20_000, "$" + "2\\tfrac{1}{2}" * 8_000])
+def test_every_option_is_linear_on_huge_inputs(source):
+    started = time.perf_counter()
+    out = detex(source, marks=True, math=True, fold=True)
+    assert time.perf_counter() - started < 5.0
+    assert len(out.spans) == len(out.text)
+
+
+_MARKDOWN_CHAT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "chat" / "MarkdownChat.tsx"
+
+
+def test_katex_macros_are_the_frontends():
+    """tex_plain.KATEX_MACROS is the twin of MarkdownChat.tsx's KATEX_MACROS:
+    a macro the chat renders and the detector reads as an unknown word would
+    let a key through (or keep a false hit)."""
+    src = _MARKDOWN_CHAT.read_text(encoding="utf-8")
+    block = re.search(r"const KATEX_MACROS[^=]*=\s*Object\.freeze\(\{\n(.*?)\n\}\);", src, re.S)
+    assert block, "MarkdownChat.tsx no longer declares KATEX_MACROS in its fixed shape"
+    lines = [line for line in block.group(1).splitlines() if line.strip()]
+    pairs = [re.fullmatch(r'\s*"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?', line) for line in lines]
+    assert all(pairs), [line for line, m in zip(lines, pairs, strict=True) if not m]
+    frontend = {ast.literal_eval(f'"{m.group(1)}"'): ast.literal_eval(f'"{m.group(2)}"') for m in pairs}
+    assert frontend == tex_plain.KATEX_MACROS
