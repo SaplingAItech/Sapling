@@ -21,7 +21,6 @@
   "route_file_lines": {},
   "source_file_lines": {
     "agents/_providers.py": 1839,
-    "agents/function_handlers_e2e.py": 2143,
     "agents/grader.py": 1425,
     "agents/loop_tutor.py": 1314,
     "db/local_study_data/bio110_guides.py": 952,
@@ -40,7 +39,6 @@
     "services/account_bundle.py": 1314,
     "services/account_seed/packs/biology.py": 1395,
     "services/account_seed/packs/business.py": 1239,
-    "services/account_seed/packs/computer_engineering.py": 2478,
     "services/account_seed/packs/cs.py": 1269,
     "services/account_seed/packs/health.py": 1211,
     "services/account_seed/packs/mech_eng.py": 1196,
