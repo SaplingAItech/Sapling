@@ -27,7 +27,6 @@
     "db/local_study_data/math210_guides.py": 1076,
     "db/seed_local_rich.py": 1663,
     "learning/answer_guard.py": 1813,
-    "learning/leak.py": 953,
     "learning/params.py": 962,
     "learning/policy.py": 907,
     "learning/review.py": 1609,
